@@ -6,7 +6,7 @@
 
 - Windows 環境
 - `npm install` 済み
-- `v1` ブランチ
+- `main` ブランチ
 - Worker/Client の開発起動が可能
 
 ## 代表シナリオ実行

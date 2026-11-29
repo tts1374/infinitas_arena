@@ -33,7 +33,7 @@
 
 ## Gitと権限
 - Git状態を先に確認し、既存WIP・stash・branch・worktreeを上書き/削除しない。
-- 既定ベースはv1。指定基点を優先し、codex/ branchで意図したファイルだけをcommitする。
+- 既定ベースはmain。指定基点を優先し、codex/ branchで意図したファイルだけをcommitする。
 - 無関係な整形、不要なlockfile更新、生成物の直接編集を避ける。UTF-8 no BOM/LFを保つ。
 - 秘密値をコード・ログ・PRへ出さず、権限/公開範囲を勝手に拡大しない。
 - commit/push/PR公開は依頼された範囲で実施する。自分のPRをself-approveしない。
