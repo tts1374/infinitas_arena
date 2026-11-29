@@ -32,7 +32,7 @@ LOBBY Worker の production deploy は [deploy-worker.yml](../../.github/workflo
 
 - `apps/worker` の Worker を GitHub Actions から deploy する
 - `workflow_dispatch` で手動実行する
-- `push` 時は `v1` ブランチ上の次の変更で自動実行する
+- `push` 時は `main` ブランチ上の次の変更で自動実行する
   - `apps/worker/**`
   - `.github/workflows/deploy-worker.yml`
 - deploy 後に `workers.dev` へ簡易疎通確認を行う

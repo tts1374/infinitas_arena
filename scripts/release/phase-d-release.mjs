@@ -45,7 +45,7 @@ function printUsage() {
     "",
     "Core options:",
     "  --from-ref <ref>                   Diff base ref for update detection (default: latest tag)",
-    "  --base-branch <name>               Expected branch (default: v1)",
+    "  --base-branch <name>               Expected branch (default: main)",
     "  --bump-min-supported               Run version:bump with --bump-min-supported",
     "  --no-bump-min-supported            Explicitly keep MIN_SUPPORTED_CLIENT_VERSION unchanged",
     "  --push / --no-push                 Push version bump commit (default: push)",
@@ -163,7 +163,7 @@ function parseArgs(args) {
   const options = {
     version: null,
     fromRef: null,
-    baseBranch: "v1",
+    baseBranch: "main",
     bumpMinSupported: null,
     workerMode: "auto",
     webMode: "auto",

@@ -5,7 +5,7 @@
 
 ## 使い方
 
-1. リリース対象ブランチを `v1` から切る
+1. リリース対象ブランチを `main` から切る
 2. このファイルを開いたまま、各項目を上から順に埋める
 3. 未実施や失敗が 1 つでも残っている間は本番リリースしない
 4. 必要なら結果を PR 本文やリリースノートへ転記する
@@ -63,14 +63,14 @@ Notes:
 - [ ] 目的外 diff がない
 - [ ] 生成物を意図せずコミットしていない
 - [ ] UTF-8 without BOM / LF の逸脱がない
-- [ ] `v1` を base にしている
+- [ ] `main` を base にしている
 
 実行メモ:
 
 ```powershell
 git status --short
 git rev-parse --abbrev-ref HEAD
-git merge-base HEAD v1
+git merge-base HEAD main
 ```
 
 ---
