@@ -47,7 +47,12 @@ test("normal SOURCE_UNAVAILABLE preserves the active round and allows TECH self 
     socket.receive("ROOM_JOIN_ACCEPTED", { room_state_snapshot: snapshot });
     roomStore.reportSourceUnavailable("入力ファイルを読み取れません");
     assert.equal(roomStore.getState().snapshot?.room_state, "PLAYING");
-    assert.ok(roomStore.getState().errorDialog?.description.includes("TECH"));
+    const dialog = roomStore.getState().errorDialog;
+    assert.equal(dialog?.code, "SOURCE_UNAVAILABLE");
+    assert.equal(dialog?.title, "連携ツールを利用できません");
+    assert.match(dialog.description, /TECHでスキップしてください/);
+    assert.equal(dialog.technicalDetail, "入力ファイルを読み取れません");
+    assert.equal(dialog.blocking, true);
     assert.equal(submitSkipReason("TECH", "source unavailable").ok, true);
     const action = JSON.parse(socket.sent.at(-1)!) as { type: string; payload: { reason: string; round_index: number } };
     assert.equal(action.type, "SKIP_SELF");

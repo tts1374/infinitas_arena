@@ -11,6 +11,13 @@ interface ErrorDialogProps {
   onRecreateRoom?: () => void;
 }
 
+const ARCHIVE_STATUS_LABELS = {
+  IDLE: "保存前",
+  SAVING: "保存中",
+  READY: "保存済み",
+  ERROR: "保存に失敗しました",
+};
+
 export function ErrorDialog({ dialog, onClose, onRetryReconnect, onReturnToLobby, onRecreateRoom }: ErrorDialogProps) {
   const archiveStatus = useLocalResultArchiveStore((state) => state.status);
   const archiveStorage = useLocalResultArchiveStore((state) => state.storage);
@@ -27,7 +34,7 @@ export function ErrorDialog({ dialog, onClose, onRetryReconnect, onReturnToLobby
           iconClass: "border-red-500/20 bg-red-500/10 text-red-500",
           cardClass: "border-red-500/20 shadow-[0_30px_90px_rgba(239,68,68,0.2)]",
           buttonClass: "bg-red-500 text-black hover:bg-red-400 shadow-[0_10px_30px_rgba(239,68,68,0.3)]",
-          footerLabel: "Capacity Reached",
+          footerLabel: "定員に達しました",
         }
       : dialog.code === "ROOM_EXPIRED"
         ? {
@@ -54,7 +61,7 @@ export function ErrorDialog({ dialog, onClose, onRetryReconnect, onReturnToLobby
               iconClass: "border-amber-500/20 bg-amber-500/10 text-amber-400",
               cardClass: "border-amber-500/20 shadow-[0_30px_90px_rgba(245,158,11,0.2)]",
               buttonClass: "bg-amber-500 text-black hover:bg-amber-400 shadow-[0_10px_30px_rgba(245,158,11,0.25)]",
-              footerLabel: "State Lost",
+              footerLabel: "ルームの復元に失敗",
             }
           : {
               Icon: AlertTriangle,
@@ -62,10 +69,10 @@ export function ErrorDialog({ dialog, onClose, onRetryReconnect, onReturnToLobby
               iconClass: "border-red-500/20 bg-red-500/10 text-red-500",
               cardClass: "border-red-500/20 shadow-[0_30px_90px_rgba(239,68,68,0.2)]",
               buttonClass: "bg-red-500 text-black hover:bg-red-400 shadow-[0_10px_30px_rgba(239,68,68,0.3)]",
-              footerLabel: dialog.blocking ? "Blocking Error" : "Connection Issue",
+              footerLabel: dialog.blocking ? "確認が必要なエラー" : "ルームエラー",
             };
   const headingLabel =
-    dialog.code === "ROOM_CLOSED" ? "ルーム通知" : dialog.blocking ? "Blocking Event" : "Room Error";
+    dialog.code === "ROOM_CLOSED" ? "ルームのお知らせ" : dialog.blocking ? "重要なお知らせ" : "ルームエラー";
   const showReconnectActions =
     dialog.code === "RECONNECT_TIMEOUT" &&
     typeof onRetryReconnect === "function" &&
@@ -81,7 +88,7 @@ export function ErrorDialog({ dialog, onClose, onRetryReconnect, onReturnToLobby
       role="presentation"
     >
       <div
-        className={`w-full max-w-[420px] overflow-hidden rounded-3xl border bg-[#1a1a1c] animate-in zoom-in-95 duration-300 ${variant.cardClass}`}
+        className={`max-h-[calc(100dvh-2rem)] w-full max-w-[420px] overflow-y-auto rounded-3xl border bg-[#1a1a1c] animate-in zoom-in-95 duration-300 ${variant.cardClass}`}
         role="dialog"
         aria-modal="true"
         aria-labelledby="error-dialog-title"
@@ -97,29 +104,26 @@ export function ErrorDialog({ dialog, onClose, onRetryReconnect, onReturnToLobby
             {dialog.title}
           </h2>
           <p className="mt-3 px-4 text-sm leading-relaxed text-gray-400">{dialog.description}</p>
-          {dialog.code ? (
-            <p className="mt-4 text-[10px] font-black uppercase tracking-[0.28em] text-gray-600">Code: {dialog.code}</p>
-          ) : null}
         </div>
 
-        {dialog.code === "ROOM_STATE_LOST" ? (
+        {dialog.code === "ROOM_STATE_LOST" && dialog.blocking ? (
           <div className="mx-8 mb-8 rounded-2xl border border-white/5 bg-white/[0.03] p-5 text-left">
             <span className="block text-[10px] font-black uppercase tracking-[0.28em] text-amber-400">
-              Latest local result archive
+              この端末に保存された対戦記録
             </span>
-            <strong className="mt-2 block text-sm font-black text-white">{archiveStatus}</strong>
+            <strong className="mt-2 block text-sm font-black text-white">{ARCHIVE_STATUS_LABELS[archiveStatus]}</strong>
             <span className="mt-2 block text-xs text-gray-400">
               {archiveStorage === "TAURI_FILE"
-                ? "Saved as a local JSON file."
+                ? "JSONファイルとして保存されています。"
                 : archiveStorage === "LOCAL_STORAGE"
-                  ? "Saved in localStorage fallback."
-                  : "No local archive has been saved yet."}
+                  ? "このブラウザーに保存されています。"
+                  : "保存済みの対戦記録はありません。"}
             </span>
-            <span className="mt-2 block text-xs text-gray-500">Entries saved: {archiveSaveCount}</span>
-            <span className="mt-1 block text-xs text-gray-500">Last saved: {formatDateTime(archiveLastSavedAt)}</span>
+            <span className="mt-2 block text-xs text-gray-400">保存件数 {archiveSaveCount}件</span>
+            <span className="mt-1 block text-xs text-gray-400">最終保存 {formatDateTime(archiveLastSavedAt)}</span>
             {archiveLocation ? (
               <code className="mt-3 block break-all rounded-xl border border-white/5 bg-black/30 px-3 py-2 text-[11px] text-gray-300">
-                {archiveLocation}
+                保存先 {archiveLocation}
               </code>
             ) : null}
           </div>
@@ -156,7 +160,7 @@ export function ErrorDialog({ dialog, onClose, onRetryReconnect, onReturnToLobby
               onClick={onRecreateRoom}
               className={`w-full rounded-2xl py-4 text-xs font-black uppercase tracking-widest transition-all ${variant.buttonClass}`}
             >
-              同じROOM IDで再作成
+              同じルームIDで再作成
             </button>
           </div>
         ) : (
@@ -171,9 +175,18 @@ export function ErrorDialog({ dialog, onClose, onRetryReconnect, onReturnToLobby
           </div>
         )}
 
-        <div className="flex items-center justify-center gap-2 border-t border-white/5 bg-white/[0.02] px-8 py-5 text-[10px] font-black uppercase tracking-widest text-gray-600">
-          <AlertCircle size={12} />
-          {variant.footerLabel}
+        <div className="space-y-2 border-t border-white/5 bg-white/[0.02] px-8 py-4 text-center text-xs text-gray-400">
+          <p className="flex items-center justify-center gap-2">
+            <AlertCircle size={12} />
+            {variant.footerLabel}
+          </p>
+          {dialog.code ? <p className="break-words">エラーコード: {dialog.code}</p> : null}
+          {dialog.technicalDetail ? (
+            <details>
+              <summary className="cursor-pointer">トラブルの詳細</summary>
+              <p className="mt-2 whitespace-pre-wrap break-words text-left">{dialog.technicalDetail}</p>
+            </details>
+          ) : null}
         </div>
       </div>
     </div>

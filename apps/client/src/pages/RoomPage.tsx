@@ -65,6 +65,7 @@ import {
 import { useClipboardFeedback } from "../features/room/presentation-hooks";
 import {
   buildPresentationPlayerMaps,
+  formatCloseReasonLabel,
   formatCountdown,
   getDifficultyFromShortLabel,
   getDifficultyShortLabel,
@@ -217,13 +218,13 @@ function getDifficultyId(difficulty: string | null | undefined): string {
 function describeAutoRematchBlockReason(reason: string | null | undefined): string {
   switch (reason) {
     case "LAST_MATCH_NOT_NORMAL":
-      return "直前マッチが自動再戦条件を満たさなかったため停止しました。";
+      return "前の対戦が自動再戦の条件を満たさなかったため停止しました。";
     case "HOST_DISCONNECTED":
       return "ホストの切断を検知したため停止しました。";
     case "INSUFFICIENT_PLAYERS":
       return "参加対象プレイヤーが2人未満のため停止しました。";
     case "SOURCE_UNAVAILABLE":
-      return "source 異常を検知したため停止しました。";
+      return "連携ツールの異常を検知したため停止しました。";
     case "AUTO_REMATCH_STOPPED":
       return "ホストが自動再戦を停止しました。";
     default:
@@ -417,20 +418,20 @@ function getLobbyStartIssues(snapshot: RoomStateSnapshot): string[] {
   const issues: string[] = [];
 
   if (snapshot.players.length < 2) {
-    issues.push("At least two players are required.");
+    issues.push("対戦には2人以上必要です。");
   }
 
   if (isBplMode(snapshot.settings.mode) && snapshot.players.length !== 2) {
-    issues.push("BPL mode requires exactly two players.");
+    issues.push("BPLの対戦は2人で開始できます。");
   }
 
   const notReadyPlayers = snapshot.players.filter(
     (player) => player.player_id !== snapshot.host_player_id && !player.ready,
   );
   if (notReadyPlayers.length === 1) {
-    issues.push(`${notReadyPlayers[0]?.display_name ?? "A player"} is not READY.`);
+    issues.push(`${notReadyPlayers[0]?.display_name || "参加者1人"} がREADYになるまでお待ちください。`);
   } else if (notReadyPlayers.length > 1) {
-    issues.push(`${notReadyPlayers.length} players are not READY.`);
+    issues.push(`参加者${notReadyPlayers.length}人がREADYになるまでお待ちください。`);
   }
 
   if (
@@ -442,7 +443,7 @@ function getLobbyStartIssues(snapshot: RoomStateSnapshot): string[] {
     snapshot.timers.match_deadline !== null ||
     snapshot.timers.result_deadline !== null
   ) {
-    issues.push("Previous match data is still being cleared.");
+    issues.push("前の対戦の終了処理が終わるまでお待ちください。");
   }
 
   return issues;
@@ -595,6 +596,15 @@ function formatDurationLabel(totalSeconds: number | null): string {
 
   return `${minutes}M ${String(seconds).padStart(2, "0")}S`;
 }
+
+const ROOM_CONNECTION_STATUS_LABELS: Record<RoomConnectionStatus, string> = {
+  DISCONNECTED: "未接続",
+  CONNECTING: "接続中",
+  JOINING: "入室中",
+  CONNECTED: "接続済み",
+  CLOSED: "終了",
+  ERROR: "接続エラー",
+};
 
 function getConnectionTone(status: RoomConnectionStatus): string {
   switch (status) {
@@ -1406,14 +1416,13 @@ export function RoomPage() {
         <article className="panel">
           <div className="panel-header">
             <div>
-              <p className="eyebrow">Room</p>
-              <h2>No active room</h2>
+              <h2>参加中のルームはありません</h2>
             </div>
             <span className={`status-pill ${connectionStatus === "ERROR" ? "danger" : "warning"}`}>
-              {connectionStatus}
+              {ROOM_CONNECTION_STATUS_LABELS[connectionStatus]}
             </span>
           </div>
-          <p>{connectionDetail}</p>
+          {connectionStatus === "ERROR" ? <p>接続状態を確認し、ロビー一覧からもう一度お試しください。</p> : null}
         </article>
       </section>
     );
@@ -1423,6 +1432,11 @@ export function RoomPage() {
   const isHost = snapshot.host_player_id === activePlayerId || me?.role === "HOST";
   const currentRound = snapshot.current_round;
   const lobbyStartIssues = snapshot.room_state === "LOBBY" ? getLobbyStartIssues(snapshot) : [];
+  const startBlockedReason = isHost && snapshot.room_state === "LOBBY"
+    ? snapshot.settings.auto_match === true
+      ? "自動マッチングの準備が整うと対戦が始まります。"
+      : lobbyStartIssues.join(" ")
+    : "";
   const currentRoundDisplay =
     currentRound === null ? null : snapshot.frozen_rounds.find((round) => round.round_index === currentRound.round_index) ?? null;
   const pickingCountdown = getAuthoritativePickingCountdownSeconds(snapshot.timers.picking_deadline, correctedClockNowMs);
@@ -1660,10 +1674,10 @@ export function RoomPage() {
       <div className="mb-3 flex items-center justify-between">
         <p className="inline-flex items-center gap-2 text-[10px] font-black uppercase tracking-[0.24em] text-cyan-200">
           <Share2 size={12} />
-          Public Share
+          ルームを共有
         </p>
         <span className="rounded-full border border-cyan-400/35 bg-cyan-400/10 px-2 py-0.5 text-[10px] font-bold text-cyan-100">
-          Host only
+          ホスト専用
         </span>
       </div>
       <p className="text-sm font-semibold text-white">{shareRoomName}</p>
@@ -1677,11 +1691,11 @@ export function RoomPage() {
           className="inline-flex shrink-0 items-center justify-center gap-1 rounded-lg border border-white/20 bg-black/25 px-2 py-1 text-[10px] font-black uppercase tracking-[0.15em] text-gray-100 transition-all hover:border-white/35 hover:bg-white/10"
         >
           {copiedShareUrl ? <Check size={12} /> : <Copy size={12} />}
-          {copiedShareUrl ? "Copied" : "Copy"}
+          {copiedShareUrl ? "コピー済み" : "コピー"}
         </button>
       </div>
       <label className="mt-3 flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-white/10 bg-black/20 px-3 py-2 text-xs text-gray-200">
-        <span className="font-semibold">X本文に join_code を含める</span>
+        <span className="font-semibold">X本文に合言葉を含める</span>
         <button
           type="button"
           role="switch"
@@ -2159,8 +2173,8 @@ export function RoomPage() {
       const shouldMaskPick = snapshot.room_state === "PICKING" && !isOwnPick;
       if (shouldMaskPick) {
         return {
-          title: "DECIDED",
-          artist: "Track Hidden",
+          title: "選曲済み",
+          artist: "曲名は非表示",
           playStyle: snapshot.settings.play_style,
           level: "?",
           difficulty: "-",
@@ -2176,7 +2190,7 @@ export function RoomPage() {
               parsedPickChartKey.play_style,
               parsedPickChartKey.difficulty,
             )
-          : resolvedPickChart?.title ?? "DECIDED",
+          : resolvedPickChart?.title ?? "選曲済み",
         artist: formatSongArtist(resolvedPickChart?.artist ?? null),
         ...(resolvedPickChartVersion ? { version: resolvedPickChartVersion } : {}),
         playStyle: parsedPickChartKey?.play_style ?? snapshot.settings.play_style,
@@ -2210,9 +2224,9 @@ export function RoomPage() {
         isOwnPick
           ? resolvedPickChart?.title ??
             parsedPickChartKey?.title_search_key ??
-            "DECIDED"
-          : "DECIDED",
-      artist: isOwnPick ? formatSongArtist(resolvedPickChart?.artist ?? null) : "Track Hidden",
+            "選曲済み"
+          : "選曲済み",
+      artist: isOwnPick ? formatSongArtist(resolvedPickChart?.artist ?? null) : "曲名は非表示",
       ...(isOwnPick && resolvedPickChartVersion ? { version: resolvedPickChartVersion } : {}),
       playStyle: parsedPickChartKey?.play_style ?? snapshot.settings.play_style,
       difficulty: isOwnPick
@@ -2528,10 +2542,10 @@ export function RoomPage() {
   const arenaRegCount = snapshot.settings.max_players;
   const arenaTotalRounds = snapshot.frozen_rounds.length > 0 ? snapshot.frozen_rounds.length : snapshot.players.length;
   const arenaMatchInfoItems: RoomArenaMatchInfoItem[] = [
-    { label: "Mode", value: snapshot.settings.mode },
-    { label: "Scoring", value: arenaMetricLabel },
-    { label: "Players", value: `${snapshot.players.length} / ${snapshot.settings.max_players}` },
-    { label: "Visibility", value: snapshot.settings.visibility },
+    { label: "モード", value: snapshot.settings.mode },
+    { label: "勝敗の基準", value: arenaMetricLabel },
+    { label: "参加人数", value: `${snapshot.players.length} / ${snapshot.settings.max_players}` },
+    { label: "公開設定", value: snapshot.settings.visibility === "PUBLIC" ? "公開" : "非公開" },
   ];
 
   const roomSurface = (() => {
@@ -2546,10 +2560,9 @@ export function RoomPage() {
             <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-red-500/10 text-red-300">
               <ShieldAlert size={30} />
             </div>
-            <p className="mt-6 text-center text-[10px] font-black uppercase tracking-[0.35em] text-red-400">Room Closed</p>
-            <h2 className="mt-2 text-center text-3xl font-black tracking-tight text-white">部屋が解散しました</h2>
+            <h2 className="mt-6 text-center text-3xl font-black tracking-tight text-white">ルームが終了しました</h2>
             <p className="mt-4 text-center text-sm font-bold text-gray-400">
-              理由: {snapshot.close_reason ?? "-"}
+              {formatCloseReasonLabel(snapshot.close_reason)}
             </p>
             <p className="mt-1 text-center text-xs font-medium text-gray-500">
               {formatDateTime(snapshot.closed_at)}
@@ -2559,7 +2572,7 @@ export function RoomPage() {
               onClick={() => roomStore.leaveRoom()}
               className="mt-8 w-full rounded-2xl bg-white px-5 py-3 text-sm font-black uppercase tracking-[0.25em] text-black transition-all hover:bg-gray-200"
             >
-              OK
+              ロビーへ戻る
             </button>
           </div>
         </section>
@@ -2666,6 +2679,7 @@ export function RoomPage() {
           snapshot.room_state !== "LOBBY" ||
           snapshot.settings.auto_match === true ||
           (isHost && lobbyStartIssues.length > 0),
+        ...(startBlockedReason ? { startBlockedReason } : {}),
         disableLeave: leaveRoomDisabled,
         onCopyRoomId: () => roomIdCopy.copy(roomIdLabel),
         onCopyJoinCode: () => joinCodeCopy.copy(joinCodeLabel),
@@ -2748,6 +2762,7 @@ export function RoomPage() {
         snapshot.room_state !== "LOBBY" ||
         snapshot.settings.auto_match === true ||
         (isHost && lobbyStartIssues.length > 0),
+      ...(startBlockedReason ? { startBlockedReason } : {}),
       disableLeave: leaveRoomDisabled,
       onCopyRoomId: () => roomIdCopy.copy(roomIdLabel),
       onCopyJoinCode: () => joinCodeCopy.copy(joinCodeLabel),
@@ -2800,7 +2815,7 @@ export function RoomPage() {
           <div className="pointer-events-auto rounded-2xl border border-cyan-500/30 bg-[#0d1820]/95 p-4 shadow-[0_16px_48px_rgba(0,0,0,0.45)] backdrop-blur-sm">
             <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
               <div className="space-y-1">
-                <p className="text-[10px] font-black uppercase tracking-[0.25em] text-cyan-300">Auto Rematch</p>
+                <p className="text-[10px] font-black uppercase tracking-[0.25em] text-cyan-300">自動再戦</p>
                 <p className="text-sm font-bold text-white">
                   {autoRematchActive
                     ? `次戦まで ${autoRematchCountdownSeconds ?? AUTO_REMATCH_RESULT_SECONDS} 秒`
@@ -2857,17 +2872,16 @@ export function RoomPage() {
               className="flex items-center gap-2 rounded-xl border border-white/15 bg-[#111112]/90 px-3 py-2 text-[11px] font-black uppercase tracking-[0.2em] text-gray-200 shadow-[0_12px_24px_rgba(0,0,0,0.45)] backdrop-blur-sm transition-all hover:border-cyan-400/40 hover:text-cyan-200"
             >
               <Volume2 size={14} />
-              Room Audio
+              ルーム音声
             </button>
             {showRoomAudioMenu ? (
               <div className="absolute right-0 mt-2 w-[320px] rounded-2xl border border-white/10 bg-[#161618]/95 p-4 shadow-[0_20px_40px_rgba(0,0,0,0.55)] backdrop-blur-sm">
-                <p className="text-[10px] font-black uppercase tracking-[0.3em] text-gray-500">Audio Override</p>
                 <button
                   type="button"
                   onClick={() => {
                     setRoomPresentationSeEnabled((current) => !current);
                   }}
-                  className={`mt-3 flex w-full items-center justify-between gap-3 rounded-xl border px-4 py-3 text-left transition-all ${
+                  className={`flex w-full items-center justify-between gap-3 rounded-xl border px-4 py-3 text-left transition-all ${
                     roomPresentationSeEnabled
                       ? "border-cyan-500/40 bg-cyan-500/10 text-cyan-200"
                       : "border-white/10 bg-black/20 text-gray-300 hover:border-white/30"
@@ -2916,12 +2930,17 @@ export function RoomPage() {
 
       {showHostLeaveConfirm && isHost ? (
         <div className="fixed inset-0 z-[150] flex items-center justify-center bg-black/85 p-4 backdrop-blur-md">
-          <div className="w-full max-w-[480px] overflow-hidden rounded-3xl border border-red-500/20 bg-[#1a1a1c] shadow-[0_30px_90px_rgba(0,0,0,0.9)]">
+          <div
+            className="w-full max-w-[480px] overflow-hidden rounded-3xl border border-red-500/20 bg-[#1a1a1c] shadow-[0_30px_90px_rgba(0,0,0,0.9)]"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="host-leave-confirm-title"
+          >
             <div className="p-8 pb-5 text-center">
               <div className="mb-6 inline-flex rounded-2xl border border-red-500/20 bg-red-500/10 p-4 text-red-500">
                 <AlertTriangle size={32} strokeWidth={2.5} />
               </div>
-              <h2 className="mb-3 text-2xl font-black tracking-tight text-white">LEAVE ROOM</h2>
+              <h2 id="host-leave-confirm-title" className="mb-3 text-2xl font-black tracking-tight text-white">ルームから退出しますか？</h2>
               <p className="text-sm font-medium text-gray-400">退出すると今回の対戦準備は中止されます。よろしいですか？</p>
             </div>
             <div className="grid grid-cols-2 gap-4 border-t border-white/5 px-8 py-6">

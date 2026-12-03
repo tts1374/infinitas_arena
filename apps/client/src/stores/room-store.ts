@@ -31,6 +31,7 @@ export interface RoomDialogState {
   description: string;
   blocking: boolean;
   code?: string;
+  technicalDetail?: string;
 }
 
 export interface RoomStoreState {
@@ -78,6 +79,7 @@ const RECONNECT_WINDOW_SECONDS = REJOIN_COOLDOWN_SECONDS;
 const RECONNECT_MAX_ATTEMPTS = Math.ceil((RECONNECT_WINDOW_SECONDS * 1_000) / RECONNECT_DELAY_MS);
 const ROOM_EXPIRED_MESSAGE = "部屋の有効期限が切れました。一覧に戻って再参加してください。";
 const ROOM_STATE_CHANGED_MESSAGE = "部屋の状態が変わりました。一覧に戻ってください。";
+const DEPRECATED_SOURCE_MESSAGE = "旧打鍵カウンタは使えません。設定で打鍵カウンタv3、Reflux、リザルト手帳のいずれかを連携ツールに選んでください。";
 const QUICK_CHAT_POST_MESSAGE_TYPE = "QUICK_CHAT_POST" as ClientMessageType;
 let reconnectContext: RoomReconnectContext | null = null;
 let reconnectTimer: number | null = null;
@@ -275,20 +277,20 @@ function pushAudioEvent(event: RoomAudioEvent): void {
   }));
 }
 
-function setErrorDialog(title: string, description: string, code?: string, blocking = false): void {
-  const errorDialog: RoomDialogState =
-    code === undefined
-      ? {
-          title,
-          description,
-          blocking,
-        }
-      : {
-          title,
-          description,
-          blocking,
-          code,
-        };
+function setErrorDialog(
+  title: string,
+  description: string,
+  code?: string,
+  blocking = false,
+  technicalDetail?: string,
+): void {
+  const errorDialog: RoomDialogState = {
+    title,
+    description,
+    blocking,
+    ...(code === undefined ? {} : { code }),
+    ...(technicalDetail ? { technicalDetail } : {}),
+  };
 
   internalStore.setState((state) => ({
     ...state,
@@ -322,34 +324,48 @@ function markRoundEnded(roundIndex: number): void {
   }));
 }
 
-function buildSourceUnavailableDescription(detail: string, roomState: RoomStateSnapshot["room_state"]): string {
+function buildSourceUnavailableDescription(roomState: RoomStateSnapshot["room_state"] | undefined): string {
+  const guidance = "連携ツールの起動状態とアプリの連携設定を確認してください。";
   if (roomState === "PLAYING") {
-    return `${detail} Use TECH skip if this round cannot be auto-submitted.`;
+    return `${guidance} このラウンドのスコアを自動提出できない場合は、TECHでスキップしてください。`;
   }
 
-  return detail;
+  return guidance;
 }
 
-function buildRoomStateLostDescription(detail: string): string {
-  return `${detail} The room has been closed locally. Review the latest saved snapshot for partial results.`;
+function buildRoomStateLostDescription(): string {
+  return "ルームを終了しました。対戦の途中結果は、この端末に保存された対戦記録を確認してください。";
 }
 
 function startMatchRejectMessage(reason: string): string {
   switch (reason) {
     case "START_REQUIRES_MIN_PLAYERS":
-      return "At least two players are required.";
+      return "対戦には2人以上必要です。参加者がそろってから開始してください。";
     case "NOT_ALL_PLAYERS_READY":
-      return "All current players must be READY before the match starts.";
+      return "全員がREADYになってから対戦を開始してください。";
     case "PREVIOUS_MATCH_NOT_CLEARED":
-      return "Previous match data is still being cleared.";
+      return "前の対戦の終了処理が終わってから開始してください。";
     case "BPL_REQUIRES_TWO_PLAYERS":
-      return "BPL mode requires exactly two players.";
+      return "BPLの対戦は2人で開始できます。参加人数を確認してください。";
     case "AUTO_MATCH_ROOM_LOCKED":
-      return "Auto-match rooms start automatically and cannot be started manually.";
+      return "自動マッチングの準備が整うと対戦が始まります。開始までお待ちください。";
     case "INVALID_STATE":
-      return "Return to the lobby before starting a new match.";
+      return "ルームのロビーへ戻ってから新しい対戦を開始してください。";
     default:
-      return reason;
+      return "参加人数とREADYの状態を確認して、もう一度お試しください。";
+  }
+}
+
+function pickRejectMessage(reason: string): string {
+  switch (reason) {
+    case "PLAYER_ALREADY_PICKED":
+      return "選曲は確定済みです。他の参加者の選曲が終わるまでお待ちください。";
+    case "INVALID_PICK_CHART_KEY":
+      return "選んだ譜面は指定できません。候補から別の譜面を選んでください。";
+    case "PLAYER_NOT_FOUND":
+      return "ルームに参加してから選曲してください。";
+    default:
+      return "ルームの選曲状況を確認し、選曲できる場合はもう一度お試しください。";
   }
 }
 
@@ -396,7 +412,7 @@ function roomClosedDialog(reason: CloseReason): {
     case "ROOM_STATE_LOST":
       return {
         title: "ルーム状態を復元できませんでした",
-        description: "サーバ側の状態喪失によりルームを終了しました。保存済みの結果を確認してください。",
+        description: buildRoomStateLostDescription(),
       };
     default:
       return {
@@ -406,12 +422,7 @@ function roomClosedDialog(reason: CloseReason): {
   }
 }
 
-function joinRejectDialog(reason: string, hasSnapshot: boolean): {
-  title: string;
-  description: string;
-  code?: string;
-  blocking?: boolean;
-} {
+function joinRejectDialog(reason: string, hasSnapshot: boolean): Omit<RoomDialogState, "blocking"> & { blocking?: boolean } {
   const unsupportedVersionPrefix = "CLIENT_VERSION_UNSUPPORTED:";
   if (reason.startsWith(unsupportedVersionPrefix)) {
     const message = reason.slice(unsupportedVersionPrefix.length).trim();
@@ -429,7 +440,7 @@ function joinRejectDialog(reason: string, hasSnapshot: boolean): {
     case "SOURCE_DEPRECATED":
       return {
         title: "参加できません",
-        description: "旧打鍵カウンタ（inf_daken_counter）は非推奨のため使用できません。打鍵カウンタv3 / Reflux / リザルト手帳を選択してください。",
+        description: DEPRECATED_SOURCE_MESSAGE,
         code: reason,
       };
     case "ROOM_FULL":
@@ -456,20 +467,22 @@ function joinRejectDialog(reason: string, hasSnapshot: boolean): {
       if (!hasSnapshot) {
         return {
           title: "参加できません",
-          description: ROOM_EXPIRED_MESSAGE,
+          description: "ルームの状態を復元できませんでした。ロビー一覧に戻り、別のルームを選ぶか作成してください。",
+          code: reason,
         };
       }
 
       return {
-        title: "Room state lost",
-        description: buildRoomStateLostDescription("The room could not be recovered."),
+        title: "ルームの状態を復元できませんでした",
+        description: buildRoomStateLostDescription(),
         code: reason,
         blocking: true,
       };
     default:
       return {
-        title: "Join rejected",
-        description: reason,
+        title: "ルームに参加できませんでした",
+        description: "ロビー一覧に戻り、ルームの状況を確認してからもう一度お試しください。",
+        technicalDetail: reason,
       };
   }
 }
@@ -480,30 +493,30 @@ function closeCurrentClient(sendLeaveMessage: boolean): void {
   client?.disconnect(sendLeaveMessage);
 }
 
-function errorTitleFromCode(code: ErrorCode): string {
+function roomErrorFromCode(code: ErrorCode, roomState: RoomStateSnapshot["room_state"] | undefined): Pick<RoomDialogState, "title" | "description"> {
   switch (code) {
     case "ROOM_FULL":
-      return "Room full";
+      return { title: "ルームが満員です", description: "ロビー一覧に戻り、空きのあるルームを選んでください。" };
     case "JOIN_CODE_INVALID":
-      return "Join code invalid";
+      return { title: "合言葉が一致しません", description: "ホストに合言葉を確認して、もう一度入力してください。" };
     case "NOT_HOST":
-      return "Host only action";
+      return { title: "ホスト専用の操作です", description: "ルームのホストに操作を依頼してください。" };
     case "INVALID_STATE":
-      return "Invalid state";
+      return { title: "現在の対戦状況では操作できません", description: "ルームの進行状況を確認してください。" };
     case "START_REQUIRES_MIN_PLAYERS":
-      return "Not enough players";
+      return { title: "参加人数が足りません", description: startMatchRejectMessage(code) };
     case "RESULT_KEY_MISMATCH":
-      return "Result key mismatch";
+      return { title: "対戦譜面とリザルトが一致しません", description: "現在のラウンドで指定されている譜面を確認してください。" };
     case "ROUND_ALREADY_CONFIRMED":
-      return "Round already confirmed";
+      return { title: "ラウンドの結果は確定済みです", description: "対戦画面で現在の進行状況を確認してください。" };
     case "HOST_SKIP_LOCKED":
-      return "Host skip locked";
+      return { title: "強制進行はまだできません", description: "強制進行ボタンが有効になるまでお待ちください。" };
     case "ROOM_STATE_LOST":
-      return "Room state lost";
+      return { title: "ルームの状態を復元できませんでした", description: buildRoomStateLostDescription() };
     case "SOURCE_UNAVAILABLE":
-      return "Source unavailable";
+      return { title: "連携ツールを利用できません", description: buildSourceUnavailableDescription(roomState) };
     default:
-      return "Room error";
+      return { title: "ルームで操作を完了できませんでした", description: "ルームの進行状況を確認してから、もう一度お試しください。" };
   }
 }
 
@@ -575,7 +588,7 @@ function startSocketConnection(
 ): boolean {
   const displayNameError = validateDisplayName(settings.displayName);
   if (displayNameError !== null) {
-    setErrorDialog("DJ NAME invalid", displayNameError);
+    setErrorDialog("DJ NAMEを確認してください", displayNameError);
     return false;
   }
   const trimmedDisplayName = settings.displayName.trim();
@@ -703,7 +716,13 @@ function startSocketConnection(
       connectionDetail: error instanceof Error ? error.message : "Failed to connect.",
     }));
     if (resetState) {
-      setErrorDialog("Connection failed", error instanceof Error ? error.message : "Failed to connect.");
+      setErrorDialog(
+        "ルームに接続できませんでした",
+        "ネットワーク接続を確認して、もう一度お試しください。",
+        undefined,
+        false,
+        error instanceof Error ? error.message : undefined,
+      );
     }
     return false;
   }
@@ -895,12 +914,12 @@ function handleServerMessage(client: RoomSocketClient, message: ServerMessage): 
         connectionStatus: dialog.blocking ? "CLOSED" : "ERROR",
         connectionDetail: dialog.description,
       }));
-      setErrorDialog(dialog.title, dialog.description, dialog.code, dialog.blocking ?? false);
+      setErrorDialog(dialog.title, dialog.description, dialog.code, dialog.blocking ?? false, dialog.technicalDetail);
       return;
     }
     case "START_MATCH_REJECTED": {
       const payload = message.payload as ServerMessagePayloadMap["START_MATCH_REJECTED"];
-      setErrorDialog("Start rejected", startMatchRejectMessage(payload.reason), payload.reason);
+      setErrorDialog("対戦を開始できませんでした", startMatchRejectMessage(payload.reason), payload.reason);
       return;
     }
     case "PLAYER_ROUND_CONFIRMED": {
@@ -915,7 +934,7 @@ function handleServerMessage(client: RoomSocketClient, message: ServerMessage): 
     }
     case "PICK_REJECTED": {
       const payload = message.payload as ServerMessagePayloadMap["PICK_REJECTED"];
-      setErrorDialog("Pick rejected", payload.reason);
+      setErrorDialog("選曲を確定できませんでした", pickRejectMessage(payload.reason), payload.reason);
       return;
     }
     case "RESULT_READY": {
@@ -970,14 +989,9 @@ function handleServerMessage(client: RoomSocketClient, message: ServerMessage): 
       const isRoomStateChanged =
         payload.code === "INVALID_STATE" &&
         payload.message.trim() === ROOM_STATE_CHANGED_MESSAGE;
-      const description =
-        isRoomStateChanged
-          ? ROOM_STATE_CHANGED_MESSAGE
-          : payload.code === "ROOM_STATE_LOST"
-          ? buildRoomStateLostDescription(payload.message)
-          : payload.code === "SOURCE_UNAVAILABLE" && snapshot !== null
-            ? buildSourceUnavailableDescription(payload.message, snapshot.room_state)
-            : payload.message;
+      const dialog = isRoomStateChanged
+        ? { title: "部屋の状態が変わりました", description: ROOM_STATE_CHANGED_MESSAGE }
+        : roomErrorFromCode(payload.code, snapshot?.room_state);
 
       if (payload.code === "ROOM_STATE_LOST" || isRoomStateChanged) {
         clearReconnectContext();
@@ -1006,10 +1020,11 @@ function handleServerMessage(client: RoomSocketClient, message: ServerMessage): 
               : state.connectionDetail,
       }));
       setErrorDialog(
-        isRoomStateChanged ? "部屋の状態が変わりました" : errorTitleFromCode(payload.code),
-        description,
+        dialog.title,
+        dialog.description,
         isRoomStateChanged ? "ROOM_STATE_CHANGED" : payload.code,
         payload.code === "ROOM_STATE_LOST" || payload.code === "SOURCE_UNAVAILABLE" || isRoomStateChanged,
+        payload.code === "SOURCE_UNAVAILABLE" ? payload.message : undefined,
       );
       return;
     }
@@ -1051,8 +1066,8 @@ export const roomStore = {
     }
     if (settings.source === "inf_daken_counter") {
       setErrorDialog(
-        "Source deprecated",
-        "旧打鍵カウンタ（inf_daken_counter）は非推奨のため入室できません。打鍵カウンタv3 / Reflux / リザルト手帳を選択してください。",
+        "この連携ツールでは参加できません",
+        DEPRECATED_SOURCE_MESSAGE,
         "SOURCE_DEPRECATED",
       );
       return false;
@@ -1180,20 +1195,22 @@ export const roomStore = {
       return;
     }
 
-    const description = buildSourceUnavailableDescription(detail, state.snapshot.room_state);
+    const { title, description } = roomErrorFromCode("SOURCE_UNAVAILABLE", state.snapshot.room_state);
     if (
       state.errorDialog?.code === "SOURCE_UNAVAILABLE" &&
-      state.errorDialog.description === description
+      state.errorDialog.description === description &&
+      (state.errorDialog.technicalDetail ?? "") === detail
     ) {
       return;
     }
 
     appendEventLog(`Source unavailable: ${detail}`);
     setErrorDialog(
-      "Source unavailable",
+      title,
       description,
       "SOURCE_UNAVAILABLE",
       state.snapshot.room_state === "PLAYING",
+      detail,
     );
   },
   send<TType extends ClientMessageType>(
@@ -1218,7 +1235,7 @@ export const roomStore = {
         return false;
       }
 
-      setErrorDialog("No active room", "Join a room before sending room actions.");
+      setErrorDialog("参加中のルームはありません", "ロビーからルームに参加してください。");
       pushAudioEvent({
         kind: "error",
         eventId: `error:local:${Date.now()}:no-active-room`,
@@ -1231,7 +1248,13 @@ export const roomStore = {
       activeClient.send(type, payload);
       return true;
     } catch (error) {
-      setErrorDialog("Send failed", error instanceof Error ? error.message : "Failed to send message.");
+      setErrorDialog(
+        "ルームへの操作を送信できませんでした",
+        "接続状態を確認して、もう一度お試しください。",
+        undefined,
+        false,
+        error instanceof Error ? error.message : undefined,
+      );
       pushAudioEvent({
         kind: "error",
         eventId: `error:local:${Date.now()}:send-failed`,
@@ -1385,15 +1408,15 @@ export function useRoomStore<TSelected>(selector: (state: RoomStoreState) => TSe
 function validateDisplayName(value: string): string | null {
   const trimmed = value.trim();
   if (trimmed.length === 0) {
-    return "DJ NAME は必須です。";
+    return "DJ NAMEを入力してください。";
   }
 
   if (Array.from(trimmed).length > DJ_NAME_MAX_LENGTH) {
-    return "DJ NAME は6文字以内で入力してください。";
+    return "DJ NAMEは6文字以内で入力してください。";
   }
 
   if (!DJ_NAME_PATTERN.test(trimmed)) {
-    return "使用可能文字はa-z A-Z 0-9 .- *&!?#$です";
+    return "DJ NAMEには半角英数字と記号（. - * & ! ? # $）を使ってください。";
   }
 
   return null;

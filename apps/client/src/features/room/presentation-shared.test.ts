@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { CLOSE_REASONS, type CloseReason } from "@infinitas/shared";
 import {
   DIFFICULTY_PRESENTATIONS,
   buildPresentationPlayerMaps,
+  formatCloseReasonLabel,
   formatCountdown,
   formatOrdinal,
   formatRankLabel,
@@ -19,6 +21,25 @@ import {
 
 test("maskJoinCode preserves length", () => {
   assert.equal(maskJoinCode("ARENA123"), "********");
+});
+
+test("formatCloseReasonLabel shows Japanese labels for all room close reasons", () => {
+  const expected = {
+    ALL_ROUNDS_COMPLETED: "全ラウンドが完了しました",
+    MATCH_TTL_EXPIRED: "対戦の制限時間を超過しました",
+    READY_CHECK_TTL_EXPIRED: "待機時間が終了しました",
+    HOST_DISCONNECTED: "ホストとの接続が切れました",
+    HOST_ABORTED: "ホストが対戦を中断しました",
+    PICKING_ABORTED: "選曲が中断されました",
+    FORCE_CLOSED: "ルームが強制終了されました",
+    ROOM_STATE_LOST: "ルームの状態を復元できませんでした",
+  } satisfies Record<CloseReason, string>;
+
+  for (const reason of CLOSE_REASONS) {
+    assert.equal(formatCloseReasonLabel(reason), expected[reason]);
+  }
+  assert.equal(formatCloseReasonLabel(null), "終了理由は不明です");
+  assert.equal(formatCloseReasonLabel("UNKNOWN_REASON"), "終了理由は不明です");
 });
 
 test("formatCountdown renders placeholder for null", () => {
