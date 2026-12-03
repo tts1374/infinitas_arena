@@ -497,14 +497,14 @@ export default function RoomArena({
                                 }}
                                 className="px-12 py-4 bg-cyan-500 hover:bg-cyan-400 text-black font-black italic text-2xl rounded-2xl transition-all active:scale-95 shadow-[0_0_60px_rgba(6,182,212,0.4)] uppercase tracking-tighter"
                             >
-                                ロビーへ戻る
+                                ロビー一覧へ戻る
                             </button>
                             {isHost && onRemakeStage !== undefined ? (
                                 <button
                                     onClick={() => onRemakeStage?.()}
                                     className="px-10 py-4 bg-white/5 hover:bg-white/10 text-white font-black italic text-base rounded-2xl transition-all border-2 border-white/10 uppercase tracking-tighter"
                                 >
-                                    ロビーへ戻る（再戦）
+                                    同じルームで再戦
                                 </button>
                             ) : null}
                         </footer>
@@ -669,7 +669,7 @@ export default function RoomArena({
                                                 </div>
                                             ) : (
                                                 <div className="flex items-center gap-2 text-gray-600 font-black italic text-sm">
-                                                    <Circle size={20} /> WAITING
+                                                    <Circle size={20} /> 準備待ち
                                                 </div>
                                             )
                                         )}

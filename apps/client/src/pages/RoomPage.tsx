@@ -2572,7 +2572,7 @@ export function RoomPage() {
               onClick={() => roomStore.leaveRoom()}
               className="mt-8 w-full rounded-2xl bg-white px-5 py-3 text-sm font-black uppercase tracking-[0.25em] text-black transition-all hover:bg-gray-200"
             >
-              ロビーへ戻る
+              ロビー一覧へ戻る
             </button>
           </div>
         </section>
@@ -2888,9 +2888,9 @@ export function RoomPage() {
                   }`}
                 >
                   <div className="space-y-1">
-                    <p className="text-sm font-bold">演出SEを再生する（この部屋のみ）</p>
+                    <p className="text-sm font-bold">演出SE（このルームのみ）</p>
                     <p className="text-xs font-semibold text-gray-500">
-                      退室すると設定画面のデフォルト値に戻ります。
+                      退出すると設定画面のデフォルト値に戻ります。
                     </p>
                   </div>
                   <span className="rounded-md border border-white/20 px-2 py-1 text-[10px] font-black uppercase tracking-[0.2em]">

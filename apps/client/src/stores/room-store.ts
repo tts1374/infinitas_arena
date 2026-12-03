@@ -411,7 +411,7 @@ function roomClosedDialog(reason: CloseReason): {
       };
     case "ROOM_STATE_LOST":
       return {
-        title: "ルーム状態を復元できませんでした",
+        title: "ルームの状態を復元できませんでした",
         description: buildRoomStateLostDescription(),
       };
     default:
@@ -986,9 +986,10 @@ function handleServerMessage(client: RoomSocketClient, message: ServerMessage): 
         scheduledAt: message.server_time,
       });
       const snapshot = internalStore.getState().snapshot;
+      const detail = payload.message.trim();
       const isRoomStateChanged =
         payload.code === "INVALID_STATE" &&
-        payload.message.trim() === ROOM_STATE_CHANGED_MESSAGE;
+        detail === ROOM_STATE_CHANGED_MESSAGE;
       const dialog = isRoomStateChanged
         ? { title: "部屋の状態が変わりました", description: ROOM_STATE_CHANGED_MESSAGE }
         : roomErrorFromCode(payload.code, snapshot?.room_state);
@@ -1024,7 +1025,7 @@ function handleServerMessage(client: RoomSocketClient, message: ServerMessage): 
         dialog.description,
         isRoomStateChanged ? "ROOM_STATE_CHANGED" : payload.code,
         payload.code === "ROOM_STATE_LOST" || payload.code === "SOURCE_UNAVAILABLE" || isRoomStateChanged,
-        payload.code === "SOURCE_UNAVAILABLE" ? payload.message : undefined,
+        !isRoomStateChanged && detail.length > 0 && detail !== dialog.description ? detail : undefined,
       );
       return;
     }

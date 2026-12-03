@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import type { ExpectedKey, RoomStateSnapshot } from "@infinitas/shared";
+import type { ExpectedKey, RoomStateSnapshot, ServerMessagePayloadMap } from "@infinitas/shared";
 import type { ParsedSourceObservationPayload } from "./tauri-bridge";
 import { roomStore } from "../stores/room-store";
 import { settingsStore } from "../stores/settings-store";
@@ -23,17 +23,18 @@ test("daken_counter_v3 requires chart id when the expected key has one", () => {
   assert.equal(observationMatchesExpected({ ...observed, chartId: null }, expected, "reflux"), true);
 });
 
+class Socket extends EventTarget {
+  static readonly OPEN = 1;
+  static latest: Socket;
+  readyState = 1;
+  sent: string[] = [];
+  constructor(_url: string) { super(); Socket.latest = this; queueMicrotask(() => this.dispatchEvent(new Event("open"))); }
+  send(value: string): void { this.sent.push(value); }
+  close(): void { this.readyState = 3; }
+  receive(type: string, payload: unknown): void { this.dispatchEvent(new MessageEvent("message", { data: JSON.stringify({ type, payload }) })); }
+}
+
 test("normal SOURCE_UNAVAILABLE preserves the active round and allows TECH self skip", async () => {
-  class Socket extends EventTarget {
-    static readonly OPEN = 1;
-    static latest: Socket;
-    readyState = 1;
-    sent: string[] = [];
-    constructor(_url: string) { super(); Socket.latest = this; queueMicrotask(() => this.dispatchEvent(new Event("open"))); }
-    send(value: string): void { this.sent.push(value); }
-    close(): void { this.readyState = 3; }
-    receive(type: string, payload: unknown): void { this.dispatchEvent(new MessageEvent("message", { data: JSON.stringify({ type, payload }) })); }
-  }
   const previousSocket = globalThis.WebSocket;
   const previousSettings = settingsStore.getState().saved;
   const scenario = getVisualScenario("arena-playing")!;
@@ -60,4 +61,34 @@ test("normal SOURCE_UNAVAILABLE preserves the active round and allows TECH self 
     assert.equal(action.payload.round_index, snapshot.current_round.round_index);
     assert.equal(roomStore.getState().snapshot?.current_round?.confirmed.length, 0);
   } finally { roomStore.leaveRoom(); settingsStore.save(previousSettings); globalThis.WebSocket = previousSocket; }
+});
+
+test("server INVALID_STATE keeps Japanese guidance and the troubleshooting detail", async () => {
+  const previousSocket = globalThis.WebSocket;
+  const scenario = getVisualScenario("arena-lobby")!;
+  globalThis.WebSocket = Socket as unknown as typeof WebSocket;
+  try {
+    assert.equal(roomStore.connect(
+      { roomId: scenario.room.roomId!, joinCode: scenario.room.joinCode },
+      { ...scenario.settings, displayName: "TEST" },
+    ), true);
+    await Promise.resolve();
+    const socket = Socket.latest;
+    socket.receive("ROOM_JOIN_ACCEPTED", { room_state_snapshot: scenario.room.snapshot });
+    socket.receive("ERROR", {
+      code: "INVALID_STATE",
+      message: "  START_MATCH is only allowed in the lobby.  ",
+    } satisfies ServerMessagePayloadMap["ERROR"]);
+
+    assert.deepEqual(roomStore.getState().errorDialog, {
+      code: "INVALID_STATE",
+      title: "現在の対戦状況では操作できません",
+      description: "ルームの進行状況を確認してください。",
+      blocking: false,
+      technicalDetail: "START_MATCH is only allowed in the lobby.",
+    });
+  } finally {
+    roomStore.leaveRoom();
+    globalThis.WebSocket = previousSocket;
+  }
 });
