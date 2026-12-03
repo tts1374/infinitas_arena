@@ -2542,10 +2542,10 @@ export function RoomPage() {
   const arenaRegCount = snapshot.settings.max_players;
   const arenaTotalRounds = snapshot.frozen_rounds.length > 0 ? snapshot.frozen_rounds.length : snapshot.players.length;
   const arenaMatchInfoItems: RoomArenaMatchInfoItem[] = [
-    { label: "モード", value: snapshot.settings.mode },
-    { label: "勝敗の基準", value: arenaMetricLabel },
-    { label: "参加人数", value: `${snapshot.players.length} / ${snapshot.settings.max_players}` },
-    { label: "公開設定", value: snapshot.settings.visibility === "PUBLIC" ? "公開" : "非公開" },
+    { label: "Mode", value: snapshot.settings.mode },
+    { label: "Scoring", value: arenaMetricLabel },
+    { label: "Players", value: `${snapshot.players.length} / ${snapshot.settings.max_players}` },
+    { label: "Visibility", value: snapshot.settings.visibility },
   ];
 
   const roomSurface = (() => {
@@ -2815,7 +2815,7 @@ export function RoomPage() {
           <div className="pointer-events-auto rounded-2xl border border-cyan-500/30 bg-[#0d1820]/95 p-4 shadow-[0_16px_48px_rgba(0,0,0,0.45)] backdrop-blur-sm">
             <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
               <div className="space-y-1">
-                <p className="text-[10px] font-black uppercase tracking-[0.25em] text-cyan-300">自動再戦</p>
+                <p className="text-[10px] font-black uppercase tracking-[0.25em] text-cyan-300">Auto Rematch</p>
                 <p className="text-sm font-bold text-white">
                   {autoRematchActive
                     ? `次戦まで ${autoRematchCountdownSeconds ?? AUTO_REMATCH_RESULT_SECONDS} 秒`
@@ -2872,7 +2872,7 @@ export function RoomPage() {
               className="flex items-center gap-2 rounded-xl border border-white/15 bg-[#111112]/90 px-3 py-2 text-[11px] font-black uppercase tracking-[0.2em] text-gray-200 shadow-[0_12px_24px_rgba(0,0,0,0.45)] backdrop-blur-sm transition-all hover:border-cyan-400/40 hover:text-cyan-200"
             >
               <Volume2 size={14} />
-              ルーム音声
+              Room Audio
             </button>
             {showRoomAudioMenu ? (
               <div className="absolute right-0 mt-2 w-[320px] rounded-2xl border border-white/10 bg-[#161618]/95 p-4 shadow-[0_20px_40px_rgba(0,0,0,0.55)] backdrop-blur-sm">

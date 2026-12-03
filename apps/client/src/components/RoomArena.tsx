@@ -257,7 +257,7 @@ export default function RoomArena({
                                 </div>
                                 <div className="flex flex-col">
                                     <span className="text-4xl font-black italic tracking-tighter font-mono">{resolvedPlayingCountdownSeconds}</span>
-                                    <span className="text-[10px] font-black text-gray-500 uppercase tracking-widest">残り時間</span>
+                                    <span className="text-[10px] font-black text-gray-500 uppercase tracking-widest">Countdown</span>
                                 </div>
                             </div>
 
@@ -360,7 +360,7 @@ export default function RoomArena({
                         <header className="flex justify-between items-end mb-16">
                             <div className="flex flex-col">
                                 <div className="flex items-center gap-4">
-                                    <span className="bg-cyan-500 text-black px-4 py-1 font-black italic text-2xl tracking-tighter uppercase">ラウンド結果</span>
+                                    <span className="bg-cyan-500 text-black px-4 py-1 font-black italic text-2xl tracking-tighter uppercase">Match Result</span>
                                     <span className="text-xl font-bold text-gray-500 tracking-widest uppercase">Round {roundCount} Summary</span>
                                 </div>
                                 <div className="mt-6">
@@ -383,12 +383,12 @@ export default function RoomArena({
                             </div>
                             <div className="flex flex-col items-end">
                                 <div className="flex items-center gap-4 mb-4">
-                                    <span className="text-xs font-black text-gray-500 uppercase tracking-widest italic font-mono">次の画面まで</span>
+                                    <span className="text-xs font-black text-gray-500 uppercase tracking-widest italic font-mono">Auto-proceeding in</span>
                                     <span className="text-4xl font-black italic text-cyan-500 font-mono w-12 text-center">{resultTimer}s</span>
                                 </div>
                                 <div className="flex items-center gap-4 bg-white/5 px-8 py-4 rounded-2xl border border-white/10">
                                     <Zap className="text-amber-500" />
-                                    <span className="text-2xl font-black italic tracking-tighter">スコア一覧</span>
+                                    <span className="text-2xl font-black italic tracking-tighter">SCOREBOARD</span>
                                 </div>
                             </div>
                         </header>
@@ -443,21 +443,21 @@ export default function RoomArena({
                         <header className="flex justify-between items-start mb-12 relative">
                             <div className="flex flex-col gap-4">
                                 <div className="flex items-center gap-4">
-                                    <span className="bg-red-600 text-white px-6 py-1 font-black italic text-2xl tracking-tighter uppercase shadow-[0_0_30px_rgba(220,38,38,0.5)]">結果確定</span>
+                                    <span className="bg-red-600 text-white px-6 py-1 font-black italic text-2xl tracking-tighter uppercase shadow-[0_0_30px_rgba(220,38,38,0.5)]">Result Settled</span>
                                     <div className="h-10 w-1 bg-white/20" />
                                     <span className="text-base font-bold text-gray-300">{formatCloseReasonLabel(closeReason)}</span>
                                 </div>
-                                <h2 className="text-6xl font-black italic tracking-tighter text-white uppercase mt-2">最終結果</h2>
+                                <h2 className="text-6xl font-black italic tracking-tighter text-white uppercase mt-2">MATCH FINALIZED</h2>
                             </div>
                             <div className="flex flex-col items-end">
                                 <div className="bg-white/5 p-8 rounded-3xl border border-white/10 flex items-center gap-8 backdrop-blur-xl">
                                     <div className="text-right">
-                                        <p className="text-[10px] font-black text-cyan-500 uppercase tracking-widest mb-1 italic">対戦ルール</p>
+                                        <p className="text-[10px] font-black text-cyan-500 uppercase tracking-widest mb-1 italic">Arena Mode</p>
                                         <h2 className="text-2xl font-black italic tracking-tighter">{battleModeLabel}</h2>
                                     </div>
                                     <div className="w-[1px] h-12 bg-white/10" />
                                     <div className="text-left font-sans">
-                                        <p className="text-xs font-black text-gray-500 uppercase">対戦時間</p>
+                                        <p className="text-xs font-black text-gray-500 uppercase">Duration</p>
                                         <p className="text-2xl font-black italic tracking-tighter text-cyan-400">{resolvedDurationLabel}</p>
                                     </div>
                                 </div>
@@ -525,7 +525,7 @@ export default function RoomArena({
                             <div className="flex items-center gap-4">
                                 <div className="flex bg-black/40 rounded-lg border border-white/10 overflow-hidden max-w-[360px]">
                                     <div className="px-3 py-1.5 border-r border-white/10 flex flex-col items-center justify-center flex-1 min-w-0">
-                                        <span className="text-[8px] font-black text-gray-500 uppercase">ルームID</span>
+                                        <span className="text-[8px] font-black text-gray-500 uppercase">Room ID</span>
                                         <div className="flex items-center gap-1.5 w-full">
                                             <span className="font-mono font-bold text-cyan-400 text-[10px] truncate">{shortRoomId}</span>
                                             <button onClick={handleCopyRoomId} className="text-gray-600 hover:text-cyan-400 transition-colors flex-shrink-0">
@@ -535,7 +535,7 @@ export default function RoomArena({
                                     </div>
                                     {hasJoinCode ? (
                                         <div className="px-3 py-1.5 flex flex-col items-center justify-center min-w-[80px]">
-                                            <span className="text-[8px] font-black text-gray-500 uppercase">合言葉</span>
+                                            <span className="text-[8px] font-black text-gray-500 uppercase">Join Code</span>
                                             <div className="flex items-center gap-1.5">
                                                 <span className="font-mono font-bold text-amber-500/40 text-xs">{maskedJoinCode}</span>
                                                 <button onClick={handleCopyJoinCode} className="text-gray-600 hover:text-amber-400 transition-colors">
@@ -546,7 +546,7 @@ export default function RoomArena({
                                     ) : null}
                                 </div>
                                 <div className="text-right">
-                                    <span className="block text-[10px] font-black text-gray-500 uppercase tracking-widest leading-tight">対戦ルール</span>
+                                    <span className="block text-[10px] font-black text-gray-500 uppercase tracking-widest leading-tight">Regulation</span>
                                     <span className="text-lg font-black italic text-white uppercase">{battleModeLabel}</span>
                                 </div>
                             </div>
@@ -578,14 +578,14 @@ export default function RoomArena({
                                 <div className="flex bg-[#1a1a1b] rounded-lg border border-white/10 overflow-hidden max-w-[480px]">
                                     <div className="px-3 py-2 border-r border-white/10 flex flex-col items-center justify-center min-w-[80px] bg-red-500/5">
                                         <span className="text-[9px] font-black text-red-400 uppercase tracking-tighter flex items-center gap-1">
-                                            <Clock size={8} /> 待機残り時間
+                                            <Clock size={8} /> TIME LIMIT
                                         </span>
                                         <span className={`font-mono font-bold text-sm ${lobbyTimer < 60 ? 'text-red-500 animate-pulse' : 'text-gray-300'}`}>
                                             {formatCountdown(lobbyTimer)}
                                         </span>
                                     </div>
                                     <div className="px-3 py-2 border-r border-white/10 flex flex-col items-center justify-center flex-1 min-w-0">
-                                        <span className="text-[9px] font-black text-gray-500 uppercase tracking-tighter">ルームID</span>
+                                        <span className="text-[9px] font-black text-gray-500 uppercase tracking-tighter">Room ID</span>
                                         <div className="flex items-center gap-2 w-full">
                                             <span className="font-mono font-bold text-cyan-500 text-[10px] truncate">{shortRoomId}</span>
                                             <button
@@ -599,7 +599,7 @@ export default function RoomArena({
                                     </div>
                                     {hasJoinCode ? (
                                         <div className="px-3 py-2 flex flex-col items-center justify-center min-w-[100px]">
-                                            <span className="text-[9px] font-black text-gray-500 uppercase tracking-tighter">合言葉</span>
+                                            <span className="text-[9px] font-black text-gray-500 uppercase tracking-tighter">Join Code</span>
                                             <div className="flex items-center gap-2">
                                                 <span className="font-mono font-bold text-amber-500/50 text-sm tracking-widest">{maskedJoinCode}</span>
                                                 <button
@@ -669,7 +669,7 @@ export default function RoomArena({
                                                 </div>
                                             ) : (
                                                 <div className="flex items-center gap-2 text-gray-600 font-black italic text-sm">
-                                                    <Circle size={20} /> 準備待ち
+                                                    <Circle size={20} /> WAITING
                                                 </div>
                                             )
                                         )}
@@ -740,7 +740,7 @@ export default function RoomArena({
                     <div className="flex-1 bg-[#252526] rounded-xl border border-white/5 p-3 flex flex-col gap-2 overflow-hidden">
                         <div className="flex items-center gap-4 text-gray-500 border-b border-white/5 pb-1">
                             <MessageSquare size={14} />
-                            <span className="text-[10px] font-black uppercase tracking-widest">チャット・通知</span>
+                            <span className="text-[10px] font-black uppercase tracking-widest">Chat / Logs</span>
                         </div>
                         <div ref={logsViewportRef} className="flex-1 text-sm overflow-y-auto custom-scrollbar pr-2 h-0 space-y-1">
                             {resolvedLogs.length === 0 ? (
@@ -777,7 +777,7 @@ export default function RoomArena({
                                 : 'bg-white text-black hover:bg-gray-200 shadow-xl'
                                 } ${primaryDisabled ? 'opacity-50 cursor-not-allowed' : ''}`}
                         >
-                            {isReady ? 'READYを解除' : 'READYにする'}
+                            {isReady ? 'CANCEL READY' : 'READY UP'}
                         </button>
                     )}
                 </footer>
@@ -788,7 +788,7 @@ export default function RoomArena({
             <aside className="w-[300px] bg-[#252526] border-l border-white/5 p-6 flex flex-col gap-6">
                 <section className="flex-1 overflow-hidden flex flex-col">
                     <h3 className="text-[10px] font-black text-gray-500 uppercase tracking-widest mb-4 flex items-center gap-2">
-                        <Database size={14} /> ラウンド履歴
+                        <Database size={14} /> Match History
                     </h3>
                     <div className="flex-1 overflow-y-auto space-y-3 pr-1 custom-scrollbar">
                         {history.length === 0 ? (
@@ -831,7 +831,7 @@ export default function RoomArena({
 
                 <section className={resolvedPublicSharePanel ? "pt-6" : "pt-6 border-t border-white/5"}>
                     <h3 className="text-[10px] font-black text-gray-500 uppercase tracking-widest mb-4 flex items-center gap-2">
-                        <Info size={14} /> 対戦情報
+                        <Info size={14} /> Match Info
                     </h3>
                     <div className="grid grid-cols-2 gap-2">
                         {resolvedMatchInfoItems.map((item) => (
@@ -869,7 +869,7 @@ export default function RoomArena({
                         : 'text-gray-600 hover:text-red-400'
                         }`}
                 >
-                    <LogOut size={14} /> 退出
+                    <LogOut size={14} /> LEAVE ROOM
                 </button>
             </aside>
         </div>
