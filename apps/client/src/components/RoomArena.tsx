@@ -2,7 +2,6 @@ import { useEffect, useRef, type ReactNode } from 'react';
 import { User, CircleCheck as CheckCircle2, Circle, Play, LogOut, MessageSquare, Info, ShieldCheck, Database, Zap, Music, Copy, Check, Clock } from 'lucide-react';
 import { RoomPickDecisionCutIn, RoomSearchModalGate } from '../features/room/presentation-components';
 import {
-    formatCloseReasonLabel,
     formatCountdown,
     formatRankLabel,
     getDifficultyBadgeClass,
@@ -445,11 +444,12 @@ export default function RoomArena({
                                 <div className="flex items-center gap-4">
                                     <span className="bg-red-600 text-white px-6 py-1 font-black italic text-2xl tracking-tighter uppercase shadow-[0_0_30px_rgba(220,38,38,0.5)]">Result Settled</span>
                                     <div className="h-10 w-1 bg-white/20" />
-                                    <span className="text-base font-bold text-gray-300">{formatCloseReasonLabel(closeReason)}</span>
+                                    <span className="text-xl font-bold text-gray-500 tracking-[0.3em] uppercase">{closeReason}</span>
                                 </div>
                                 <h2 className="text-6xl font-black italic tracking-tighter text-white uppercase mt-2">MATCH FINALIZED</h2>
                             </div>
                             <div className="flex flex-col items-end">
+                                <span className="text-xs font-black text-red-500 uppercase tracking-[0.5em] mb-4">Arena Session Terminated</span>
                                 <div className="bg-white/5 p-8 rounded-3xl border border-white/10 flex items-center gap-8 backdrop-blur-xl">
                                     <div className="text-right">
                                         <p className="text-[10px] font-black text-cyan-500 uppercase tracking-widest mb-1 italic">Arena Mode</p>

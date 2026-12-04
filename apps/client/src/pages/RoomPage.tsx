@@ -2560,7 +2560,8 @@ export function RoomPage() {
             <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-red-500/10 text-red-300">
               <ShieldAlert size={30} />
             </div>
-            <h2 className="mt-6 text-center text-3xl font-black tracking-tight text-white">ルームが終了しました</h2>
+            <p className="mt-6 text-center text-[10px] font-black uppercase tracking-[0.35em] text-red-400">Room Closed</p>
+            <h2 className="mt-2 text-center text-3xl font-black tracking-tight text-white">ルームが終了しました</h2>
             <p className="mt-4 text-center text-sm font-bold text-gray-400">
               {formatCloseReasonLabel(snapshot.close_reason)}
             </p>
@@ -2876,12 +2877,13 @@ export function RoomPage() {
             </button>
             {showRoomAudioMenu ? (
               <div className="absolute right-0 mt-2 w-[320px] rounded-2xl border border-white/10 bg-[#161618]/95 p-4 shadow-[0_20px_40px_rgba(0,0,0,0.55)] backdrop-blur-sm">
+                <p className="text-[10px] font-black uppercase tracking-[0.3em] text-gray-500">Audio Override</p>
                 <button
                   type="button"
                   onClick={() => {
                     setRoomPresentationSeEnabled((current) => !current);
                   }}
-                  className={`flex w-full items-center justify-between gap-3 rounded-xl border px-4 py-3 text-left transition-all ${
+                  className={`mt-3 flex w-full items-center justify-between gap-3 rounded-xl border px-4 py-3 text-left transition-all ${
                     roomPresentationSeEnabled
                       ? "border-cyan-500/40 bg-cyan-500/10 text-cyan-200"
                       : "border-white/10 bg-black/20 text-gray-300 hover:border-white/30"

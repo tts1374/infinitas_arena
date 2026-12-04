@@ -34,7 +34,7 @@ export function ErrorDialog({ dialog, onClose, onRetryReconnect, onReturnToLobby
           iconClass: "border-red-500/20 bg-red-500/10 text-red-500",
           cardClass: "border-red-500/20 shadow-[0_30px_90px_rgba(239,68,68,0.2)]",
           buttonClass: "bg-red-500 text-black hover:bg-red-400 shadow-[0_10px_30px_rgba(239,68,68,0.3)]",
-          footerLabel: "定員に達しました",
+          footerLabel: "Capacity Reached",
         }
       : dialog.code === "ROOM_EXPIRED"
         ? {
@@ -61,7 +61,7 @@ export function ErrorDialog({ dialog, onClose, onRetryReconnect, onReturnToLobby
               iconClass: "border-amber-500/20 bg-amber-500/10 text-amber-400",
               cardClass: "border-amber-500/20 shadow-[0_30px_90px_rgba(245,158,11,0.2)]",
               buttonClass: "bg-amber-500 text-black hover:bg-amber-400 shadow-[0_10px_30px_rgba(245,158,11,0.25)]",
-              footerLabel: "ルームの復元に失敗",
+              footerLabel: "State Lost",
             }
           : {
               Icon: AlertTriangle,
@@ -69,10 +69,10 @@ export function ErrorDialog({ dialog, onClose, onRetryReconnect, onReturnToLobby
               iconClass: "border-red-500/20 bg-red-500/10 text-red-500",
               cardClass: "border-red-500/20 shadow-[0_30px_90px_rgba(239,68,68,0.2)]",
               buttonClass: "bg-red-500 text-black hover:bg-red-400 shadow-[0_10px_30px_rgba(239,68,68,0.3)]",
-              footerLabel: dialog.blocking ? "確認が必要なエラー" : "ルームエラー",
+              footerLabel: dialog.blocking ? "Blocking Error" : "Connection Issue",
             };
   const headingLabel =
-    dialog.code === "ROOM_CLOSED" ? "ルームのお知らせ" : dialog.blocking ? "重要なお知らせ" : "ルームエラー";
+    dialog.code === "ROOM_CLOSED" ? "ルーム通知" : dialog.blocking ? "Blocking Event" : "Room Error";
   const showReconnectActions =
     dialog.code === "RECONNECT_TIMEOUT" &&
     typeof onRetryReconnect === "function" &&
@@ -176,7 +176,7 @@ export function ErrorDialog({ dialog, onClose, onRetryReconnect, onReturnToLobby
         )}
 
         <div className="space-y-2 border-t border-white/5 bg-white/[0.02] px-8 py-4 text-center text-xs text-gray-400">
-          <p className="flex items-center justify-center gap-2">
+          <p className="flex items-center justify-center gap-2 text-[10px] font-black uppercase tracking-widest text-gray-600">
             <AlertCircle size={12} />
             {variant.footerLabel}
           </p>

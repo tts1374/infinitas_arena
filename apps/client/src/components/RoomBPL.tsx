@@ -5,7 +5,6 @@ import {
 import { useEffect, useRef, type ReactNode } from 'react';
 import { RoomPickDecisionCutIn, RoomSearchModalGate } from '../features/room/presentation-components';
 import {
-    formatCloseReasonLabel,
     formatCountdown,
     formatOrdinal,
     getDifficultyBadgeClass,
@@ -741,11 +740,12 @@ export default function RoomBPL({
                                     <div className="flex items-center gap-6">
                                         <div className="bg-white text-black px-6 py-2 font-black italic text-2xl tracking-tighter uppercase shadow-[0_0_30px_rgba(255,255,255,0.2)]">Match Closed</div>
                                         <div className="h-10 w-[2px] bg-white/20" />
-                                        <span className="text-base font-bold text-gray-300">{formatCloseReasonLabel(closeReason)}</span>
+                                        <span className="text-xl font-bold text-gray-500 tracking-[0.4em] uppercase">{closeReason}</span>
                                     </div>
                                     <h2 className="text-5xl font-black italic tracking-tighter text-transparent bg-clip-text bg-gradient-to-b from-white to-gray-600 leading-tight uppercase">FINAL RESULT</h2>
                                 </div>
                                 <div className="text-right">
+                                    <p className="text-[10px] font-black text-cyan-500 uppercase tracking-[0.5em] mb-2">Official League Record</p>
                                     <div className="bg-white/5 px-6 py-4 rounded-2xl border border-white/10 backdrop-blur-3xl shadow-2xl">
                                         <p className="text-[10px] font-black text-gray-500 uppercase tracking-widest mb-1">Winning Player</p>
                                         <p className="text-3xl font-black italic tracking-tighter text-cyan-400">{resolvedFinalWinningPlayerName || '-'}</p>
