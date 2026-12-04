@@ -32,6 +32,7 @@ export type RoomPageSharedComposeInput = {
   selfPlayerId: string;
   searchModal: RoomArenaControlledState["searchModal"];
   disablePrimaryAction: boolean;
+  startBlockedReason?: string;
   disableLeave: boolean;
   onCopyRoomId: () => void;
   onCopyJoinCode: () => void;
@@ -114,6 +115,7 @@ function buildSharedControlledProps(input: RoomPageSharedComposeInput) {
     ...(input.selfPlayerId === undefined ? {} : { selfPlayerId: input.selfPlayerId }),
     searchModal: input.searchModal,
     ...(input.disablePrimaryAction === undefined ? {} : { disablePrimaryAction: input.disablePrimaryAction }),
+    ...(input.startBlockedReason === undefined ? {} : { startBlockedReason: input.startBlockedReason }),
     ...(input.disableLeave === undefined ? {} : { disableLeave: input.disableLeave }),
     ...(input.onCopyRoomId === undefined ? {} : { onCopyRoomId: input.onCopyRoomId }),
     ...(input.onCopyJoinCode === undefined ? {} : { onCopyJoinCode: input.onCopyJoinCode }),

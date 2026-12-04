@@ -82,6 +82,7 @@ export interface RoomBPLControlledState {
     roundPickerNames?: Array<string | null>;
     selfPlayerId?: string;
     disablePrimaryAction?: boolean;
+    startBlockedReason?: string;
     disableLeave?: boolean;
     searchModal: RoomSearchModalContent;
     onCopyRoomId?: () => void;
@@ -140,6 +141,7 @@ export default function RoomBPL({
     roundPickerNames,
     selfPlayerId,
     disablePrimaryAction,
+    startBlockedReason,
     disableLeave,
     searchModal,
     onCopyRoomId,
@@ -151,6 +153,7 @@ export default function RoomBPL({
     onLeaveRoom,
     onRemakeStage,
 }: RoomBPLControlledState) {
+    const showStartBlockedReason = roomStatus === 'WAITING' && isHost && Boolean(startBlockedReason);
     const hasJoinCode = joinCode.trim().length > 0;
     const maskedJoinCode = hasJoinCode ? maskJoinCode(joinCode) : '';
     const handleCopyRoomId = () => {
@@ -253,7 +256,7 @@ export default function RoomBPL({
                     <div className="absolute top-4 right-6 z-10 pointer-events-auto">
                         <div className="bg-red-500/10 border border-red-500/20 backdrop-blur-md rounded-lg px-3 py-1.5 flex flex-col min-w-[80px] items-center">
                             <span className="text-[8px] font-black text-red-400 uppercase tracking-tighter flex items-center gap-1">
-                                <Clock size={8} /> Lobby TTL
+                                <Clock size={8} /> TIME LIMIT
                             </span>
                             <span className={`font-mono font-bold text-xs ${lobbyTimer < 60 ? 'text-red-500 animate-pulse' : 'text-gray-300'}`}>
                                 {formatCountdown(lobbyTimer)}
@@ -298,7 +301,7 @@ export default function RoomBPL({
                             }`}>
                             {roomStatus === 'SELECTING' && currentTurn % 2 === 0 && (
                                 <div className="absolute top-0 left-0 right-0 bg-cyan-500 text-black text-center py-1 font-black italic text-xs tracking-[0.3em] animate-pulse">
-                                    YOUR TURN
+                                    HOST'S TURN
                                 </div>
                             )}
                             <div className={`p-8 rounded-full mb-4 ${leftPlayer.isReady ? 'bg-cyan-500 text-black' : 'bg-gray-800 text-gray-500'}`}>
@@ -309,7 +312,7 @@ export default function RoomBPL({
 
                             {/* ステータスバッジ */}
                             <div className="absolute bottom-4 left-4 bg-black/40 backdrop-blur-md px-3 py-1 rounded-full border border-white/10 flex items-center gap-2">
-                                <span className="text-[10px] font-bold uppercase">READY</span>
+                                <span className="text-[10px] font-bold uppercase">{leftPlayer.isReady ? 'READY' : 'WAITING'}</span>
                             </div>
                         </div>
                         {leftPlayer.isReady && roomStatus === 'WAITING' && (
@@ -346,7 +349,7 @@ export default function RoomBPL({
                             }`}>
                             {roomStatus === 'SELECTING' && currentTurn % 2 === 1 && (
                                 <div className="absolute top-0 left-0 right-0 bg-amber-500 text-black text-center py-1 font-black italic text-xs tracking-[0.3em] animate-pulse">
-                                    RIVAL'S TURN
+                                    GUEST'S TURN
                                 </div>
                             )}
                             <div className={`p-8 rounded-full mb-4 ${rightPlayer.isReady ? 'bg-amber-500 text-black' : 'bg-gray-800 text-gray-500'}`}>
@@ -356,7 +359,7 @@ export default function RoomBPL({
                             <p className="text-xs font-bold text-amber-500 mt-2 uppercase tracking-widest">Guest / 2nd Player</p>
 
                             <div className="absolute bottom-4 right-4 bg-black/40 backdrop-blur-md px-3 py-1 rounded-full border border-white/10 flex items-center gap-2">
-                                <span className="text-[10px] font-bold uppercase">READY</span>
+                                <span className="text-[10px] font-bold uppercase">{rightPlayer.isReady ? 'READY' : 'WAITING'}</span>
                             </div>
                         </div>
                         {rightPlayer.isReady && roomStatus === 'WAITING' ? (
@@ -365,7 +368,7 @@ export default function RoomBPL({
                             </div>
                         ) : roomStatus === 'WAITING' && (
                             <div className="flex items-center justify-center gap-2 text-gray-600 font-black italic">
-                                <Circle size={24} /> WAITING...
+                                <Circle size={24} /> WAITING
                             </div>
                         )}
                         {roomStatus === 'SELECTING' && currentTurn % 2 === 1 && (
@@ -438,11 +441,12 @@ export default function RoomBPL({
                                 </div>
                             </div>
                         </div>
-                        <div className="w-56 rounded-2xl bg-white/5 p-4 flex items-center justify-center">
+                        <div className="flex w-56 flex-col gap-2 rounded-2xl bg-white/5 p-4">
                             <button
                                 onClick={() => onPrimaryAction?.()}
                                 disabled={primaryDisabled}
-                                className={`w-full h-full rounded-xl font-black italic text-xl transition-all active:scale-95 ${roomStatus === 'SELECTING'
+                                aria-describedby={showStartBlockedReason ? 'bpl-start-blocked-reason' : undefined}
+                                className={`min-h-12 w-full flex-1 rounded-xl font-black italic text-xl transition-all active:scale-95 ${roomStatus === 'SELECTING'
                                     ? 'bg-gray-800 text-gray-600 cursor-not-allowed'
                                     : (primaryDisabled
                                         ? 'bg-gray-800 text-gray-500 cursor-not-allowed'
@@ -452,8 +456,13 @@ export default function RoomBPL({
                                         )
                                     }`}
                             >
-                                {roomStatus === 'SELECTING' ? 'SELECTING...' : (isHost ? 'START MATCH' : (isReady ? 'READY OK' : 'READY UP'))}
+                                {roomStatus === 'SELECTING' ? 'SELECTING...' : (isHost ? 'START MATCH' : (isReady ? 'CANCEL READY' : 'READY UP'))}
                             </button>
+                            {showStartBlockedReason ? (
+                                <p id="bpl-start-blocked-reason" className="break-words text-xs font-bold text-amber-200">
+                                    {startBlockedReason}
+                                </p>
+                            ) : null}
                         </div>
                     </footer>
                 ) : (
@@ -582,7 +591,7 @@ export default function RoomBPL({
                                                     </>
                                                 ) : (
                                                     <div className="flex-1 h-12 bg-white/5 rounded-2xl flex items-center justify-center">
-                                                        <span className="text-[10px] font-bold text-gray-600 uppercase animate-pulse">Waiting for result...</span>
+                                                        <span className="text-[10px] font-bold text-gray-400 uppercase animate-pulse">リザルト待ち</span>
                                                     </div>
                                                 )}
                                             </>
@@ -607,7 +616,7 @@ export default function RoomBPL({
                                     className="bg-red-600/20 hover:bg-red-600 text-red-500 hover:text-white px-10 py-3 rounded-full border-2 border-red-500/30 text-xs font-black italic tracking-[0.3em] transition-all uppercase shadow-lg shadow-red-600/20"
                                     onClick={() => onProceedToResult?.()}
                                 >
-                                    FORCE FINALIZE MATCH
+                                    強制進行
                                 </button>
                             </div>
                         )}
@@ -773,14 +782,14 @@ export default function RoomBPL({
                                     onClick={() => onLeaveRoom?.()}
                                     className="px-12 py-4 bg-cyan-500 hover:bg-cyan-400 text-black font-black italic text-xl rounded-2xl transition-all active:scale-95 shadow-[0_0_40px_rgba(6,182,212,0.3)] uppercase tracking-tighter"
                                 >
-                                    Leave Arena
+                                    ロビー一覧へ戻る
                                 </button>
                                 {isHost && onRemakeStage !== undefined && (
                                     <button
                                         onClick={() => onRemakeStage?.()}
                                         className="px-10 py-4 bg-white/5 hover:bg-white/10 text-white font-black italic text-base rounded-2xl transition-all border-2 border-white/10 uppercase tracking-tighter backdrop-blur-xl"
                                     >
-                                        Remake Stage
+                                        同じルームで再戦
                                     </button>
                                 )}
                             </footer>
@@ -800,11 +809,10 @@ export default function RoomBPL({
                             </p>
                             <div className="flex-1 overflow-y-auto space-y-4 pr-1 custom-scrollbar">
                                 {history.length === 0 ? (
-                                    <div className="h-full flex flex-col items-center justify-center text-gray-700 opacity-50 space-y-4">
-                                        <Music size={48} strokeWidth={1} />
+                                    <div className="h-full flex flex-col items-center justify-center text-gray-400 space-y-4">
+                                        <Music size={48} strokeWidth={1} className="text-gray-600" />
                                         <div className="text-center px-4">
-                                            <p className="font-bold uppercase tracking-widest text-[10px]">No records found</p>
-                                            <p className="text-[9px] italic">Results will appear here after each round</p>
+                                            <p className="font-bold uppercase tracking-widest text-[10px]">ラウンド結果はまだありません</p>
                                         </div>
                                     </div>
                                 ) : (

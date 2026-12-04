@@ -93,6 +93,7 @@ export interface RoomArenaControlledState {
     selfPlayerId?: string;
     searchModal: RoomSearchModalContent;
     disablePrimaryAction?: boolean;
+    startBlockedReason?: string;
     disableLeave?: boolean;
     onCopyRoomId?: () => void;
     onCopyJoinCode?: () => void;
@@ -154,6 +155,7 @@ export default function RoomArena({
     selfPlayerId,
     searchModal,
     disablePrimaryAction,
+    startBlockedReason,
     disableLeave,
     onCopyRoomId,
     onCopyJoinCode,
@@ -166,6 +168,7 @@ export default function RoomArena({
     onRemakeStage,
 }: RoomArenaControlledState) {
     const players = allPlayers.slice(0, currentPlayers);
+    const showStartBlockedReason = roomStatus === 'WAITING' && isHost && Boolean(startBlockedReason);
     const resolvedSelfPlayerId = selfPlayerId ?? (isHost ? '1' : '2');
     const hasJoinCode = joinCode.trim().length > 0;
     const maskedJoinCode = hasJoinCode ? maskJoinCode(joinCode) : '';
@@ -319,7 +322,7 @@ export default function RoomArena({
                                                     <button onClick={() => onSkip?.(p.id)} className="flex-1 bg-white/5 hover:bg-white/10 border border-white/10 py-3 rounded-xl font-black italic text-sm transition-all">SKIP ROUND</button>
                                                 ) : (
                                                     <div className="flex-1 h-12 bg-white/5 rounded-xl border border-white/5 flex items-center justify-center">
-                                                        <span className="text-[10px] font-black text-gray-700 uppercase animate-pulse">Waiting for result...</span>
+                                                        <span className="text-[10px] font-black text-gray-400 uppercase animate-pulse">リザルト待ち</span>
                                                     </div>
                                                 )}
                                             </>
@@ -344,7 +347,7 @@ export default function RoomArena({
                                     onClick={() => onProceedToResult?.()}
                                     className="px-12 py-3 bg-red-600/10 hover:bg-red-600 border border-red-500/30 text-red-500 hover:text-white rounded-full font-black italic tracking-widest text-xs transition-all uppercase"
                                 >
-                                    Force Finalize Match
+                                    強制進行
                                 </button>
                             </div>
                         )}
@@ -494,14 +497,14 @@ export default function RoomArena({
                                 }}
                                 className="px-12 py-4 bg-cyan-500 hover:bg-cyan-400 text-black font-black italic text-2xl rounded-2xl transition-all active:scale-95 shadow-[0_0_60px_rgba(6,182,212,0.4)] uppercase tracking-tighter"
                             >
-                                Return to Lobby
+                                ロビー一覧へ戻る
                             </button>
                             {isHost && onRemakeStage !== undefined ? (
                                 <button
                                     onClick={() => onRemakeStage?.()}
                                     className="px-10 py-4 bg-white/5 hover:bg-white/10 text-white font-black italic text-base rounded-2xl transition-all border-2 border-white/10 uppercase tracking-tighter"
                                 >
-                                    Remake Room
+                                    同じルームで再戦
                                 </button>
                             ) : null}
                         </footer>
@@ -575,7 +578,7 @@ export default function RoomArena({
                                 <div className="flex bg-[#1a1a1b] rounded-lg border border-white/10 overflow-hidden max-w-[480px]">
                                     <div className="px-3 py-2 border-r border-white/10 flex flex-col items-center justify-center min-w-[80px] bg-red-500/5">
                                         <span className="text-[9px] font-black text-red-400 uppercase tracking-tighter flex items-center gap-1">
-                                            <Clock size={8} /> Lobby TTL
+                                            <Clock size={8} /> TIME LIMIT
                                         </span>
                                         <span className={`font-mono font-bold text-sm ${lobbyTimer < 60 ? 'text-red-500 animate-pulse' : 'text-gray-300'}`}>
                                             {formatCountdown(lobbyTimer)}
@@ -588,7 +591,7 @@ export default function RoomArena({
                                             <button
                                                 onClick={handleCopyRoomId}
                                                 className="text-gray-600 hover:text-cyan-400 transition-colors flex-shrink-0"
-                                                title="Copy Room ID"
+                                                title="ルームIDをコピー"
                                             >
                                                 {copiedId ? <Check size={12} /> : <Copy size={12} />}
                                             </button>
@@ -602,7 +605,7 @@ export default function RoomArena({
                                                 <button
                                                     onClick={handleCopyJoinCode}
                                                     className="text-gray-600 hover:text-amber-400 transition-colors"
-                                                    title="Copy Join Code"
+                                                    title="合言葉をコピー"
                                                 >
                                                     {copiedCode ? <Check size={12} /> : <Copy size={12} />}
                                                 </button>
@@ -652,7 +655,7 @@ export default function RoomArena({
                                         {roomStatus === 'SELECTING' ? (
                                             hasPicked ? (
                                                 <div className="flex items-center gap-2 text-green-400 font-black italic text-sm">
-                                                    <CheckCircle2 size={20} /> DECIDED
+                                                    <CheckCircle2 size={20} /> 選曲済み
                                                 </div>
                                             ) : (
                                                 <div className="flex items-center gap-2 text-yellow-500 font-black italic text-sm animate-pulse">
@@ -710,7 +713,7 @@ export default function RoomArena({
                                         <div className="w-12 h-12 rounded-full border-2 border-dashed border-gray-800 flex items-center justify-center">
                                             <span className="text-xl font-bold">+</span>
                                         </div>
-                                        <span className="text-[10px] font-black uppercase tracking-widest">Waiting for player...</span>
+                                        <span className="text-[10px] font-black uppercase tracking-widest">参加者を待っています</span>
                                     </div>
                                     <div className="absolute right-4 bottom-2 text-6xl font-black italic text-white/[0.01] select-none pointer-events-none">
                                         0{idx + 1}
@@ -757,6 +760,7 @@ export default function RoomArena({
                         <button
                             onClick={() => onPrimaryAction?.()}
                             disabled={primaryDisabled}
+                            aria-describedby={showStartBlockedReason ? 'arena-start-blocked-reason' : undefined}
                             className={`w-72 font-black text-lg italic tracking-tighter rounded-xl flex items-center justify-center gap-3 transition-all active:scale-95 shadow-[0_0_30px_rgba(6,182,212,0.3)] ${primaryDisabled
                                 ? 'bg-gray-800 text-gray-600 cursor-not-allowed opacity-50'
                                 : 'bg-cyan-500 hover:bg-cyan-400 text-black shadow-cyan-500/50'
@@ -788,9 +792,9 @@ export default function RoomArena({
                     </h3>
                     <div className="flex-1 overflow-y-auto space-y-3 pr-1 custom-scrollbar">
                         {history.length === 0 ? (
-                            <div className="h-40 flex flex-col items-center justify-center text-gray-800 opacity-50 border-2 border-dashed border-white/5 rounded-2xl">
-                                <Music size={32} strokeWidth={1} />
-                                <p className="text-[9px] font-black uppercase tracking-widest mt-2 text-center px-4">Results pending...</p>
+                            <div className="h-40 flex flex-col items-center justify-center text-gray-400 border-2 border-dashed border-white/5 rounded-2xl">
+                                <Music size={32} strokeWidth={1} className="text-gray-600" />
+                                <p className="text-[9px] font-black uppercase tracking-widest mt-2 text-center px-4">ラウンド結果はまだありません</p>
                             </div>
                         ) : (
                             history.map((item, idx) => (
@@ -839,16 +843,20 @@ export default function RoomArena({
                     </div>
                 </section>
 
-                {roomStatus === 'WAITING' ? (
+                {showStartBlockedReason ? (
+                    <p id="arena-start-blocked-reason" className="break-words rounded-xl border border-amber-500/20 bg-amber-500/5 p-4 text-xs font-bold text-amber-200">
+                        {startBlockedReason}
+                    </p>
+                ) : roomStatus === 'WAITING' && !isHost ? (
                     <div className="bg-cyan-500/5 border border-cyan-500/20 p-4 rounded-xl">
                         <p className="text-[10px] text-cyan-400 font-black uppercase leading-tight">
-                            The match will start once all players are ready.
+                            全員がREADYになると、ホストが対戦を開始できます。
                         </p>
                     </div>
                 ) : roomStatus === 'SELECTING' ? (
                     <div className="bg-cyan-500/5 border border-cyan-500/20 p-4 rounded-xl">
                         <p className="text-[10px] text-cyan-400 font-black uppercase leading-tight">
-                            Waiting for all players to finish picking.
+                            全員の選曲が終わるまでお待ちください。
                         </p>
                     </div>
                 ) : null}

@@ -85,6 +85,29 @@ export function maskJoinCode(joinCode: string): string {
   return "*".repeat(joinCode.length);
 }
 
+export function formatCloseReasonLabel(closeReason: string | null | undefined): string {
+  switch (closeReason) {
+    case "ALL_ROUNDS_COMPLETED":
+      return "全ラウンドが完了しました";
+    case "MATCH_TTL_EXPIRED":
+      return "対戦の制限時間を超過しました";
+    case "READY_CHECK_TTL_EXPIRED":
+      return "待機時間が終了しました";
+    case "HOST_DISCONNECTED":
+      return "ホストとの接続が切れました";
+    case "HOST_ABORTED":
+      return "ホストが対戦を中断しました";
+    case "PICKING_ABORTED":
+      return "選曲が中断されました";
+    case "FORCE_CLOSED":
+      return "ルームが強制終了されました";
+    case "ROOM_STATE_LOST":
+      return "ルームの状態を復元できませんでした";
+    default:
+      return "終了理由は不明です";
+  }
+}
+
 export function formatCountdown(seconds: number | null): string {
   if (seconds === null) {
     return "--:--";
