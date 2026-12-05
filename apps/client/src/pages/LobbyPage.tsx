@@ -1,4 +1,5 @@
 import {
+  AUTO_REMATCH_RESULT_SECONDS,
   BPL4_ROUNDS,
   BPL_ROUNDS,
   JOIN_CODE_CHARSET,
@@ -17,9 +18,11 @@ import { AlertCircle, Eye, EyeOff, Key, Lock, MessageSquare, Plus, RefreshCcw, S
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { createRoom } from "../services/worker-api-client";
-import { lobbyStore, useLobbyStore } from "../stores/lobby-store";
-import { roomStore, useRoomStore } from "../stores/room-store";
+import { lobbyRequestError, lobbyStore, useLobbyStore, type LobbyRequestError } from "../stores/lobby-store";
+import { roomStore } from "../stores/room-store";
 import { isRoomEntryReady, useSettingsStore } from "../stores/settings-store";
+
+const roomEntryRequiredMessage = "ルームの作成や参加の前に、DJ NAME と連携ツールを設定してください。";
 
 const defaultCreateDraft: RoomSettings = {
   visibility: "PUBLIC",
@@ -104,6 +107,20 @@ function ModalPortal({ children }: { children: ReactNode }) {
   return createPortal(children, document.body);
 }
 
+function LobbyErrorNotice({ error }: { error: LobbyRequestError }) {
+  return (
+    <div className="min-w-0">
+      <p role="alert">{error.message}</p>
+      {error.detail ? (
+        <details className="mt-1 text-xs font-medium">
+          <summary className="cursor-pointer">トラブルの詳細</summary>
+          <p className="mt-1 break-words">{error.detail}</p>
+        </details>
+      ) : null}
+    </div>
+  );
+}
+
 interface LobbyPageProps {
   pendingJoinRoomId?: string | null;
   pendingRecoveryJoin?: { roomId: string; joinCode: string } | null;
@@ -124,14 +141,13 @@ export function LobbyPage({
   const savedSettings = useSettingsStore((state) => state.saved);
   const rooms = useLobbyStore((state) => state.rooms);
   const loading = useLobbyStore((state) => state.loading);
-  const errorMessage = useLobbyStore((state) => state.errorMessage);
-  const roomConnectionStatus = useRoomStore((state) => state.connectionStatus);
+  const lobbyError = useLobbyStore((state) => state.error);
 
   const [createDraft, setCreateDraft] = useState<RoomSettings>(defaultCreateDraft);
   const [manualRoomId, setManualRoomId] = useState("");
   const [manualJoinCode, setManualJoinCode] = useState("");
   const [busyAction, setBusyAction] = useState<"create" | "join" | null>(null);
-  const [localMessage, setLocalMessage] = useState<string | null>(null);
+  const [createError, setCreateError] = useState<LobbyRequestError | null>(null);
   const [showManualJoin, setShowManualJoin] = useState(false);
   const [showCreateRoom, setShowCreateRoom] = useState(false);
   const [showManualJoinCode, setShowManualJoinCode] = useState(false);
@@ -151,7 +167,6 @@ export function LobbyPage({
   const createFormBodyRef = useRef<HTMLDivElement | null>(null);
   const createJoinCodeInputRef = useRef<HTMLInputElement | null>(null);
   const roomEntryReady = isRoomEntryReady(savedSettings);
-  const roomEntryRequiredMessage = "DJ NAME と DATA SOURCE を設定してからルーム作成・参加を行ってください。";
 
   const manualJoinCodeError = validateJoinCode(manualJoinCode);
   const createJoinCodeError = validateJoinCode(createDraft.join_code ?? "");
@@ -167,7 +182,7 @@ export function LobbyPage({
     setShowManualJoin(true);
     setManualRoomId(trimmedRoomId);
     setManualJoinCode("");
-    setLocalMessage(null);
+    setCreateError(null);
     onConsumePendingJoinRoomId?.();
   }, [onConsumePendingJoinRoomId, pendingJoinRoomId]);
 
@@ -182,7 +197,7 @@ export function LobbyPage({
     setShowManualJoin(true);
     setManualRoomId(roomId);
     setManualJoinCode(normalizeJoinCodeInput(joinCode));
-    setLocalMessage(null);
+    setCreateError(null);
     onConsumePendingRecoveryJoin?.();
   }, [onConsumePendingRecoveryJoin, pendingRecoveryJoin]);
 
@@ -199,7 +214,7 @@ export function LobbyPage({
     setCreateDraft({ ...defaultCreateDraft });
     setCreateValidationSummary(null);
     setCreateValidationFocusField(null);
-    setLocalMessage(null);
+    setCreateError(null);
   }
 
   async function enterRoom(roomId: string, joinCode?: string | null): Promise<void> {
@@ -408,7 +423,7 @@ export function LobbyPage({
           <input
             type="text"
             value={searchDraft}
-            placeholder="部屋コメントで検索..."
+            placeholder="ルーム名・ホスト名・Room ID で検索..."
             className="w-full rounded-lg border border-white/10 bg-[#1e1e1e] py-2 pl-10 pr-4 text-sm outline-none transition-all placeholder:text-gray-700 focus:border-cyan-500/50"
             onChange={(event) => setSearchDraft(event.currentTarget.value)}
           />
@@ -416,7 +431,7 @@ export function LobbyPage({
         <button
           type="button"
           disabled={loading}
-          title={`ロビー一覧を更新 (${roomConnectionStatus})`}
+          title="ロビー一覧を更新"
           onClick={() => {
             void lobbyStore.refresh(savedSettings.apiBaseUrl);
           }}
@@ -432,16 +447,16 @@ export function LobbyPage({
         </button>
       </section>
 
-      {errorMessage ? (
+      {lobbyError ? (
         <div className="mb-6 flex items-center gap-3 rounded-xl border border-red-500/20 bg-red-500/10 px-4 py-3 text-sm font-bold text-red-300">
           <AlertCircle size={16} />
-          <span>{errorMessage}</span>
+          <LobbyErrorNotice error={lobbyError} />
         </div>
       ) : null}
       {!roomEntryReady ? (
         <div className="mb-6 flex items-center gap-3 rounded-xl border border-amber-500/20 bg-amber-500/10 px-4 py-3 text-sm font-bold text-amber-200">
           <AlertCircle size={16} />
-          <span>DJ NAMEとDATA SOURCEを設定してから通常対戦へ参加してください。</span>
+          <span>{roomEntryRequiredMessage}</span>
         </div>
       ) : null}
 
@@ -536,8 +551,9 @@ export function LobbyPage({
                 </div>
                 <div className="flex flex-col gap-8 bg-[#252526] p-10">
                   <div className="space-y-3">
-                    <label className="text-[10px] font-black tracking-[0.2em] text-gray-300">Room ID (UUID)</label>
+                    <label htmlFor="manual-room-id" className="text-[10px] font-black tracking-[0.2em] text-gray-300">Room ID</label>
                     <input
+                      id="manual-room-id"
                       type="text"
                       value={manualRoomId}
                       placeholder="00000000-0000-0000-0000-000000000000"
@@ -557,7 +573,7 @@ export function LobbyPage({
                         type={showManualJoinCode ? "text" : "password"}
                         value={manualJoinCode}
                         maxLength={JOIN_CODE_LENGTH}
-                        placeholder="例: A1B2C3D4"
+                        placeholder="例: A2B3C4D5"
                         className={`w-full rounded-xl border bg-[#1e1e1e] p-4 pr-12 text-center font-mono text-lg tracking-[0.3em] uppercase text-white outline-none transition-all placeholder:text-gray-700 ${
                           manualJoinCodeError ? "border-red-500" : "border-white/10 focus:border-cyan-500"
                         }`}
@@ -808,7 +824,7 @@ export function LobbyPage({
                 {createDraft.visibility === "PRIVATE" ? (
                   <div className="space-y-2 rounded-xl border border-cyan-500/20 bg-cyan-500/10 p-3">
                     <label className="flex cursor-pointer items-center justify-between gap-3 text-xs font-bold text-cyan-100">
-                      <span>Auto Rematch (RESULT 20秒後に次戦へ)</span>
+                      <span>自動再戦する</span>
                       <button
                         type="button"
                         role="switch"
@@ -829,13 +845,13 @@ export function LobbyPage({
                       </button>
                     </label>
                     <p className="text-[11px] font-medium text-cyan-200/80">
-                      PRIVATE ルームのみ有効です。公開ルームでは常に OFF になります。
+                      対戦終了の{AUTO_REMATCH_RESULT_SECONDS}秒後に次戦へ進みます。PRIVATE ルームのみ有効です（PUBLIC は常に OFF）。
                     </p>
                   </div>
                 ) : null}
                 <div className="space-y-2">
                   <label htmlFor="create-room-join-code" className="text-xs font-bold text-gray-400">
-                    合言葉 (Join Code)
+                    合言葉
                   </label>
                   <div className="relative">
                     <input
@@ -846,7 +862,7 @@ export function LobbyPage({
                       maxLength={JOIN_CODE_LENGTH}
                       aria-invalid={createJoinCodeError !== null}
                       aria-describedby={createJoinCodeError ? "create-room-join-code-error" : undefined}
-                      placeholder={createDraft.visibility === "PUBLIC" ? "任意（未入力でパスワードなし）" : "空欄なら自動生成"}
+                      placeholder={createDraft.visibility === "PUBLIC" ? "任意（空欄なら合言葉なし）" : "空欄なら自動生成"}
                       className={`w-full rounded-xl border bg-[#1e1e1e] p-3 pr-12 font-mono text-sm uppercase text-white outline-none transition-all placeholder:text-gray-700 ${
                         createJoinCodeError
                           ? createValidationFocusField === "join_code"
@@ -909,7 +925,11 @@ export function LobbyPage({
                   {createValidationSummary}
                 </p>
               ) : null}
-              {localMessage ? <p className="text-sm font-medium text-red-400">{localMessage}</p> : null}
+              {createError ? (
+                <div className="text-sm font-medium text-red-400">
+                  <LobbyErrorNotice error={createError} />
+                </div>
+              ) : null}
               <div className="mt-3 flex gap-4">
                 <button
                   type="button"
@@ -931,7 +951,7 @@ export function LobbyPage({
                       return;
                     }
                     if (!roomEntryReady) {
-                      setLocalMessage(roomEntryRequiredMessage);
+                      setCreateError({ message: roomEntryRequiredMessage });
                       return;
                     }
                     const validationErrors = collectCreateRoomValidationErrors();
@@ -940,7 +960,7 @@ export function LobbyPage({
                       const summaryWithCount =
                         validationErrors.length > 1 ? `${summaryPrefix} (${validationErrors.length}件)` : summaryPrefix;
                       setCreateValidationSummary(summaryWithCount);
-                      setLocalMessage(null);
+                      setCreateError(null);
                       focusFirstCreateRoomError(validationErrors);
                       return;
                     }
@@ -949,7 +969,7 @@ export function LobbyPage({
                     setBusyAction("create");
                     setCreateValidationSummary(null);
                     setCreateValidationFocusField(null);
-                    setLocalMessage(null);
+                    setCreateError(null);
                     void createRoom(savedSettings.apiBaseUrl, createDraft)
                       .then(async (response) => {
                         await enterRoom(
@@ -958,7 +978,7 @@ export function LobbyPage({
                         );
                       })
                       .catch((error) => {
-                        setLocalMessage(error instanceof Error ? error.message : "Failed to create room.");
+                        setCreateError(lobbyRequestError("ルームを作成できませんでした。設定を確認して、もう一度お試しください。", error));
                       })
                       .finally(() => {
                         createRoomInFlightRef.current = false;
@@ -1007,8 +1027,8 @@ export function LobbyPage({
               </div>
               <h2 className="mb-2 text-2xl font-black tracking-tight text-white">合言葉が必要です</h2>
               <p className="px-8 text-sm text-gray-500">
-                「<span className="font-bold text-gray-300">{roomTitle(selectedRoomForJoin)}</span>」を
-                {selectedRoomAction === "join" ? "参加" : "観戦"}するには、ホストが設定した合言葉を入力してください。
+                「<span className="font-bold text-gray-300">{roomTitle(selectedRoomForJoin)}</span>」
+                {selectedRoomAction === "join" ? "に参加するには" : "を観戦するには"}、ホストが設定した合言葉を入力してください。
               </p>
             </div>
             <div className="flex flex-col gap-8 p-8 pt-4">

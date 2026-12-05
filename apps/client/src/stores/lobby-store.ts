@@ -1,11 +1,23 @@
 import type { LobbyRoomSummary } from "@infinitas/shared";
-import { listLobby } from "../services/worker-api-client";
+import { listLobby, WorkerApiError } from "../services/worker-api-client";
 import { createExternalStore, useExternalStore } from "./create-store";
+
+export interface LobbyRequestError {
+  message: string;
+  detail?: string;
+}
+
+export function lobbyRequestError(message: string, error: unknown): LobbyRequestError {
+  if (error instanceof WorkerApiError && error.status > 0) {
+    return { message, detail: error.code ? `HTTP ${error.status} / ${error.code}` : `HTTP ${error.status}` };
+  }
+  return { message };
+}
 
 export interface LobbyStoreState {
   rooms: LobbyRoomSummary[];
   loading: boolean;
-  errorMessage: string | null;
+  error: LobbyRequestError | null;
   lastLoadedAt: string | null;
   serverTime: number | null;
 }
@@ -13,7 +25,7 @@ export interface LobbyStoreState {
 const internalStore = createExternalStore<LobbyStoreState>({
   rooms: [],
   loading: false,
-  errorMessage: null,
+  error: null,
   lastLoadedAt: null,
   serverTime: null,
 });
@@ -40,7 +52,7 @@ export const lobbyStore = {
     internalStore.setState((state) => ({
       ...state,
       loading: true,
-      errorMessage: null,
+      error: null,
     }));
 
     try {
@@ -49,16 +61,15 @@ export const lobbyStore = {
         ...state,
         rooms: response.rooms,
         loading: false,
-        errorMessage: null,
+        error: null,
         serverTime: response.serverTime,
         lastLoadedAt: new Date().toISOString(),
       }));
     } catch (error) {
-      const message = error instanceof Error ? error.message : "Failed to load lobby.";
       internalStore.setState((state) => ({
         ...state,
         loading: false,
-        errorMessage: message,
+        error: lobbyRequestError("ロビー一覧を取得できませんでした。時間をおいて再読み込みしてください。", error),
       }));
     }
   },
