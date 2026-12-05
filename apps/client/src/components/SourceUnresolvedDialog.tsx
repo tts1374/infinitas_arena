@@ -5,6 +5,31 @@ interface SourceUnresolvedDialogProps {
   onAction: (action: "accept" | "skip" | "close") => void;
 }
 
+const SOURCE_TOOL_NAMES = {
+  inf_daken_counter: "INFINITAS 打鍵カウンタ",
+  daken_counter_v3: "打鍵カウンタv3",
+  "inf-notebook": "inf-notebook",
+  reflux: "Reflux",
+} satisfies Record<SourceUnresolvedDialog["source"], string>;
+
+function SourceTroubleDetails({ dialog }: { dialog: SourceUnresolvedDialog }) {
+  return (
+    <details className="border-t border-white/10 px-6 py-4 text-xs text-gray-400">
+      <summary className="cursor-pointer">トラブルの詳細</summary>
+      <div className="mt-2 space-y-1 [overflow-wrap:anywhere]">
+        {"errorCode" in dialog ? <p>エラーコード: {dialog.errorCode}</p> : null}
+        <p>source: {dialog.source}</p>
+        {dialog.originLabel !== dialog.source ? <p>originLabel: {dialog.originLabel}</p> : null}
+        {dialog.kind === "unresolved_alias" ? (
+          <p>{dialog.mismatchReason}</p>
+        ) : dialog.chart.titleSearchKey ? (
+          <p>title_search_key: {dialog.chart.titleSearchKey}</p>
+        ) : null}
+      </div>
+    </details>
+  );
+}
+
 function renderChartInfoBlock(
   label: string,
   chart: {
@@ -18,9 +43,9 @@ function renderChartInfoBlock(
   return (
     <div className="rounded-2xl border border-white/10 bg-black/20 p-4 text-left">
       <p className="mb-3 text-[10px] font-black uppercase tracking-[0.3em] text-cyan-300">{label}</p>
-      <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-2 text-sm text-gray-200">
+      <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-2 text-sm text-gray-200">
         <dt className="text-gray-400">曲名</dt>
-        <dd className="font-semibold">{chart.title}</dd>
+        <dd className="break-words font-semibold">{chart.title}</dd>
         <dt className="text-gray-400">プレイスタイル</dt>
         <dd className="font-semibold">{chart.playStyle}</dd>
         <dt className="text-gray-400">難易度</dt>
@@ -33,6 +58,8 @@ function renderChartInfoBlock(
 }
 
 export function SourceUnresolvedDialog({ dialog, onAction }: SourceUnresolvedDialogProps) {
+  const sourceLabel = `連携ツール: ${SOURCE_TOOL_NAMES[dialog.source]}`;
+
   if (dialog.kind === "unresolved_alias") {
     return (
       <div
@@ -40,13 +67,13 @@ export function SourceUnresolvedDialog({ dialog, onAction }: SourceUnresolvedDia
         role="presentation"
       >
         <div
-          className="w-full max-w-[720px] overflow-hidden rounded-3xl border border-amber-500/25 bg-[#18181b] shadow-[0_30px_90px_rgba(0,0,0,0.9)]"
+          className="max-h-[calc(100dvh-2rem)] w-full max-w-[720px] overflow-y-auto rounded-3xl border border-amber-500/25 bg-[#18181b] shadow-[0_30px_90px_rgba(0,0,0,0.9)]"
           role="dialog"
           aria-modal="true"
           aria-labelledby="source-unresolved-title"
         >
           <div className="border-b border-white/10 p-6 text-center">
-            <p className="mb-3 text-[10px] font-black uppercase tracking-[0.35em] text-amber-300">{`source=${dialog.originLabel}`}</p>
+            <p className="mb-3 text-[10px] font-black tracking-[0.15em] text-amber-300">{sourceLabel}</p>
             <h2 id="source-unresolved-title" className="text-2xl font-black tracking-tight text-white">
               登録先の譜面が一致しません
             </h2>
@@ -61,7 +88,7 @@ export function SourceUnresolvedDialog({ dialog, onAction }: SourceUnresolvedDia
 
           <div className="px-6 pb-2">
             <p className="rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm font-semibold text-red-200">
-              C. {dialog.mismatchReason}
+              C. {dialog.mismatchReason.replace(/\bchart_id\b/g, "譜面識別情報")}
             </p>
           </div>
 
@@ -82,6 +109,7 @@ export function SourceUnresolvedDialog({ dialog, onAction }: SourceUnresolvedDia
               今回は登録しない
             </button>
           </div>
+          <SourceTroubleDetails dialog={dialog} />
         </div>
       </div>
     );
@@ -94,17 +122,17 @@ export function SourceUnresolvedDialog({ dialog, onAction }: SourceUnresolvedDia
         role="presentation"
       >
         <div
-          className="w-full max-w-[560px] overflow-hidden rounded-3xl border border-slate-500/20 bg-[#18181b] shadow-[0_30px_90px_rgba(0,0,0,0.9)]"
+          className="max-h-[calc(100dvh-2rem)] w-full max-w-[560px] overflow-y-auto rounded-3xl border border-slate-500/20 bg-[#18181b] shadow-[0_30px_90px_rgba(0,0,0,0.9)]"
           role="dialog"
           aria-modal="true"
           aria-labelledby="source-unresolved-title"
         >
           <div className="p-6 text-center">
-            <p className="mb-3 text-[10px] font-black uppercase tracking-[0.35em] text-slate-300">{`source=${dialog.originLabel}`}</p>
+            <p className="mb-3 text-[10px] font-black tracking-[0.15em] text-slate-300">{sourceLabel}</p>
             <h2 id="source-unresolved-title" className="text-2xl font-black tracking-tight text-white">
               スコアを特定できませんでした
             </h2>
-            <p className="mt-3 text-sm text-gray-300">曲は特定できましたが、対応する recent データを取得できませんでした。</p>
+            <p className="mt-3 text-sm text-gray-300">曲は特定できましたが、対応する最近のプレー記録を取得できませんでした。</p>
             <p className="mt-1 text-sm text-gray-300">今回の登録は行いません。</p>
             <p className="mt-1 text-sm text-gray-300">再度リザルトを登録してください。</p>
           </div>
@@ -123,6 +151,7 @@ export function SourceUnresolvedDialog({ dialog, onAction }: SourceUnresolvedDia
               閉じる
             </button>
           </div>
+          <SourceTroubleDetails dialog={dialog} />
         </div>
       </div>
     );
@@ -135,21 +164,18 @@ export function SourceUnresolvedDialog({ dialog, onAction }: SourceUnresolvedDia
         role="presentation"
       >
         <div
-          className="w-full max-w-[560px] overflow-hidden rounded-3xl border border-amber-500/20 bg-[#18181b] shadow-[0_30px_90px_rgba(0,0,0,0.9)]"
+          className="max-h-[calc(100dvh-2rem)] w-full max-w-[560px] overflow-y-auto rounded-3xl border border-amber-500/20 bg-[#18181b] shadow-[0_30px_90px_rgba(0,0,0,0.9)]"
           role="dialog"
           aria-modal="true"
           aria-labelledby="source-unresolved-title"
         >
           <div className="p-6 text-center">
-            <p className="mb-3 text-[10px] font-black uppercase tracking-[0.35em] text-amber-300">{`source=${dialog.originLabel}`}</p>
+            <p className="mb-3 text-[10px] font-black tracking-[0.15em] text-amber-300">{sourceLabel}</p>
             <h2 id="source-unresolved-title" className="text-2xl font-black tracking-tight text-white">
               譜面を特定できませんでした
             </h2>
-            <p className="mt-3 text-sm text-gray-300">受信した曲情報から title_search_key を解決できませんでした。</p>
-            <p className="mt-1 text-sm text-gray-300">今回の登録は行いません。曲名aliasの見直しをお願いします。</p>
-            <p className="mt-3 text-xs font-black uppercase tracking-[0.2em] text-amber-300">
-              エラーコード: {dialog.errorCode}
-            </p>
+            <p className="mt-3 text-sm text-gray-300">受信した曲情報から登録対象の譜面を特定できませんでした。</p>
+            <p className="mt-1 text-sm text-gray-300">今回の登録は行いません。連携ツール側の曲名表記や設定を確認してください。</p>
           </div>
 
           <div className="px-6 pb-4">
@@ -166,6 +192,7 @@ export function SourceUnresolvedDialog({ dialog, onAction }: SourceUnresolvedDia
               閉じる
             </button>
           </div>
+          <SourceTroubleDetails dialog={dialog} />
         </div>
       </div>
     );
@@ -177,24 +204,21 @@ export function SourceUnresolvedDialog({ dialog, onAction }: SourceUnresolvedDia
       role="presentation"
     >
       <div
-        className="w-full max-w-[560px] overflow-hidden rounded-3xl border border-red-500/20 bg-[#18181b] shadow-[0_30px_90px_rgba(0,0,0,0.9)]"
+        className="max-h-[calc(100dvh-2rem)] w-full max-w-[560px] overflow-y-auto rounded-3xl border border-red-500/20 bg-[#18181b] shadow-[0_30px_90px_rgba(0,0,0,0.9)]"
         role="dialog"
         aria-modal="true"
         aria-labelledby="source-unresolved-title"
       >
         <div className="p-6 text-center">
-          <p className="mb-3 text-[10px] font-black uppercase tracking-[0.35em] text-red-300">{`source=${dialog.originLabel}`}</p>
+          <p className="mb-3 text-[10px] font-black tracking-[0.15em] text-red-300">{sourceLabel}</p>
           <h2 id="source-unresolved-title" className="text-2xl font-black tracking-tight text-white">
             スコアを一意に特定できませんでした
           </h2>
           <p className="mt-3 text-sm text-gray-300">
-            同一時刻の recent 候補が複数見つかったため、今回の登録は行いません。
+            同じ時刻のプレー記録の候補が複数見つかったため、今回の登録は行いません。
           </p>
           <p className="mt-1 text-sm text-gray-300">
             この問題が続く場合は開発側での確認が必要です。
-          </p>
-          <p className="mt-3 text-xs font-black uppercase tracking-[0.2em] text-red-300">
-            エラーコード: {dialog.errorCode}
           </p>
         </div>
 
@@ -215,6 +239,7 @@ export function SourceUnresolvedDialog({ dialog, onAction }: SourceUnresolvedDia
             閉じる
           </button>
         </div>
+        <SourceTroubleDetails dialog={dialog} />
       </div>
     </div>
   );
