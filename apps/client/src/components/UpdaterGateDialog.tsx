@@ -29,10 +29,9 @@ function formatByteCount(bytes: number | null): string {
 
 function createPhaseCopy(snapshot: AppUpdaterState): {
   title: string;
-  statusText: string;
+  statusText: string | null;
   bodyLines: string[];
   Icon: typeof LoaderCircle;
-  accentClass: string;
   iconClass: string;
   buttonLabel: string | null;
 } {
@@ -42,32 +41,28 @@ function createPhaseCopy(snapshot: AppUpdaterState): {
         title: "更新が必要です",
         statusText: "最新の更新が見つかりました。",
         bodyLines: [
-          "最新のバージョンがあります。",
           "更新中はアプリを操作できません。",
           "更新後に再起動します。",
         ],
         Icon: Download,
-        accentClass: "text-cyan-300",
         iconClass: "border-cyan-500/20 bg-cyan-500/10 text-cyan-300",
         buttonLabel: "更新する",
       };
     case "downloading":
       return {
         title: "更新しています",
-        statusText: "更新をダウンロードしています...",
-        bodyLines: ["更新中はアプリを操作できません。"],
+        statusText: "更新をダウンロードしています…",
+        bodyLines: ["更新中はアプリを操作できません。", "更新後に再起動します。"],
         Icon: LoaderCircle,
-        accentClass: "text-cyan-300",
         iconClass: "border-cyan-500/20 bg-cyan-500/10 text-cyan-300",
         buttonLabel: null,
       };
     case "installing":
       return {
         title: "更新しています",
-        statusText: "更新を適用しています...",
+        statusText: "更新を適用しています…",
         bodyLines: ["更新中はアプリを操作できません。", "更新後に再起動します。"],
         Icon: LoaderCircle,
-        accentClass: "text-cyan-300",
         iconClass: "border-cyan-500/20 bg-cyan-500/10 text-cyan-300",
         buttonLabel: null,
       };
@@ -75,21 +70,19 @@ function createPhaseCopy(snapshot: AppUpdaterState): {
       if (snapshot.failure?.stage === "check") {
         return {
           title: "起動しています",
-          statusText: "起動前の準備を進めています...",
+          statusText: "更新の確認に失敗しました。",
           bodyLines: ["現在のバージョンで起動します。"],
           Icon: LoaderCircle,
-          accentClass: "text-cyan-300",
           iconClass: "border-cyan-500/20 bg-cyan-500/10 text-cyan-300",
           buttonLabel: null,
         };
       }
 
       return {
-        title: "更新に失敗しました",
-        statusText: snapshot.failure?.message ?? "更新の確認に失敗しました",
+        title: snapshot.failure?.message ?? "更新に失敗しました",
+        statusText: null,
         bodyLines: ["現在のバージョンで起動します。"],
         Icon: AlertTriangle,
-        accentClass: "text-amber-300",
         iconClass: "border-amber-500/20 bg-amber-500/10 text-amber-300",
         buttonLabel: null,
       };
@@ -98,10 +91,9 @@ function createPhaseCopy(snapshot: AppUpdaterState): {
     default:
       return {
         title: "起動しています",
-        statusText: "更新を確認しています...",
-        bodyLines: ["起動前の準備を進めています。"],
+        statusText: "更新を確認しています…",
+        bodyLines: [],
         Icon: LoaderCircle,
-        accentClass: "text-cyan-300",
         iconClass: "border-cyan-500/20 bg-cyan-500/10 text-cyan-300",
         buttonLabel: null,
       };
@@ -110,6 +102,7 @@ function createPhaseCopy(snapshot: AppUpdaterState): {
 
 export function UpdaterGateDialog({ snapshot, onStartUpdate }: UpdaterGateDialogProps) {
   const copy = createPhaseCopy(snapshot);
+  const failureDetail = snapshot.phase === "failed" ? snapshot.failure?.detail : undefined;
   const shouldAnimateIcon =
     snapshot.phase === "checking" ||
     snapshot.phase === "downloading" ||
@@ -144,38 +137,40 @@ export function UpdaterGateDialog({ snapshot, onStartUpdate }: UpdaterGateDialog
             />
           </div>
 
-          <p className={`mb-3 text-[10px] font-black uppercase tracking-[0.35em] ${copy.accentClass}`}>
-            Startup Update Gate
-          </p>
-          <h1 id="updater-gate-title" className="text-3xl font-black tracking-tight text-white">
+          <h1 id="updater-gate-title" className="text-balance text-2xl font-black tracking-tight text-white sm:text-3xl">
             {copy.title}
           </h1>
-          <p className="mt-3 text-sm font-semibold text-gray-200">{copy.statusText}</p>
+          {copy.statusText ? <p className="mt-3 text-sm font-semibold text-gray-200">{copy.statusText}</p> : null}
 
-          <div className="mt-5 space-y-2 text-sm leading-relaxed text-gray-400">
-            {copy.bodyLines.map((line) => (
-              <p key={line}>{line}</p>
-            ))}
-          </div>
+          {copy.bodyLines.length > 0 ? (
+            <div className="mt-5 space-y-2 text-sm leading-relaxed text-gray-400">
+              {copy.bodyLines.map((line) => (
+                <p key={line}>{line}</p>
+              ))}
+            </div>
+          ) : null}
+          {failureDetail?.trim() ? (
+            <details className="mt-4 rounded-xl border border-white/10 px-4 py-3 text-left text-xs text-gray-300">
+              <summary className="cursor-pointer">トラブルの詳細</summary>
+              <p className="mt-2 whitespace-pre-wrap break-words">{failureDetail}</p>
+            </details>
+          ) : null}
         </div>
 
         {showVersionMeta ? (
           <div className="mx-8 rounded-2xl border border-white/5 bg-black/25 p-5 text-left">
-            <span className="block text-[10px] font-black uppercase tracking-[0.28em] text-gray-500">
-              Version
-            </span>
-            <div className="mt-3 grid grid-cols-2 gap-4">
+            <div className="grid grid-cols-2 gap-4">
               <div>
-                <span className="block text-[10px] font-black uppercase tracking-[0.28em] text-gray-500">
-                  Current
+                <span className="block text-xs font-bold text-gray-400">
+                  現在のバージョン
                 </span>
                 <strong className="mt-1 block text-sm font-black text-white">
                   {snapshot.currentVersion ?? "--"}
                 </strong>
               </div>
               <div>
-                <span className="block text-[10px] font-black uppercase tracking-[0.28em] text-gray-500">
-                  Update
+                <span className="block text-xs font-bold text-gray-400">
+                  更新後のバージョン
                 </span>
                 <strong className="mt-1 block text-sm font-black text-white">
                   {snapshot.nextVersion ?? "--"}
@@ -188,12 +183,10 @@ export function UpdaterGateDialog({ snapshot, onStartUpdate }: UpdaterGateDialog
         {showProgress ? (
           <div className="mx-8 mt-6 rounded-2xl border border-white/5 bg-black/25 p-5 text-left">
             <div className="flex items-center justify-between gap-4">
-              <span className="text-[10px] font-black uppercase tracking-[0.28em] text-gray-500">
-                Download Event
+              <span className="text-xs font-bold text-gray-400">
+                ダウンロードの進捗
               </span>
-              <span className="text-xs font-black text-cyan-300">
-                {snapshot.progress.event ?? "Started"}
-              </span>
+              {progressPercent !== null ? <span className="text-xs font-black text-cyan-300">{progressPercent}%</span> : null}
             </div>
 
             <div className="mt-4 h-2 overflow-hidden rounded-full bg-white/10">
@@ -203,17 +196,12 @@ export function UpdaterGateDialog({ snapshot, onStartUpdate }: UpdaterGateDialog
               />
             </div>
 
-            <div className="mt-4 flex items-center justify-between gap-4 text-xs text-gray-400">
-              <span>
-                {formatByteCount(snapshot.progress.downloadedBytes)}
-                {snapshot.progress.totalBytes !== null
-                  ? ` / ${formatByteCount(snapshot.progress.totalBytes)}`
-                  : ""}
-              </span>
-              <span>
-                {progressPercent !== null ? `${progressPercent}%` : snapshot.phase === "installing" ? "Installing" : "Streaming"}
-              </span>
-            </div>
+            <p className="mt-4 text-xs text-gray-400">
+              {formatByteCount(snapshot.progress.downloadedBytes)}
+              {snapshot.progress.totalBytes !== null
+                ? ` / ${formatByteCount(snapshot.progress.totalBytes)}`
+                : ""}
+            </p>
           </div>
         ) : null}
 
