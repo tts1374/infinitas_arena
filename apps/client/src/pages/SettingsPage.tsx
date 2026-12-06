@@ -43,7 +43,6 @@ interface SettingsPageProps {
 
 const DJ_NAME_PATTERN = /^[a-zA-Z0-9.\-*&!?#$]*$/;
 const DJ_NAME_MAX_LENGTH = 6;
-const LEGACY_DAKEN_COUNTER_FILE = "today_update.xml";
 const SOURCE_OPTIONS = [
   {
     id: "inf_daken_counter",
@@ -52,7 +51,7 @@ const SOURCE_OPTIONS = [
     directoryLabel: "打鍵カウンタのフォルダ",
     directoryPlaceholder: "C:\\Games\\beatmania IIDX INFINITAS\\data",
     guidance: "打鍵カウンタが記録を保存するフォルダを選んでください。",
-    monitoredFiles: [LEGACY_DAKEN_COUNTER_FILE],
+    monitoredFiles: ["today_update.xml"],
   },
   {
     id: "inf-notebook",
@@ -671,7 +670,7 @@ export function SettingsPage({ roomJoined, onNavigateToLobby }: SettingsPageProp
             <section className="space-y-6">
           <div className="flex items-center gap-3 border-b border-white/5 pb-4">
             <User size={20} className="text-cyan-400" />
-            <h2 className="text-sm font-black uppercase tracking-widest text-gray-400">User Profile</h2>
+            <h2 className="text-sm font-black uppercase tracking-widest text-gray-400">プレイヤー情報</h2>
           </div>
 
           <div className="max-w-md space-y-2">
@@ -843,9 +842,6 @@ export function SettingsPage({ roomJoined, onNavigateToLobby }: SettingsPageProp
                   <p>既定のポート番号 <code>{DAKEN_COUNTER_V3_DEFAULT_PORT}</code></p>
                 </div>
               )}
-              {activeOption.id !== "inf_daken_counter" ? (
-                <p className="mt-2">旧版の打鍵カウンタの監視対象 <code>{LEGACY_DAKEN_COUNTER_FILE}</code></p>
-              ) : null}
             </details>
           </div>
 

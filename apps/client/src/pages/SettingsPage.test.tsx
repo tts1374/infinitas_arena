@@ -28,13 +28,16 @@ for (const { source, label, files } of sourceCases) {
     const [, main, details] = markup.match(/^(.*?)<details class="[^"]*"><summary[^>]*>監視対象ファイル<\/summary>(.*?)<\/details>/s) ?? [];
     assert.ok(main && details);
     assert.ok(main.includes(label));
+    assert.match(main, />プレイヤー情報<\/h2>/);
     assert.match(main, /半角6文字以内/);
     for (const file of files) {
       assert.ok(!main.includes(file));
       assert.ok(details.includes(`<code>${file}</code>`));
     }
     assert.doesNotMatch(main, />打鍵カウンタ<\/span>|today_update\.xml/);
-    assert.match(details, /<code>today_update\.xml<\/code>/);
+    if (source !== "inf_daken_counter") {
+      assert.doesNotMatch(details, /today_update\.xml/);
+    }
   });
 }
 
@@ -46,6 +49,7 @@ test("打鍵カウンタv3 の設定ポートと既定値は初期状態で閉�
   assert.doesNotMatch(main, /LOBBY|PLAYING|today_updates|ws:\/\/localhost/);
   assert.match(details, /ws:\/\/localhost:9001/);
   assert.match(details, /既定のポート番号 <code>8767<\/code>/);
+  assert.doesNotMatch(markup, /today_update\.xml/);
 });
 
 test("ルーム参加中は通常の連携ツール設定をロックし、詳細は参照できる", () => {
