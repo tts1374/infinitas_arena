@@ -23,6 +23,7 @@ import { matchHistoryOverlayService } from "../services/match-history-overlay";
 import type { SongPack, SourceType } from "@infinitas/shared";
 import { listSongPacks, sendFeedback, type FeedbackRequest } from "../services/worker-api-client";
 import {
+  DAKEN_COUNTER_V3_DEFAULT_PORT,
   getActiveSourceDirectory,
   getVoicePlaybackVolume,
   isValidPortNumber,
@@ -42,42 +43,42 @@ interface SettingsPageProps {
 
 const DJ_NAME_PATTERN = /^[a-zA-Z0-9.\-*&!?#$]*$/;
 const DJ_NAME_MAX_LENGTH = 6;
-const DAKEN_COUNTER_V3_CONNECTION_WARNING =
-  "打鍵カウンタv3 に接続できませんでした。ポート設定と起動状態を確認してください。";
-
 const SOURCE_OPTIONS = [
   {
-    id: "inf_daken_counter" as const,
+    id: "inf_daken_counter",
     name: "打鍵カウンタ",
-    description: "today_update.xml を監視",
     usesDirectory: true,
-    directoryLabel: "Daken Counter Directory",
+    directoryLabel: "打鍵カウンタのフォルダ",
     directoryPlaceholder: "C:\\Games\\beatmania IIDX INFINITAS\\data",
+    guidance: "打鍵カウンタが記録を保存するフォルダを選んでください。",
+    monitoredFiles: ["today_update.xml"],
   },
   {
-    id: "inf-notebook" as const,
+    id: "inf-notebook",
     name: "リザルト手帳",
-    description: "summary.json を監視",
     usesDirectory: true,
-    directoryLabel: "Result Notebook Directory",
+    directoryLabel: "リザルト手帳のフォルダ",
     directoryPlaceholder: "C:\\Users\\you\\Documents\\inf-notebook",
+    guidance: "リザルト手帳の記録が入っているフォルダを選んでください。",
+    monitoredFiles: ["records/summary.json", "export/recent.json"],
   },
   {
-    id: "reflux" as const,
+    id: "reflux",
     name: "Reflux",
-    description: "latest.json を監視",
     usesDirectory: true,
-    directoryLabel: "Reflux Directory (contains Reflux.exe)",
+    directoryLabel: "Reflux のフォルダ",
     directoryPlaceholder: "C:\\Users\\you\\Documents\\Reflux",
+    guidance: "Reflux.exe が入っているフォルダを選んでください。",
+    monitoredFiles: ["latest.json", "tracker.tsv"],
   },
   {
-    id: "daken_counter_v3" as const,
+    id: "daken_counter_v3",
     name: "打鍵カウンタv3",
-    description: "ローカルWebSocket (today_updates) を監視",
     usesDirectory: false,
-    portLabel: "Daken Counter v3 WebSocket Port",
+    portLabel: "打鍵カウンタv3 のポート番号",
+    guidance: "打鍵カウンタv3 を起動し、打鍵カウンタv3 側と同じポート番号を入力してください。",
   },
-];
+] as const;
 
 const HIDDEN_SOURCE_IDS = new Set<(typeof SOURCE_OPTIONS)[number]["id"]>(["inf_daken_counter"]);
 const VISIBLE_SOURCE_OPTIONS = SOURCE_OPTIONS.filter((option) => !HIDDEN_SOURCE_IDS.has(option.id));
@@ -109,6 +110,12 @@ interface FeedbackDraft {
 type SaveStatus = "idle" | "saving" | "saved" | "save_error" | "validation_error";
 type SettingsSectionKey = "basic" | "advanced" | "other";
 
+interface SettingsProblem {
+  text: string;
+  detail?: string;
+  missingPaths?: string[];
+}
+
 const AUTOSAVE_DEBOUNCE_MS = 500;
 const AUTOSAVE_SAVED_MESSAGE_DURATION_MS = 2_000;
 
@@ -120,6 +127,67 @@ interface CollapsibleSettingsSectionProps {
   isOpen: boolean;
   onToggle: (sectionKey: SettingsSectionKey) => void;
   children: ReactNode;
+}
+
+export function SettingsProblemNotice({ problem }: { problem: SettingsProblem }) {
+  return (
+    <div className="space-y-2 [overflow-wrap:anywhere]">
+      <p role="alert" className="text-sm font-semibold text-red-300">{problem.text}</p>
+      {problem.missingPaths ? (
+        <ul className="list-disc space-y-1 pl-5 text-xs text-red-200">
+          {problem.missingPaths.map((path) => <li key={path}><code>{path}</code></li>)}
+        </ul>
+      ) : null}
+      {problem.detail ? (
+        <details key={problem.detail} className="rounded-lg border border-white/10 px-3 py-2 text-xs text-gray-300">
+          <summary className="cursor-pointer">トラブルの詳細</summary>
+          <p className="mt-2 max-h-32 overflow-y-auto whitespace-pre-wrap">{problem.detail}</p>
+        </details>
+      ) : null}
+    </div>
+  );
+}
+
+function RoomSettingsLock() {
+  return (
+    <span className="rounded-full bg-amber-500/20 px-3 py-1 text-xs font-bold text-amber-300">
+      ルーム参加中は変更できません
+    </span>
+  );
+}
+
+export function SongPackErrorDialog({ error, onClose }: { error: unknown; onClose: () => void }) {
+  const problem = createSettingsProblem(
+    "インターネット接続を確認し、ロビーに戻ってから設定画面を開き直してください。",
+    error,
+  );
+  return (
+    <div className="fixed inset-0 z-[1250]">
+      <div className="absolute inset-0 bg-black/80 backdrop-blur-[2px]" />
+      <div className="relative flex min-h-full items-center justify-center p-4">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="song-pack-error-title"
+          className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-amber-500/25 bg-[#252526] p-7 shadow-[0_25px_70px_rgba(0,0,0,0.8)]"
+        >
+          <h2 id="song-pack-error-title" className="text-xl font-black text-white">楽曲パック一覧の取得に失敗しました</h2>
+          <div className="mt-4">
+            <SettingsProblemNotice problem={problem} />
+          </div>
+          <div className="mt-6 flex justify-end">
+            <button
+              type="button"
+              onClick={onClose}
+              className="rounded-xl bg-cyan-500 px-6 py-3 text-sm font-black text-black transition-all hover:bg-cyan-400"
+            >
+              閉じる
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
 }
 
 function CollapsibleSettingsSection({
@@ -167,28 +235,26 @@ function CollapsibleSettingsSection({
 export function SettingsPage({ roomJoined, onNavigateToLobby }: SettingsPageProps) {
   const draft = useSettingsStore((state) => state.draft);
   const saved = useSettingsStore((state) => state.saved);
-  const statusMessage = useSettingsStore((state) => state.statusMessage);
   const savedApiBaseUrl = saved.apiBaseUrl;
   const previewAudioRef = useRef<HTMLAudioElement | null>(null);
   const autosaveDebounceTimerRef = useRef<number | null>(null);
   const autosaveSavedTimerRef = useRef<number | null>(null);
   const latestAutosaveRequestIdRef = useRef(0);
   const [displayNameError, setDisplayNameError] = useState<string | null>(null);
-  const [validationMessage, setValidationMessage] = useState<string | null>(null);
+  const [validationProblem, setValidationProblem] = useState<SettingsProblem | null>(null);
+  const [directoryPickerProblem, setDirectoryPickerProblem] = useState<SettingsProblem | null>(null);
+  const [saveProblem, setSaveProblem] = useState<SettingsProblem | null>(null);
   const [focusedErrorField, setFocusedErrorField] = useState<SettingsErrorField | null>(null);
   const [isFeedbackModalOpen, setIsFeedbackModalOpen] = useState(false);
   const [feedbackDraft, setFeedbackDraft] = useState<FeedbackDraft>(() => createInitialFeedbackDraft());
-  const [feedbackMessage, setFeedbackMessage] = useState<{ type: "success" | "error"; text: string } | null>(null);
-  const [feedbackValidationError, setFeedbackValidationError] = useState<string | null>(null);
+  const [feedbackSent, setFeedbackSent] = useState(false);
+  const [feedbackProblem, setFeedbackProblem] = useState<SettingsProblem | null>(null);
   const [isFeedbackSubmitting, setIsFeedbackSubmitting] = useState(false);
   const [songPacks, setSongPacks] = useState<SongPack[]>([]);
-  const [songPackDialogMessage, setSongPackDialogMessage] = useState<string | null>(null);
+  const [songPackFailure, setSongPackFailure] = useState<{ error: unknown } | null>(null);
   const [isSongPackLoading, setIsSongPackLoading] = useState(false);
   const [isResettingMatchHistory, setIsResettingMatchHistory] = useState(false);
-  const [matchHistoryResetMessage, setMatchHistoryResetMessage] = useState<{
-    type: "success" | "error";
-    text: string;
-  } | null>(null);
+  const [matchHistoryReset, setMatchHistoryReset] = useState<"success" | SettingsProblem | null>(null);
 
   const activeOption = getSourceOption(draft.source);
   const activeDirectory = activeOption.usesDirectory ? getActiveSourceDirectory(draft) : "";
@@ -196,11 +262,11 @@ export function SettingsPage({ roomJoined, onNavigateToLobby }: SettingsPageProp
   const [saveStatus, setSaveStatus] = useState<SaveStatus>("idle");
   const saveStatusLabel =
     saveStatus === "saving"
-      ? "セーブ中"
+      ? "保存中"
       : saveStatus === "saved"
-        ? "セーブ完了"
+        ? "保存しました"
         : saveStatus === "save_error"
-          ? "セーブ時エラー"
+          ? "保存できませんでした"
           : saveStatus === "validation_error"
             ? "未保存（入力エラー）"
             : null;
@@ -238,7 +304,7 @@ export function SettingsPage({ roomJoined, onNavigateToLobby }: SettingsPageProp
   useEffect(() => {
     settingsStore.restoreDraftFromSaved();
     setDisplayNameError(null);
-    setValidationMessage(null);
+    setValidationProblem(null);
   }, []);
 
   useEffect(() => {
@@ -277,9 +343,7 @@ export function SettingsPage({ roomJoined, onNavigateToLobby }: SettingsPageProp
           return;
         }
         setSongPacks([]);
-        setSongPackDialogMessage(
-          formatUnknownError(error, "楽曲パック一覧の取得に失敗しました。APIの状態を確認してください。"),
-        );
+        setSongPackFailure({ error });
       })
       .finally(() => {
         if (cancelled) {
@@ -343,14 +407,17 @@ export function SettingsPage({ roomJoined, onNavigateToLobby }: SettingsPageProp
       return;
     }
 
+    setDirectoryPickerProblem(null);
     try {
       const selectedDirectory = await pickDirectory();
       if (selectedDirectory !== null) {
         settingsStore.updateSourceDirectory(draft.source, selectedDirectory);
-        setValidationMessage(null);
+        setValidationProblem(null);
       }
     } catch (error) {
-      settingsStore.setStatusMessage(formatUnknownError(error, "Failed to open the directory picker."));
+      setDirectoryPickerProblem(
+        createSettingsProblem("フォルダ選択画面を開けませんでした。フォルダの場所を直接入力してください。", error),
+      );
     }
   }
 
@@ -395,12 +462,13 @@ export function SettingsPage({ roomJoined, onNavigateToLobby }: SettingsPageProp
     }
 
     settingsStore.setStatusMessage(null);
+    setSaveProblem(null);
     setFocusedErrorField(null);
 
     const nextDisplayNameError = validateDisplayName(draftSnapshot.displayName);
     if (nextDisplayNameError !== null) {
       setDisplayNameError(nextDisplayNameError);
-      setValidationMessage(null);
+      setValidationProblem(null);
       focusErrorField("display_name");
       setSaveStatusForRequest(requestId, "validation_error");
       return;
@@ -410,16 +478,16 @@ export function SettingsPage({ roomJoined, onNavigateToLobby }: SettingsPageProp
 
     if (draftSnapshot.source === "daken_counter_v3") {
       if (!isValidPortNumber(draftSnapshot.dakenCounterV3Port)) {
-        setValidationMessage(`WebSocketポートは ${SOURCE_PORT_MIN} - ${SOURCE_PORT_MAX} の整数で入力してください。`);
+        setValidationProblem({ text: `ポート番号は ${SOURCE_PORT_MIN}〜${SOURCE_PORT_MAX} の整数で入力してください。` });
         focusErrorField("source_port");
         setSaveStatusForRequest(requestId, "validation_error");
         return;
       }
-      setValidationMessage(null);
+      setValidationProblem(null);
     } else {
       const activeDirectoryForSave = getActiveSourceDirectory(draftSnapshot);
       if (activeDirectoryForSave.trim().length === 0) {
-        setValidationMessage("先に監視元フォルダを指定してください。");
+        setValidationProblem({ text: "連携ツールのフォルダを指定してください。" });
         focusErrorField("source_directory");
         setSaveStatusForRequest(requestId, "validation_error");
         return;
@@ -435,18 +503,24 @@ export function SettingsPage({ roomJoined, onNavigateToLobby }: SettingsPageProp
         }
 
         if (validation.missingPaths.length > 0) {
-          setValidationMessage(`必須ファイルが見つかりません: ${validation.missingPaths.join(" / ")}`);
+          setValidationProblem({
+            text: "必須ファイルが見つかりません。指定したフォルダと連携ツールの出力設定を確認してください。",
+            missingPaths: validation.missingPaths,
+          });
           focusErrorField("source_directory");
           setSaveStatusForRequest(requestId, "validation_error");
           return;
         }
 
-        setValidationMessage(null);
+        setValidationProblem(null);
       } catch (error) {
         if (!isLatestAutosaveRequest(requestId)) {
           return;
         }
-        setValidationMessage(formatUnknownError(error, "監視元フォルダの検証に失敗しました。"));
+        setValidationProblem(createSettingsProblem(
+          "フォルダを確認できませんでした。フォルダの場所と読み取り権限を確認してください。",
+          error,
+        ));
         focusErrorField("source_directory");
         setSaveStatusForRequest(requestId, "validation_error");
         return;
@@ -464,7 +538,10 @@ export function SettingsPage({ roomJoined, onNavigateToLobby }: SettingsPageProp
       if (!isLatestAutosaveRequest(requestId)) {
         return;
       }
-      settingsStore.setStatusMessage(formatUnknownError(error, "設定の保存に失敗しました。"));
+      setSaveProblem(createSettingsProblem(
+        "設定を保存できませんでした。空き容量や保存先へのアクセス権を確認し、設定を入力し直してください。",
+        error,
+      ));
       setSaveStatusForRequest(requestId, "save_error");
       return;
     }
@@ -509,21 +586,22 @@ export function SettingsPage({ roomJoined, onNavigateToLobby }: SettingsPageProp
   async function handleSubmitFeedback(): Promise<void> {
     const validationError = validateFeedbackDraft(feedbackDraft);
     if (validationError !== null) {
-      setFeedbackValidationError(validationError);
+      setFeedbackProblem({ text: validationError });
       return;
     }
 
-    setFeedbackValidationError(null);
-    setFeedbackMessage(null);
+    setFeedbackProblem(null);
     setIsFeedbackSubmitting(true);
     try {
       await sendFeedback(savedApiBaseUrl, buildFeedbackRequest(feedbackDraft));
       setFeedbackDraft(createInitialFeedbackDraft());
       setIsFeedbackModalOpen(false);
-      setFeedbackMessage({ type: "success", text: "送信しました" });
-    } catch {
-      setFeedbackMessage({ type: "error", text: "送信に失敗しました" });
-      setFeedbackValidationError("送信に失敗しました");
+      setFeedbackSent(true);
+    } catch (error) {
+      setFeedbackProblem(createSettingsProblem(
+        "フィードバックを送信できませんでした。インターネット接続を確認し、もう一度送信してください。",
+        error,
+      ));
     } finally {
       setIsFeedbackSubmitting(false);
     }
@@ -531,18 +609,15 @@ export function SettingsPage({ roomJoined, onNavigateToLobby }: SettingsPageProp
 
   async function handleResetMatchHistory(): Promise<void> {
     setIsResettingMatchHistory(true);
-    setMatchHistoryResetMessage(null);
+    setMatchHistoryReset(null);
     try {
       await matchHistoryOverlayService.resetHistory();
-      setMatchHistoryResetMessage({
-        type: "success",
-        text: "試合履歴をリセットしました。",
-      });
+      setMatchHistoryReset("success");
     } catch (error) {
-      setMatchHistoryResetMessage({
-        type: "error",
-        text: formatUnknownError(error, "試合履歴のリセットに失敗しました。"),
-      });
+      setMatchHistoryReset(createSettingsProblem(
+        "試合履歴をリセットできませんでした。時間をおいてもう一度お試しください。",
+        error,
+      ));
     } finally {
       setIsResettingMatchHistory(false);
     }
@@ -586,7 +661,7 @@ export function SettingsPage({ roomJoined, onNavigateToLobby }: SettingsPageProp
         <CollapsibleSettingsSection
           sectionKey="basic"
           title="基本設定"
-          description="DJ NAME と DATA SOURCE を設定します。"
+          description="DJ NAME・連携ツール"
           icon={<User size={18} />}
           isOpen={openSections.basic}
           onToggle={toggleSection}
@@ -595,12 +670,13 @@ export function SettingsPage({ roomJoined, onNavigateToLobby }: SettingsPageProp
             <section className="space-y-6">
           <div className="flex items-center gap-3 border-b border-white/5 pb-4">
             <User size={20} className="text-cyan-400" />
-            <h2 className="text-sm font-black uppercase tracking-widest text-gray-400">User Profile</h2>
+            <h2 className="text-sm font-black uppercase tracking-widest text-gray-400">プレイヤー情報</h2>
           </div>
 
           <div className="max-w-md space-y-2">
-            <label className="text-[10px] font-black uppercase text-gray-500">DJ NAME</label>
+            <label htmlFor="settings-dj-name" className="text-[10px] font-black uppercase text-gray-500">DJ NAME</label>
             <input
+              id="settings-dj-name"
               type="text"
               value={draft.displayName}
               maxLength={DJ_NAME_MAX_LENGTH}
@@ -613,6 +689,7 @@ export function SettingsPage({ roomJoined, onNavigateToLobby }: SettingsPageProp
                 setDisplayNameError(validateDisplayName(nextValue));
               }}
               aria-invalid={displayNameError !== null}
+              aria-describedby={displayNameError ? "settings-dj-name-hint settings-dj-name-error" : "settings-dj-name-hint"}
               placeholder="DJNAME"
               className={`w-full scroll-mt-20 rounded-xl border bg-[#252526] p-4 font-bold text-white outline-none transition-all placeholder:text-gray-600 ${
                 displayNameError
@@ -622,7 +699,12 @@ export function SettingsPage({ roomJoined, onNavigateToLobby }: SettingsPageProp
                   : "border-white/10 focus:border-cyan-500"
               }`}
             />
-            {displayNameError ? <p className="text-sm font-semibold text-red-400">{displayNameError}</p> : null}
+            <p id="settings-dj-name-hint" className="text-xs text-gray-400">
+              半角6文字以内で、英数字と . - * &amp; ! ? # $ が使えます。
+            </p>
+            {displayNameError ? (
+              <p id="settings-dj-name-error" className="text-sm font-semibold text-red-400">{displayNameError}</p>
+            ) : null}
           </div>
         </section>
 
@@ -630,14 +712,8 @@ export function SettingsPage({ roomJoined, onNavigateToLobby }: SettingsPageProp
           <div className="flex items-center gap-3 border-b border-white/5 pb-4">
             <Database size={20} className="text-cyan-400" />
             <div className="flex flex-wrap items-center gap-3">
-              <h2 className="text-sm font-black uppercase tracking-widest text-gray-400">Data Source</h2>
-              <span
-                className={`rounded-full px-3 py-1 text-[10px] font-black uppercase tracking-[0.2em] ${
-                  roomJoined ? "bg-amber-500/20 text-amber-300" : "bg-cyan-500/10 text-cyan-300"
-                }`}
-              >
-                {roomJoined ? "Locked In Room" : "Ready"}
-              </span>
+              <h2 className="text-sm font-black uppercase tracking-widest text-gray-400">連携ツール</h2>
+              {roomJoined ? <RoomSettingsLock /> : null}
             </div>
           </div>
 
@@ -647,9 +723,11 @@ export function SettingsPage({ roomJoined, onNavigateToLobby }: SettingsPageProp
                 key={option.id}
                 type="button"
                 disabled={roomJoined}
+                aria-pressed={draft.source === option.id}
                 onClick={() => {
                   settingsStore.update("source", option.id);
-                  setValidationMessage(null);
+                  setValidationProblem(null);
+                  setDirectoryPickerProblem(null);
                 }}
                 className={`flex flex-col gap-2 rounded-2xl border p-6 text-left transition-all ${
                   draft.source === option.id
@@ -660,18 +738,18 @@ export function SettingsPage({ roomJoined, onNavigateToLobby }: SettingsPageProp
                 <span className={`text-lg font-bold ${draft.source === option.id ? "text-cyan-400" : "text-white"}`}>
                   {option.name}
                 </span>
-                <span className="text-xs text-gray-500">{option.description}</span>
               </button>
             ))}
           </div>
 
           <div className="space-y-3">
-            <label className="text-[10px] font-black uppercase italic tracking-wider text-gray-500">
+            <label htmlFor="settings-source-input" className="text-xs font-bold text-gray-300">
               {activeOption.usesDirectory ? activeOption.directoryLabel : activeOption.portLabel}
             </label>
             {activeOption.usesDirectory ? (
               <div className="flex max-w-3xl flex-col gap-3 md:flex-row">
                 <input
+                  id="settings-source-input"
                   type="text"
                   value={activeDirectory}
                   disabled={roomJoined}
@@ -680,12 +758,14 @@ export function SettingsPage({ roomJoined, onNavigateToLobby }: SettingsPageProp
                     if (focusedErrorField === "source_directory") {
                       setFocusedErrorField(null);
                     }
-                    setValidationMessage(null);
+                    setValidationProblem(null);
+                    setDirectoryPickerProblem(null);
                   }}
-                  aria-invalid={validationMessage !== null}
+                  aria-invalid={validationProblem !== null}
+                  aria-describedby={validationProblem ? "settings-source-hint settings-source-error" : "settings-source-hint"}
                   placeholder={activeOption.directoryPlaceholder}
-                  className={`flex-1 scroll-mt-20 rounded-xl border bg-[#151515] px-4 py-3 text-sm font-mono text-gray-300 outline-none placeholder:text-gray-600 disabled:cursor-not-allowed disabled:opacity-70 ${
-                    validationMessage
+                  className={`min-w-0 flex-1 scroll-mt-20 rounded-xl border bg-[#151515] px-4 py-3 text-sm font-mono text-gray-300 outline-none placeholder:text-gray-600 disabled:cursor-not-allowed disabled:opacity-70 ${
+                    validationProblem
                       ? focusedErrorField === "source_directory"
                         ? "border-red-500 ring-2 ring-red-500/30"
                         : "border-red-500"
@@ -701,12 +781,13 @@ export function SettingsPage({ roomJoined, onNavigateToLobby }: SettingsPageProp
                   className="flex items-center justify-center gap-2 rounded-xl border border-white/10 bg-[#2d2d30] px-6 py-3 text-sm font-bold text-white transition-all active:scale-95 hover:bg-[#353538] disabled:cursor-not-allowed disabled:opacity-70"
                 >
                   <FolderOpen size={18} />
-                  参照
+                  フォルダを選ぶ
                 </button>
               </div>
             ) : (
               <div className="max-w-md">
                 <input
+                  id="settings-source-input"
                   type="number"
                   inputMode="numeric"
                   min={SOURCE_PORT_MIN}
@@ -722,12 +803,13 @@ export function SettingsPage({ roomJoined, onNavigateToLobby }: SettingsPageProp
                     if (focusedErrorField === "source_port") {
                       setFocusedErrorField(null);
                     }
-                    setValidationMessage(null);
+                    setValidationProblem(null);
                   }}
-                  aria-invalid={validationMessage !== null}
-                  placeholder="8767"
+                  aria-invalid={validationProblem !== null}
+                  aria-describedby={validationProblem ? "settings-source-hint settings-source-error" : "settings-source-hint"}
+                  placeholder={String(DAKEN_COUNTER_V3_DEFAULT_PORT)}
                   className={`w-full scroll-mt-20 rounded-xl border bg-[#151515] px-4 py-3 text-sm font-mono text-gray-300 outline-none placeholder:text-gray-600 disabled:cursor-not-allowed disabled:opacity-70 ${
-                    validationMessage
+                    validationProblem
                       ? focusedErrorField === "source_port"
                         ? "border-red-500 ring-2 ring-red-500/30"
                         : "border-red-500"
@@ -736,16 +818,31 @@ export function SettingsPage({ roomJoined, onNavigateToLobby }: SettingsPageProp
                 />
               </div>
             )}
-            <p className="text-xs text-gray-500">
-              {draft.source === "daken_counter_v3"
-                ? `LOBBY入場時に ws://localhost:${draft.dakenCounterV3Port} へ接続します。PLAYING開始時に接続確認し、失敗時は「${DAKEN_COUNTER_V3_CONNECTION_WARNING}」を表示します。`
-                : draft.source === "inf_daken_counter"
-                ? "選択したフォルダ配下の today_update.xml を自動で監視します。"
-                : draft.source === "reflux"
-                ? "選択したフォルダ配下の latest.json を監視し、tracker.tsv からベスト値を補完します。"
-                : "選択したフォルダ配下の records/summary.json を監視し、export/recent.json から score/misscount を補完します。"}
-            </p>
-            {validationMessage ? <p className="text-sm font-semibold text-red-400">{validationMessage}</p> : null}
+            <p id="settings-source-hint" className="text-xs text-gray-400">{activeOption.guidance}</p>
+            {validationProblem ? (
+              <div id="settings-source-error"><SettingsProblemNotice problem={validationProblem} /></div>
+            ) : null}
+            {activeOption.usesDirectory && directoryPickerProblem ? (
+              <SettingsProblemNotice problem={directoryPickerProblem} />
+            ) : null}
+            <details
+              key={activeOption.id}
+              className="max-w-3xl rounded-lg border border-white/10 px-3 py-2 text-xs text-gray-300 [overflow-wrap:anywhere]"
+            >
+              <summary className="cursor-pointer">
+                {activeOption.usesDirectory ? "監視対象ファイル" : "接続先の詳細"}
+              </summary>
+              {activeOption.usesDirectory ? (
+                <ul className="mt-2 list-disc space-y-1 pl-5">
+                  {activeOption.monitoredFiles.map((file) => <li key={file}><code>{file}</code></li>)}
+                </ul>
+              ) : (
+                <div className="mt-2 space-y-1">
+                  <p>接続先 <code>ws://localhost:{draft.dakenCounterV3Port}</code></p>
+                  <p>既定のポート番号 <code>{DAKEN_COUNTER_V3_DEFAULT_PORT}</code></p>
+                </div>
+              )}
+            </details>
           </div>
 
             </section>
@@ -755,7 +852,7 @@ export function SettingsPage({ roomJoined, onNavigateToLobby }: SettingsPageProp
         <CollapsibleSettingsSection
           sectionKey="advanced"
           title="詳細設定"
-          description="楽曲解禁、音声通知、試合履歴データを設定します。"
+          description="楽曲解禁・音声通知・試合履歴"
           icon={<Package size={18} />}
           isOpen={openSections.advanced}
           onToggle={toggleSection}
@@ -766,14 +863,8 @@ export function SettingsPage({ roomJoined, onNavigateToLobby }: SettingsPageProp
           <div className="flex items-center gap-3 border-b border-white/5 pb-4">
             <Package size={20} className="text-cyan-400" />
             <div className="flex flex-wrap items-center gap-3">
-              <h2 className="text-sm font-black uppercase tracking-widest text-gray-400">Song Packs & Unlocks</h2>
-              <span
-                className={`rounded-full px-3 py-1 text-[10px] font-black uppercase tracking-[0.2em] ${
-                  roomJoined ? "bg-amber-500/20 text-amber-300" : "bg-cyan-500/10 text-cyan-300"
-                }`}
-              >
-                {roomJoined ? "Locked In Room" : "Ready"}
-              </span>
+              <h2 className="text-sm font-black uppercase tracking-widest text-gray-400">楽曲パック・解禁曲</h2>
+              {roomJoined ? <RoomSettingsLock /> : null}
             </div>
           </div>
 
@@ -827,9 +918,9 @@ export function SettingsPage({ roomJoined, onNavigateToLobby }: SettingsPageProp
             </div>
 
             <div className="space-y-4">
-              <div className="flex items-end justify-between">
-                <label className="text-[10px] font-black uppercase text-gray-500">Owned Song Packs</label>
-                <div className="space-x-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="text-xs font-bold text-gray-300">所持パック</h3>
+                <div className="flex flex-wrap gap-x-4 gap-y-2">
                   <button
                     type="button"
                     disabled={roomJoined || songPacks.length === 0}
@@ -841,7 +932,7 @@ export function SettingsPage({ roomJoined, onNavigateToLobby }: SettingsPageProp
                     }}
                     className="text-xs font-bold text-cyan-400 hover:underline disabled:cursor-not-allowed disabled:text-gray-600 disabled:no-underline"
                   >
-                    Select All
+                    すべて選択
                   </button>
                   <button
                     type="button"
@@ -851,13 +942,13 @@ export function SettingsPage({ roomJoined, onNavigateToLobby }: SettingsPageProp
                     }}
                     className="text-xs font-bold text-gray-500 hover:underline disabled:cursor-not-allowed disabled:text-gray-600 disabled:no-underline"
                   >
-                    Clear All
+                    すべて解除
                   </button>
                 </div>
               </div>
 
               {isSongPackLoading ? (
-                <p className="text-xs font-semibold text-cyan-300">楽曲パック一覧を取得中です...</p>
+                <p className="text-xs font-semibold text-cyan-300">楽曲パック一覧を取得中…</p>
               ) : null}
 
               <div className="grid max-h-96 grid-cols-1 gap-2 overflow-y-auto pr-2 custom-scrollbar lg:grid-cols-2">
@@ -901,19 +992,20 @@ export function SettingsPage({ roomJoined, onNavigateToLobby }: SettingsPageProp
         <section className="space-y-6">
           <div className="flex items-center gap-3 border-b border-white/5 pb-4">
             <Volume2 size={20} className="text-cyan-400" />
-            <h2 className="text-sm font-black uppercase tracking-widest text-gray-400">Audio Notice</h2>
+            <h2 className="text-sm font-black uppercase tracking-widest text-gray-400">音声通知</h2>
           </div>
 
           <div className="max-w-md space-y-6 rounded-2xl border border-white/5 bg-[#252526] p-8">
             <div className="flex items-end justify-between gap-4">
               <div className="space-y-1">
-                <label className="text-[10px] font-black uppercase text-gray-400">Master Volume</label>
+                <label htmlFor="settings-voice-volume" className="text-xs font-bold text-gray-400">音量</label>
                 <div className="text-3xl font-black italic text-white">
                   {draft.voiceMuted ? "MUTE" : draft.voiceVolume}
                 </div>
               </div>
               <button
                 type="button"
+                aria-label={draft.voiceMuted ? "消音を解除" : "消音"}
                 onClick={() => {
                   settingsStore.updateVoiceMuted(!draft.voiceMuted);
                 }}
@@ -928,6 +1020,7 @@ export function SettingsPage({ roomJoined, onNavigateToLobby }: SettingsPageProp
             </div>
 
             <input
+              id="settings-voice-volume"
               type="range"
               min="0"
               max="100"
@@ -941,8 +1034,8 @@ export function SettingsPage({ roomJoined, onNavigateToLobby }: SettingsPageProp
             />
 
             <div className="flex justify-between text-[10px] font-black uppercase tracking-tighter text-gray-600">
-              <span>Min</span>
-              <span>Max</span>
+              <span>最小</span>
+              <span>最大</span>
             </div>
 
             <button
@@ -970,12 +1063,12 @@ export function SettingsPage({ roomJoined, onNavigateToLobby }: SettingsPageProp
         <section className="space-y-6">
           <div className="flex items-center gap-3 border-b border-white/5 pb-4">
             <Database size={20} className="text-cyan-400" />
-            <h2 className="text-sm font-black uppercase tracking-widest text-gray-400">Match History Data</h2>
+            <h2 className="text-sm font-black uppercase tracking-widest text-gray-400">試合履歴</h2>
           </div>
 
           <div className="max-w-md space-y-4 rounded-2xl border border-white/5 bg-[#252526] p-8">
             <p className="text-sm font-semibold leading-relaxed text-gray-300">
-              起動中セッションの試合履歴をリセットします。試合履歴ウィンドウは左サイドバーから開けます。
+              今回のアプリ起動後に記録された試合履歴を消去します。試合履歴ウィンドウは左サイドバーの「対戦履歴」から開けます。
             </p>
             <button
               type="button"
@@ -989,17 +1082,11 @@ export function SettingsPage({ roomJoined, onNavigateToLobby }: SettingsPageProp
                   : "bg-red-500/90 text-white hover:bg-red-400"
               }`}
             >
-              {isResettingMatchHistory ? "リセット中..." : "試合履歴をリセット"}
+              {isResettingMatchHistory ? "リセット中…" : "試合履歴をリセット"}
             </button>
-            {matchHistoryResetMessage ? (
-              <p
-                className={`text-sm font-semibold ${
-                  matchHistoryResetMessage.type === "success" ? "text-emerald-300" : "text-red-300"
-                }`}
-              >
-                {matchHistoryResetMessage.text}
-              </p>
-            ) : null}
+            {matchHistoryReset === "success" ? (
+              <p role="status" className="text-sm font-semibold text-emerald-300">試合履歴をリセットしました。</p>
+            ) : matchHistoryReset ? <SettingsProblemNotice problem={matchHistoryReset} /> : null}
           </div>
             </section>
           </div>
@@ -1008,39 +1095,33 @@ export function SettingsPage({ roomJoined, onNavigateToLobby }: SettingsPageProp
         <CollapsibleSettingsSection
           sectionKey="other"
           title="その他"
-          description="Support からフィードバックを送信できます。"
+          description="不具合報告・改善要望・その他の相談"
           icon={<MessageSquare size={18} />}
           isOpen={openSections.other}
           onToggle={toggleSection}
         >
           <aside className="w-full rounded-2xl border border-cyan-500/20 bg-cyan-500/5 p-4">
-            <p className="text-[10px] font-black uppercase tracking-[0.2em] text-cyan-300">Support</p>
-            <p className="mt-2 text-xs font-semibold leading-relaxed text-gray-300">
-              不具合報告・改善要望・その他の相談を送信できます。
-            </p>
             <button
               type="button"
               onClick={() => {
-                setFeedbackValidationError(null);
-                setFeedbackMessage(null);
+                setFeedbackProblem(null);
+                setFeedbackSent(false);
                 setIsFeedbackModalOpen(true);
               }}
-              className="mt-4 inline-flex items-center gap-2 rounded-xl border border-cyan-400/40 bg-cyan-500/20 px-4 py-2 text-sm font-black text-cyan-200 transition-all hover:bg-cyan-500/30"
+              className="inline-flex items-center gap-2 rounded-xl border border-cyan-400/40 bg-cyan-500/20 px-4 py-2 text-sm font-black text-cyan-200 transition-all hover:bg-cyan-500/30"
             >
               <MessageSquare size={16} />
               フィードバックを送信
             </button>
-            {feedbackMessage ? (
-              <p className={`mt-3 text-xs font-bold ${feedbackMessage.type === "success" ? "text-emerald-300" : "text-red-300"}`}>
-                {feedbackMessage.text}
-              </p>
+            {feedbackSent ? (
+              <p role="status" className="mt-3 text-xs font-bold text-emerald-300">送信しました</p>
             ) : null}
           </aside>
         </CollapsibleSettingsSection>
 
-        {statusMessage ? (
+        {saveProblem ? (
           <footer className="pt-4">
-            <p className="text-sm text-gray-400">{statusMessage}</p>
+            <SettingsProblemNotice problem={saveProblem} />
           </footer>
         ) : null}
       </div>
@@ -1049,19 +1130,31 @@ export function SettingsPage({ roomJoined, onNavigateToLobby }: SettingsPageProp
         <div className="fixed inset-0 z-[1200]">
           <div className="absolute inset-0 bg-black/85 backdrop-blur-[2px]" />
           <div className="relative flex min-h-full items-center justify-center p-4">
-            <div className="flex max-h-[90vh] w-full max-w-[680px] flex-col overflow-hidden rounded-2xl border border-white/10 bg-[#252526] shadow-[0_25px_70px_rgba(0,0,0,0.8)]">
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="settings-feedback-title"
+              className="flex max-h-[90vh] w-full max-w-[680px] flex-col overflow-hidden rounded-2xl border border-white/10 bg-[#252526] shadow-[0_25px_70px_rgba(0,0,0,0.8)]"
+            >
               <div className="flex items-center justify-between border-b border-white/5 bg-white/[0.02] px-8 py-6">
-                <h2 className="text-xl font-black text-white">フィードバック送信</h2>
+                <h2 id="settings-feedback-title" className="text-xl font-black text-white">フィードバック送信</h2>
               </div>
               <div className="flex flex-col gap-5 overflow-y-auto p-8">
+                <div className="rounded-xl border border-amber-500/20 bg-amber-500/5 p-4 text-xs leading-relaxed text-amber-100">
+                  <p>送信内容は不具合管理や改善検討に利用されます。</p>
+                  <p>不具合報告・改善要望は誰でも閲覧できる Issue として登録される場合があります。</p>
+                  <p>個人情報、ルームの合言葉、表示名、ローカルファイルパスは入力しないでください。</p>
+                </div>
+
                 <div className="space-y-2">
-                  <label className="text-[10px] font-black uppercase tracking-[0.2em] text-gray-300">種別</label>
+                  <label htmlFor="settings-feedback-category" className="text-[10px] font-black uppercase tracking-[0.2em] text-gray-300">種別</label>
                   <select
+                    id="settings-feedback-category"
                     value={feedbackDraft.category}
                     onChange={(event) => {
                       const nextCategory = event.currentTarget.value as FeedbackCategory;
                       setFeedbackDraft((current) => ({ ...current, category: nextCategory }));
-                      setFeedbackValidationError(null);
+                      setFeedbackProblem(null);
                     }}
                     className="w-full rounded-xl border border-white/10 bg-[#1e1e1e] p-3 text-sm font-bold text-white outline-none transition-all focus:border-cyan-500"
                   >
@@ -1072,15 +1165,16 @@ export function SettingsPage({ roomJoined, onNavigateToLobby }: SettingsPageProp
                 </div>
 
                 <div className="space-y-2">
-                  <label className="text-[10px] font-black uppercase tracking-[0.2em] text-gray-300">件名</label>
+                  <label htmlFor="settings-feedback-subject" className="text-[10px] font-black uppercase tracking-[0.2em] text-gray-300">件名</label>
                   <input
+                    id="settings-feedback-subject"
                     type="text"
                     value={feedbackDraft.title}
                     maxLength={FEEDBACK_TITLE_MAX_LENGTH}
                     onChange={(event) => {
                       const nextTitle = event.currentTarget.value;
                       setFeedbackDraft((current) => ({ ...current, title: nextTitle }));
-                      setFeedbackValidationError(null);
+                      setFeedbackProblem(null);
                     }}
                     className="w-full rounded-xl border border-white/10 bg-[#1e1e1e] p-4 text-sm font-bold text-white outline-none transition-all placeholder:text-gray-600 focus:border-cyan-500"
                   />
@@ -1094,7 +1188,7 @@ export function SettingsPage({ roomJoined, onNavigateToLobby }: SettingsPageProp
                       maxLength={FEEDBACK_SUMMARY_MAX_LENGTH}
                       onChange={(value) => {
                         setFeedbackDraft((current) => ({ ...current, summary: value }));
-                        setFeedbackValidationError(null);
+                        setFeedbackProblem(null);
                       }}
                     />
                     <FeedbackTextarea
@@ -1103,7 +1197,7 @@ export function SettingsPage({ roomJoined, onNavigateToLobby }: SettingsPageProp
                       maxLength={FEEDBACK_STEPS_MAX_LENGTH}
                       onChange={(value) => {
                         setFeedbackDraft((current) => ({ ...current, steps: value }));
-                        setFeedbackValidationError(null);
+                        setFeedbackProblem(null);
                       }}
                     />
                     <FeedbackTextarea
@@ -1112,7 +1206,7 @@ export function SettingsPage({ roomJoined, onNavigateToLobby }: SettingsPageProp
                       maxLength={FEEDBACK_SUPPLEMENT_MAX_LENGTH}
                       onChange={(value) => {
                         setFeedbackDraft((current) => ({ ...current, supplement: value }));
-                        setFeedbackValidationError(null);
+                        setFeedbackProblem(null);
                       }}
                     />
                   </>
@@ -1126,7 +1220,7 @@ export function SettingsPage({ roomJoined, onNavigateToLobby }: SettingsPageProp
                       maxLength={FEEDBACK_PROBLEM_MAX_LENGTH}
                       onChange={(value) => {
                         setFeedbackDraft((current) => ({ ...current, problem: value }));
-                        setFeedbackValidationError(null);
+                        setFeedbackProblem(null);
                       }}
                     />
                     <FeedbackTextarea
@@ -1135,7 +1229,7 @@ export function SettingsPage({ roomJoined, onNavigateToLobby }: SettingsPageProp
                       maxLength={FEEDBACK_PROPOSAL_MAX_LENGTH}
                       onChange={(value) => {
                         setFeedbackDraft((current) => ({ ...current, proposal: value }));
-                        setFeedbackValidationError(null);
+                        setFeedbackProblem(null);
                       }}
                     />
                   </>
@@ -1148,22 +1242,16 @@ export function SettingsPage({ roomJoined, onNavigateToLobby }: SettingsPageProp
                     maxLength={FEEDBACK_CONTENT_MAX_LENGTH}
                     onChange={(value) => {
                       setFeedbackDraft((current) => ({ ...current, content: value }));
-                      setFeedbackValidationError(null);
+                      setFeedbackProblem(null);
                     }}
                   />
                 ) : null}
-
-                <div className="rounded-xl border border-amber-500/20 bg-amber-500/5 p-4 text-xs leading-relaxed text-amber-100">
-                  <p>送信内容は不具合管理や改善検討に利用されます。</p>
-                  <p>不具合報告・改善要望は公開 Issue として登録される場合があります。</p>
-                  <p>個人情報、join code、表示名、ローカルファイルパスは入力しないでください。</p>
-                </div>
               </div>
 
               <div className="shrink-0 border-t border-white/5 bg-[#252526] px-8 py-5">
-                {feedbackValidationError ? <p className="text-sm font-semibold text-red-400">{feedbackValidationError}</p> : null}
+                {feedbackProblem ? <SettingsProblemNotice problem={feedbackProblem} /> : null}
 
-                <div className={`flex gap-3 ${feedbackValidationError ? "pt-3" : ""}`}>
+                <div className={`flex gap-3 ${feedbackProblem ? "pt-3" : ""}`}>
                   <button
                     type="button"
                     disabled={isFeedbackSubmitting}
@@ -1186,7 +1274,7 @@ export function SettingsPage({ roomJoined, onNavigateToLobby }: SettingsPageProp
                         : "bg-cyan-500 text-black shadow-[0_10px_20px_rgba(6,182,212,0.2)] hover:bg-cyan-400"
                     }`}
                   >
-                    {isFeedbackSubmitting ? "送信中..." : "送信"}
+                    {isFeedbackSubmitting ? "送信中…" : "送信"}
                   </button>
                 </div>
               </div>
@@ -1195,28 +1283,8 @@ export function SettingsPage({ roomJoined, onNavigateToLobby }: SettingsPageProp
         </div>
       ) : null}
 
-      {songPackDialogMessage ? (
-        <div className="fixed inset-0 z-[1250]">
-          <div className="absolute inset-0 bg-black/80 backdrop-blur-[2px]" />
-          <div className="relative flex min-h-full items-center justify-center p-4">
-            <div className="w-full max-w-lg rounded-2xl border border-amber-500/25 bg-[#252526] p-7 shadow-[0_25px_70px_rgba(0,0,0,0.8)]">
-              <p className="text-[10px] font-black uppercase tracking-[0.25em] text-amber-300">Song Packs</p>
-              <h2 className="mt-2 text-xl font-black text-white">楽曲パック一覧の取得に失敗しました</h2>
-              <p className="mt-4 text-sm font-semibold leading-relaxed text-gray-300">{songPackDialogMessage}</p>
-              <div className="mt-6 flex justify-end">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSongPackDialogMessage(null);
-                  }}
-                  className="rounded-xl bg-cyan-500 px-6 py-3 text-sm font-black text-black transition-all hover:bg-cyan-400"
-                >
-                  閉じる
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
+      {songPackFailure ? (
+        <SongPackErrorDialog error={songPackFailure.error} onClose={() => setSongPackFailure(null)} />
       ) : null}
     </main>
   );
@@ -1226,22 +1294,15 @@ function getSourceOption(source: SourceType) {
   return SOURCE_OPTIONS.find((option) => option.id === source) ?? SOURCE_OPTIONS[0]!;
 }
 
-function formatUnknownError(error: unknown, fallback: string): string {
-  if (error instanceof Error) {
-    return error.message;
-  }
-
-  if (typeof error === "string" && error.trim().length > 0) {
-    return error;
-  }
-
-  return fallback;
+function createSettingsProblem(text: string, error: unknown): SettingsProblem {
+  const detail = error instanceof Error ? error.message : typeof error === "string" ? error : "";
+  return detail.trim().length > 0 ? { text, detail } : { text };
 }
 
 function validateDisplayName(value: string): string | null {
   const trimmed = value.trim();
   if (trimmed.length === 0) {
-    return "DJ NAME は必須です。";
+    return "DJ NAME を入力してください。";
   }
 
   if (Array.from(trimmed).length > DJ_NAME_MAX_LENGTH) {
@@ -1249,7 +1310,7 @@ function validateDisplayName(value: string): string | null {
   }
 
   if (!DJ_NAME_PATTERN.test(trimmed)) {
-    return "使用可能文字はa-z A-Z 0-9 .- *&!?#$です";
+    return "DJ NAME に使用できない文字が含まれています。";
   }
 
   return null;
