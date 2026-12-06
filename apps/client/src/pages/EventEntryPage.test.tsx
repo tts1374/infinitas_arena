@@ -11,16 +11,31 @@ test("dedicated entry separates create and join, and an existing event exposes t
   assert.match(markup, /開催へ参加/);
   assert.match(markup, /待機室を作成/);
   assert.match(markup, /開催IDと参加コード/);
+  assert.match(markup, /<h1[^>]*>合同・大会<\/h1>/);
+  assert.match(markup, /この端末の開催履歴/);
   const inRoom = renderToStaticMarkup(<EventEntryPage {...entry} hasEvent />);
   assert.match(inRoom, /現在の開催へ戻る/);
   assert.doesNotMatch(inRoom, /待機室を作成/);
+});
+
+test("event entry distinguishes normal participation, update required, and creation paused", () => {
+  const normal = renderToStaticMarkup(<EventEntryPage {...entry} normalActive />);
+  assert.equal((normal.match(/ disabled=""/g) ?? []).length, 2);
+  assert.match(normal, /通常対戦から退出/);
+  const incompatible = renderToStaticMarkup(<EventEntryPage {...entry} available={false} creationAvailable={false} />);
+  assert.equal((incompatible.match(/ disabled=""/g) ?? []).length, 2);
+  assert.match(incompatible, /更新が必要/);
+  assert.match(incompatible, /通常対戦の受付状況/);
+  const paused = renderToStaticMarkup(<EventEntryPage {...entry} creationAvailable={false} />);
+  assert.equal((paused.match(/ disabled=""/g) ?? []).length, 1);
+  assert.match(paused, /招待済みの開催には参加できます/);
 });
 test("dedicated Host requires identity; playing Host additionally requires a source", () => {
   const props = { draft: INITIAL_EVENT_DRAFT, onChange: () => undefined, busy: false, error: null, identityReady: true, sourceReady: false, onSubmit: () => undefined, onBack: () => undefined } satisfies Parameters<typeof EventCreatePage>[0];
   const dedicated = renderToStaticMarkup(<EventCreatePage {...props} />);
   assert.doesNotMatch(dedicated, /disabled=""/);
   const playing = renderToStaticMarkup(<EventCreatePage {...props} draft={{ ...INITIAL_EVENT_DRAFT, host_plays: true }} />);
-  assert.match(playing, /設定画面で結果の取得元を設定/);
+  assert.match(playing, /設定画面で連携ツールを設定/);
   assert.match(playing, /disabled=""/);
 });
 
@@ -54,7 +69,7 @@ test("event creation always shows both participation options with exactly the cu
   }
 });
 test("join displays caller-owned draft and rejects incomplete ID/code", () => {
-  const props = { draft: { roomId: "room", joinCode: "ABCDEFGH" }, onChange: () => undefined, identityReady: true, available: true, error: null, onJoin: () => undefined, onBack: () => undefined } satisfies Parameters<typeof EventJoinPage>[0];
+  const props = { draft: { roomId: "room", joinCode: "ABCDEFGH" }, onChange: () => undefined, identityReady: true, available: true, busy: false, error: null, onJoin: () => undefined, onBack: () => undefined } satisfies Parameters<typeof EventJoinPage>[0];
   const valid = renderToStaticMarkup(<EventJoinPage {...props} />);
   assert.match(valid, /開催ID/);
   assert.match(valid, /value="room"/);

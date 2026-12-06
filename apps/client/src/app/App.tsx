@@ -6,6 +6,7 @@ import { getVisualScenario } from "../dev/visual-scenarios";
 import { getEventVisualScenario } from "../dev/event-visual-scenarios";
 import { ErrorDialog } from "../components/ErrorDialog";
 import { SourceUnresolvedDialog } from "../components/SourceUnresolvedDialog";
+import type { EventFormError } from "../features/event/EventForm";
 import { LobbyPage } from "../pages/LobbyPage";
 import { RoomPage } from "../pages/RoomPage";
 import { SettingsPage } from "../pages/SettingsPage";
@@ -74,10 +75,13 @@ export function App() {
   const eventSnapshot = useEventRoomStore((state) => state.snapshot);
   const eventConnectionStatus = useEventRoomStore((state) => state.connectionStatus);
   const eventRoomId = useEventRoomStore((state) => state.roomId);
+  const eventRoomError = useEventRoomStore((state) => state.errorMessage);
   const [eventCreateDraft, setEventCreateDraft] = useState<EventRoomSettings>(INITIAL_EVENT_DRAFT);
   const [eventJoinDraft, setEventJoinDraft] = useState<EventJoinDraft>({ roomId: "", joinCode: "" });
-  const [eventEntryError, setEventEntryError] = useState<string | null>(null);
+  const [eventCreateError, setEventCreateError] = useState<EventFormError | null>(null);
+  const [eventJoinError, setEventJoinError] = useState<EventFormError | null>(null);
   const [creatingEvent, setCreatingEvent] = useState(false);
+  const [joiningEvent, setJoiningEvent] = useState(false);
   const creatingEventRef = useRef(false);
   const e2eEventViewOpenedRef = useRef(false);
   const [activeView, setActiveView] = useState<AppView>("lobby");
@@ -158,14 +162,33 @@ export function App() {
   }, []);
 
   useEffect(() => {
+    if (!joiningEvent) return;
+    if (eventSnapshot !== null) {
+      setJoiningEvent(false);
+      if (activeView === "event-join") setActiveView("event-room");
+    } else if (eventRoomError !== null) {
+      setJoiningEvent(false);
+      setEventJoinError({
+        message: eventConnectionStatus === "ERROR" || eventConnectionStatus === "DISCONNECTED"
+          ? "開催に接続できませんでした。通信状況を確認して、もう一度お試しください。"
+          : "開催に参加できませんでした。開催IDと参加コードを確認し、参加できるかHostに確認してください。",
+        detail: eventRoomError,
+      });
+      eventRoomStore.disconnect();
+      if (activeView === "event-room") setActiveView("event-join");
+    }
+  }, [activeView, eventConnectionStatus, eventRoomError, eventSnapshot, joiningEvent]);
+
+  useEffect(() => {
     if (
       eventSnapshot === null &&
+      !joiningEvent &&
       activeView === "event-room" &&
       (eventConnectionStatus === "DISCONNECTED" || eventConnectionStatus === "IDLE")
     ) {
       startTransition(() => setActiveView("event-entry"));
     }
-  }, [activeView, eventConnectionStatus, eventSnapshot]);
+  }, [activeView, eventConnectionStatus, eventSnapshot, joiningEvent]);
 
   useEffect(() => {
     const request = hostEventCapabilitiesTrackerRef.current.start();
@@ -477,22 +500,49 @@ export function App() {
     });
   }
 
-  function joinHostEvent({ roomId, joinCode }: EventJoinDraft): void {
-    setEventEntryError(null);
+  function connectToHostEvent({ roomId, joinCode }: EventJoinDraft): boolean {
+    if (eventRoomStore.getState().roomId !== null) return false;
     const equipment = resolveEventJoinParticipantEquipment(savedSettings, isRoomEntryReady(savedSettings));
-    if (eventRoomStore.connect({ apiBaseUrl: savedSettings.apiBaseUrl, roomId: roomId.trim(), joinCode, playerId: savedSettings.playerId, displayName: savedSettings.displayName, ...(equipment ?? {}) })) navigate("event-room");
-    else setEventEntryError("通常対戦または別の開催への接続中です。現在の開催へ戻るか、退出してから参加してください。");
+    return eventRoomStore.connect({ apiBaseUrl: savedSettings.apiBaseUrl, roomId: roomId.trim(), joinCode, playerId: savedSettings.playerId, displayName: savedSettings.displayName, ...(equipment ?? {}) });
   }
+
+  function joinHostEvent(): void {
+    if (joiningEvent) return;
+    if (creatingEventRef.current) {
+      setEventJoinError({ message: "待機室を作成中です。完了後に参加してください。" });
+      return;
+    }
+    setEventJoinError(null);
+    if (connectToHostEvent(eventJoinDraft)) setJoiningEvent(true);
+    else setEventJoinError({ message: "通常対戦または別の開催に接続中です。退出してから参加してください。" });
+  }
+
+  function returnFromEventJoin(): void {
+    if (joiningEvent && eventRoomStore.getState().snapshot === null) {
+      setJoiningEvent(false);
+      eventRoomStore.disconnect();
+    }
+    navigate("event-entry");
+  }
+
   async function createHostEvent(): Promise<void> {
-    if (creatingEventRef.current || !hostEventCreationAvailable || roomConnectionStatus !== "DISCONNECTED" || eventSnapshot !== null) return;
+    if (creatingEventRef.current || !hostEventCreationAvailable || roomConnectionStatus !== "DISCONNECTED" || eventRoomId !== null) return;
     creatingEventRef.current = true;
     setCreatingEvent(true);
-    setEventEntryError(null);
+    setEventCreateError(null);
     try {
       const response = await createEventRoom(savedSettings.apiBaseUrl, { host_player_id: savedSettings.playerId, host_display_name: savedSettings.displayName, settings: eventCreateDraft });
-      joinHostEvent({ roomId: response.room_id, joinCode: response.join_code });
-    } catch (error) { setEventEntryError(error instanceof Error ? error.message : "開催を作成できませんでした。"); }
-    finally { creatingEventRef.current = false; setCreatingEvent(false); }
+      if (connectToHostEvent({ roomId: response.room_id, joinCode: response.join_code })) navigate("event-room");
+      else setEventCreateError({ message: "作成した待機室に接続できませんでした。通常対戦や別の開催への接続状況を確認してください。" });
+    } catch (error) {
+      setEventCreateError({
+        message: "待機室を作成できませんでした。設定と通信状況を確認して、もう一度お試しください。",
+        ...(error instanceof Error && error.message ? { detail: error.message } : {}),
+      });
+    } finally {
+      creatingEventRef.current = false;
+      setCreatingEvent(false);
+    }
   }
 
   function rememberPrivateRecoveryJoinHint(): void {
@@ -613,6 +663,8 @@ export function App() {
     };
   }, [activeView, eventMockScenario, mockScenario]);
 
+  const showingEventJoin = activeView === "event-join" || (activeView === "event-room" && joiningEvent);
+
   return (
     <main className="flex h-screen w-screen overflow-hidden bg-[#1e1e1e]">
       {activeView !== "room" && activeView !== "automatch" && activeView !== "spectate" ? (
@@ -628,7 +680,7 @@ export function App() {
         />
       ) : null}
 
-      <section className={activeView === "room" || activeView === "event-room" || activeView === "automatch" ? "relative min-w-0 flex-1 overflow-hidden" : "custom-scrollbar relative min-w-0 flex-1 overflow-y-auto p-3 sm:p-8"}>
+      <section className={activeView === "room" || (activeView === "event-room" && !showingEventJoin) || activeView === "automatch" ? "relative min-w-0 flex-1 overflow-hidden" : "custom-scrollbar relative min-w-0 flex-1 overflow-y-auto p-3 sm:p-8"}>
         {activeView === "lobby" ? (
           <LobbyPage
             pendingJoinRoomId={pendingDeepLinkRoomId}
@@ -669,10 +721,10 @@ export function App() {
         ) : null}
         {activeView === "room" ? <RoomPage /> : null}
         {activeView === "event-entry" ? <EventEntryPage available={hostEventsAvailable} creationAvailable={hostEventCreationAvailable} hasEvent={eventSnapshot !== null || eventConnectionStatus === "CONNECTING" || eventConnectionStatus === "JOINING"} normalActive={roomConnectionStatus !== "DISCONNECTED"} onJoin={() => navigate("event-join")} onCreate={() => navigate("event-create")} onReturn={() => navigate("event-room")} onHistory={() => navigate("event-history")} /> : null}
-        {activeView === "event-create" ? <EventCreatePage draft={eventCreateDraft} onChange={setEventCreateDraft} busy={creatingEvent} error={eventEntryError} identityReady={savedSettings.playerId.length > 0 && savedSettings.displayName.length > 0} sourceReady={isRoomEntryReady(savedSettings)} onBack={() => navigate("event-entry")} onSubmit={() => { void createHostEvent(); }} /> : null}
-        {activeView === "event-join" ? <EventJoinPage draft={eventJoinDraft} onChange={setEventJoinDraft} available={hostEventsAvailable} identityReady={savedSettings.playerId.length > 0 && savedSettings.displayName.length > 0} error={eventEntryError} onBack={() => navigate("event-entry")} onJoin={() => joinHostEvent(eventJoinDraft)} /> : null}
-        {activeView === "event-room" ? <EventRoomPage onReturnToEntry={() => navigate("event-entry")} /> : null}
-        {activeView === "event-history" ? <EventHistoryPage /> : null}
+        {activeView === "event-create" ? <EventCreatePage draft={eventCreateDraft} onChange={setEventCreateDraft} busy={creatingEvent} error={eventCreateError} identityReady={savedSettings.playerId.length > 0 && savedSettings.displayName.length > 0} sourceReady={isRoomEntryReady(savedSettings)} onBack={() => navigate("event-entry")} onSubmit={() => { void createHostEvent(); }} /> : null}
+        {showingEventJoin ? <EventJoinPage draft={eventJoinDraft} onChange={setEventJoinDraft} available={hostEventsAvailable} identityReady={savedSettings.playerId.length > 0 && savedSettings.displayName.length > 0} busy={joiningEvent} error={eventJoinError} onBack={returnFromEventJoin} onJoin={joinHostEvent} /> : null}
+        {activeView === "event-room" && !joiningEvent ? <EventRoomPage onReturnToEntry={() => navigate("event-entry")} /> : null}
+        {activeView === "event-history" ? <EventHistoryPage onNavigateToEntry={() => navigate("event-entry")} /> : null}
         {activeView === "automatch" ? (
           <AutoMatchPage
             onNavigate={(view) => {

@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { BarChart2, CalendarClock, Gamepad2, History, Home, Loader2, Settings } from "lucide-react";
+import { BarChart2, CalendarClock, Gamepad2, History, Home, Loader2, Settings, Trophy } from "lucide-react";
 
 export type AppView = "lobby" | "settings" | "room" | "stats" | "automatch" | "spectate" | "event-entry" | "event-create" | "event-join" | "event-room" | "event-history";
 
@@ -21,7 +21,7 @@ export function AppSidebar({
   onOpenMatchHistory,
 }: AppSidebarProps) {
   return (
-    <nav className="app-event-sidebar flex w-[70px] shrink-0 flex-col items-center border-r border-white/5 bg-[#252526] py-6">
+    <nav className="flex w-[60px] shrink-0 flex-col items-center border-r border-white/5 bg-[#252526] py-6 min-[481px]:w-[100px]">
       <div className="flex flex-1 flex-col gap-2">
         {!hasEventRoom ? <SidebarButton
           active={activeView === "lobby"}
@@ -30,7 +30,7 @@ export function AppSidebar({
         >
           <Home size={24} />
         </SidebarButton> : null}
-        {!hasRoom && !hasEventRoom ? <SidebarButton active={["event-entry", "event-create", "event-join"].includes(activeView)} label="合同・大会" onClick={() => onNavigate("event-entry")}><CalendarClock size={24} /></SidebarButton> : null}
+        {!hasRoom && !hasEventRoom ? <SidebarButton active={["event-entry", "event-create", "event-join"].includes(activeView)} label="合同・大会" onClick={() => onNavigate("event-entry")}><Trophy size={24} /></SidebarButton> : null}
         <SidebarButton
           active={activeView === "stats"}
           label="成績"
@@ -101,13 +101,13 @@ function SidebarButton({ active, disabled = false, label, onClick, children }: S
       aria-label={label}
       aria-current={active ? "page" : undefined}
       title={label}
-      className={`rounded-xl p-3 transition-all ${
+      className={`flex w-12 flex-col items-center gap-1 rounded-xl px-0.5 py-2 transition-all min-[481px]:w-[84px] min-[481px]:px-1 min-[481px]:py-2.5 ${
         active
           ? "border border-cyan-500/30 bg-cyan-500/20 text-cyan-400 shadow-[0_0_15px_rgba(6,182,212,0.2)]"
           : "text-gray-500 hover:bg-white/5"
       } disabled:cursor-not-allowed disabled:text-gray-700 disabled:hover:bg-transparent`}
     >
-      {children}<span>{label}</span>
+      {children}<span className="text-[9px] min-[481px]:text-[10px]">{label}</span>
     </button>
   );
 }
