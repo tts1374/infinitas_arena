@@ -33,6 +33,12 @@ interface SpectatorPageProps {
   onReturnToLobby: () => void;
 }
 
+export interface SpectatorConnectionNotice {
+  state: SpectatorConnectionState;
+  message: string;
+  detail?: string;
+}
+
 function formatDateTime(iso: string): string {
   const parsed = Date.parse(iso);
   if (!Number.isFinite(parsed)) {
@@ -95,18 +101,99 @@ function connectionLabel(state: SpectatorConnectionState): string {
 }
 
 function joinRejectionMessage(reason: string): string {
+  if (reason === "CLIENT_VERSION_UNSUPPORTED" || reason.startsWith("CLIENT_VERSION_UNSUPPORTED:")) {
+    return "このアプリのバージョンでは接続できません。最新版へ更新してください。";
+  }
+
   switch (reason) {
     case "JOIN_CODE_INVALID":
       return "合言葉が一致しません。入力し直して再接続してください。";
     case "ROOM_CLOSED":
+      return "ルームはすでに終了しています。ロビー一覧に戻って選び直してください。";
     case "ROOM_NOT_FOUND":
+      return "ルームが見つかりません。ロビー一覧に戻って選び直してください。";
     case "ROOM_STATE_LOST":
-      return "ルームが見つからないか、すでに終了しています。ロビーに戻って選び直してください。";
-    case "CLIENT_VERSION_UNSUPPORTED":
-      return "このアプリのバージョンでは接続できません。最新版へ更新してください。";
+      return "ルームの状態を復元できませんでした。ロビー一覧に戻って選び直してください。";
     default:
-      return `観戦接続が拒否されました (${reason})。`;
+      return "観戦できませんでした。再接続するか、ロビー一覧で別のルームを選んでください。";
   }
+}
+
+export const spectatorConnectionNotices = {
+  joinRejected({ reason }: ServerMessagePayloadMap["ROOM_JOIN_REJECTED"]): SpectatorConnectionNotice {
+    return {
+      state: "error",
+      message: joinRejectionMessage(reason),
+      detail: `拒否理由: ${reason}`,
+    };
+  },
+  serverError({ code, message }: ServerMessagePayloadMap["ERROR"]): SpectatorConnectionNotice {
+    return {
+      state: "error",
+      message: "ルーム状態を取得できませんでした。再接続してください。",
+      detail: `エラーコード: ${code}\n${message}`,
+    };
+  },
+  invalidUrl(error: unknown): SpectatorConnectionNotice {
+    return {
+      state: "error",
+      message: "観戦の接続先を設定できませんでした。ロビー一覧へ戻ってください。",
+      ...(error instanceof Error ? { detail: error.message } : {}),
+    };
+  },
+  roomClosed(): SpectatorConnectionNotice {
+    return {
+      state: "closed",
+      message: "ルームが終了しました。ロビー一覧に戻って別のルームを選んでください。",
+    };
+  },
+  socketError(current: SpectatorConnectionNotice): SpectatorConnectionNotice {
+    if (current.state === "error" || current.state === "closed") {
+      return current;
+    }
+    return {
+      state: "error",
+      message: "ルームへ接続できませんでした。通信環境を確認して再接続してください。",
+    };
+  },
+  socketClosed(current: SpectatorConnectionNotice, event: Pick<CloseEvent, "code" | "reason">): SpectatorConnectionNotice {
+    if (current.state === "closed" || (current.state === "error" && current.detail !== undefined)) {
+      return current;
+    }
+    const detail = [`切断コード: ${event.code}`, event.reason].filter(Boolean).join("\n");
+    if (current.state === "error") {
+      return { ...current, detail };
+    }
+    return {
+      state: "closed",
+      message: "観戦接続が切断されました。再接続してください。",
+      detail,
+    };
+  },
+};
+
+export function SpectatorConnectionBanner({ connection }: { connection: SpectatorConnectionNotice }) {
+  return (
+    <div className={`mb-6 rounded-xl border px-4 py-3 text-sm font-bold ${
+      connection.state === "error" ? "border-red-500/25 bg-red-500/10 text-red-200" : "border-white/5 bg-white/[0.03] text-gray-300"
+    }`}>
+      <p role={connection.state === "error" ? "alert" : "status"}>{connection.message}</p>
+      {connection.detail ? (
+        <details className="mt-2 text-xs font-medium">
+          <summary className="cursor-pointer">トラブルの詳細</summary>
+          <p className="mt-1 whitespace-pre-wrap [overflow-wrap:anywhere]">{connection.detail}</p>
+        </details>
+      ) : null}
+    </div>
+  );
+}
+
+export function SpectatorRoundHeading({ isShowingPreviousRoundResult }: { isShowingPreviousRoundResult: boolean }) {
+  return (
+    <p className="mb-2 text-[10px] font-black tracking-[0.25em] text-cyan-300">
+      {isShowingPreviousRoundResult ? "直前ラウンドの結果を表示中" : "現在のラウンド"}
+    </p>
+  );
 }
 
 function latestResultTitle(result: ResultReadyPayload | null): string {
@@ -129,8 +216,10 @@ function finalPlayerSummary(player: ResultReadyPlayer): string {
 export function SpectatorPage({ roomId, initialJoinCode, onReturnToLobby }: SpectatorPageProps) {
   const apiBaseUrl = useSettingsStore((state) => state.saved.apiBaseUrl);
   const [joinCodeInput, setJoinCodeInput] = useState(initialJoinCode ?? "");
-  const [connectionState, setConnectionState] = useState<SpectatorConnectionState>("idle");
-  const [connectionMessage, setConnectionMessage] = useState("観戦接続を準備しています。");
+  const [connection, setConnection] = useState<SpectatorConnectionNotice>({
+    state: "idle",
+    message: "観戦接続を準備しています。",
+  });
   const [snapshot, setSnapshot] = useState<RoomStateSnapshot | null>(null);
   const [retainedSnapshot, setRetainedSnapshot] = useState<RoomStateSnapshot | null>(null);
   const [finalResults, setFinalResults] = useState<FinalResultHistoryItem[]>([]);
@@ -139,8 +228,8 @@ export function SpectatorPage({ roomId, initialJoinCode, onReturnToLobby }: Spec
   const retainedSnapshotRef = useRef<RoomStateSnapshot | null>(null);
   const joinCodeRef = useRef(initialJoinCode ?? "");
   const spectatorId = useMemo(() => `spectator-${crypto.randomUUID()}`, []);
-  const isConnecting = connectionState === "connecting";
-  const isJoined = connectionState === "joined";
+  const isConnecting = connection.state === "connecting";
+  const isJoined = connection.state === "joined";
   const displaySnapshot = retainedSnapshot ?? snapshot;
   const currentRound = displaySnapshot?.current_round ?? null;
   const currentRoundDisplay = useMemo(
@@ -186,15 +275,13 @@ export function SpectatorPage({ roomId, initialJoinCode, onReturnToLobby }: Spec
     retainedSnapshotRef.current = resetState.retainedSnapshot;
     setSnapshot(resetState.snapshot);
     setRetainedSnapshot(resetState.retainedSnapshot);
-    setConnectionState("connecting");
-    setConnectionMessage("観戦接続中...");
+    setConnection({ state: "connecting", message: "観戦接続中…" });
 
     let wsUrl: string;
     try {
       wsUrl = buildSpectatorWebSocketUrl(apiBaseUrl, roomId);
     } catch (error) {
-      setConnectionState("error");
-      setConnectionMessage(error instanceof Error ? error.message : "接続先を作成できませんでした。");
+      setConnection(spectatorConnectionNotices.invalidUrl(error));
       return;
     }
 
@@ -206,7 +293,7 @@ export function SpectatorPage({ roomId, initialJoinCode, onReturnToLobby }: Spec
       if (isStaleSocketEvent()) {
         return;
       }
-      setConnectionMessage("観戦参加を確認中...");
+      setConnection({ state: "connecting", message: "観戦できるか確認中…" });
       socket.send(JSON.stringify(buildSpectatorJoinMessage({
         roomId,
         spectatorId,
@@ -223,8 +310,7 @@ export function SpectatorPage({ roomId, initialJoinCode, onReturnToLobby }: Spec
       try {
         parsed = JSON.parse(messageEvent.data);
       } catch {
-        setConnectionState("error");
-        setConnectionMessage("受信データを読み取れませんでした。再接続してください。");
+        setConnection({ state: "error", message: "受信データを読み取れませんでした。再接続してください。" });
         return;
       }
 
@@ -242,15 +328,19 @@ export function SpectatorPage({ roomId, initialJoinCode, onReturnToLobby }: Spec
         case "ROOM_JOIN_ACCEPTED": {
           const payload = message.payload as ServerMessagePayloadMap["ROOM_JOIN_ACCEPTED"];
           applySnapshot(payload.room_state_snapshot);
-          setConnectionState("joined");
-          setConnectionMessage("閲覧専用で接続しました。");
+          setConnection({ state: "joined", message: "観戦を開始しました。" });
           return;
         }
         case "ROOM_UPDATED":
         case "STATE_SNAPSHOT": {
           const payload = message.payload as ServerMessagePayloadMap["ROOM_UPDATED"] | ServerMessagePayloadMap["STATE_SNAPSHOT"];
           applySnapshot(payload.room_state_snapshot);
-          setConnectionMessage("ルーム状態を更新しました。");
+          setConnection((current) => {
+            if (current.state === "error" || current.state === "closed") {
+              return current;
+            }
+            return { ...current, message: "ルーム状態を更新しました。" };
+          });
           return;
         }
         case "PLAYER_ROUND_CONFIRMED": {
@@ -267,19 +357,16 @@ export function SpectatorPage({ roomId, initialJoinCode, onReturnToLobby }: Spec
           return;
         case "ROOM_JOIN_REJECTED": {
           const payload = message.payload as ServerMessagePayloadMap["ROOM_JOIN_REJECTED"];
-          setConnectionState("error");
-          setConnectionMessage(joinRejectionMessage(payload.reason));
+          setConnection(spectatorConnectionNotices.joinRejected(payload));
           return;
         }
         case "ERROR": {
           const payload = message.payload as ServerMessagePayloadMap["ERROR"];
-          setConnectionState("error");
-          setConnectionMessage(`ルーム状態を取得できませんでした (${payload.code})。再接続してください。`);
+          setConnection(spectatorConnectionNotices.serverError(payload));
           return;
         }
         case "ROOM_CLOSED":
-          setConnectionState("closed");
-          setConnectionMessage("ルームが終了しました。ロビーに戻って別のルームを選べます。");
+          setConnection(spectatorConnectionNotices.roomClosed());
           return;
         default:
           return;
@@ -288,8 +375,7 @@ export function SpectatorPage({ roomId, initialJoinCode, onReturnToLobby }: Spec
 
     socket.addEventListener("error", () => {
       if (!isStaleSocketEvent()) {
-        setConnectionState("error");
-        setConnectionMessage("ルームへ接続できませんでした。Room ID と接続先を確認してください。");
+        setConnection(spectatorConnectionNotices.socketError);
       }
     });
 
@@ -298,13 +384,7 @@ export function SpectatorPage({ roomId, initialJoinCode, onReturnToLobby }: Spec
         return;
       }
       socketRef.current = null;
-      setConnectionState((current) => {
-        if (current === "error") {
-          return current;
-        }
-        setConnectionMessage(`観戦接続が切断されました (${closeEvent.code})。`);
-        return "closed";
-      });
+      setConnection((current) => spectatorConnectionNotices.socketClosed(current, closeEvent));
     });
   }, [apiBaseUrl, applySnapshot, closeSocket, roomId, spectatorId]);
 
@@ -314,7 +394,7 @@ export function SpectatorPage({ roomId, initialJoinCode, onReturnToLobby }: Spec
       return;
     }
     socket.send(JSON.stringify(buildSpectatorStateGetMessage({ roomId, spectatorId })));
-    setConnectionMessage("最新状態を取得中...");
+    setConnection((current) => ({ ...current, message: "最新状態を取得中…" }));
   }, [isJoined, roomId, spectatorId]);
 
   useEffect(() => {
@@ -334,7 +414,7 @@ export function SpectatorPage({ roomId, initialJoinCode, onReturnToLobby }: Spec
             <Radio size={13} className={isJoined ? "animate-pulse" : ""} />
             LIVE
           </span>
-          <span className="text-sm font-bold text-gray-300">{connectionLabel(connectionState)}</span>
+          <span className="text-sm font-bold text-gray-300">{connectionLabel(connection.state)}</span>
           <span className="font-mono text-xs text-gray-500">Room ID: {roomId}</span>
         </div>
         <div className="flex gap-2">
@@ -347,22 +427,20 @@ export function SpectatorPage({ roomId, initialJoinCode, onReturnToLobby }: Spec
             <RefreshCcw size={16} />
             状態を更新
           </button>
-          <button
-            type="button"
-            onClick={onReturnToLobby}
-            className="inline-flex items-center gap-2 rounded-lg border border-red-400/25 bg-red-500/10 px-4 py-2 text-sm font-bold text-red-100 transition-all hover:bg-red-500/20"
-          >
-            <LogOut size={16} />
-            切断
-          </button>
+          {isJoined || isConnecting ? (
+            <button
+              type="button"
+              onClick={onReturnToLobby}
+              className="inline-flex items-center gap-2 rounded-lg border border-red-400/25 bg-red-500/10 px-4 py-2 text-sm font-bold text-red-100 transition-all hover:bg-red-500/20"
+            >
+              <LogOut size={16} />
+              切断
+            </button>
+          ) : null}
         </div>
       </header>
 
-      <div className={`mb-6 rounded-xl border px-4 py-3 text-sm font-bold ${
-        connectionState === "error" ? "border-red-500/25 bg-red-500/10 text-red-200" : "border-white/5 bg-white/[0.03] text-gray-300"
-      }`}>
-        {connectionMessage}
-      </div>
+      <SpectatorConnectionBanner connection={connection} />
 
       {!isJoined ? (
         <div className="mb-6 flex flex-wrap items-end gap-3 rounded-xl border border-white/5 bg-[#252526] p-5">
@@ -388,14 +466,14 @@ export function SpectatorPage({ roomId, initialJoinCode, onReturnToLobby }: Spec
             className="inline-flex items-center justify-center gap-2 rounded-lg bg-cyan-500 px-6 py-3 font-black text-black transition-all hover:bg-cyan-400 disabled:cursor-not-allowed disabled:bg-cyan-800/60 disabled:text-gray-300"
           >
             {isConnecting ? <Loader2 size={18} className="animate-spin" /> : <Eye size={18} />}
-            {isConnecting ? "接続中..." : "再接続"}
+            {isConnecting ? "接続中…" : "再接続"}
           </button>
           <button
             type="button"
             onClick={onReturnToLobby}
             className="rounded-lg border border-white/10 bg-white/5 px-5 py-3 font-bold text-gray-300 transition-all hover:bg-white/10"
           >
-            ロビーへ戻る
+            ロビー一覧へ戻る
           </button>
         </div>
       ) : null}
@@ -404,7 +482,9 @@ export function SpectatorPage({ roomId, initialJoinCode, onReturnToLobby }: Spec
         <div className="flex flex-1 items-center justify-center rounded-xl border border-dashed border-white/10 bg-[#252526]/60 p-10 text-center">
           <div>
             <ShieldAlert className="mx-auto mb-4 text-gray-600" size={36} />
-            <p className="text-sm font-bold text-gray-500">ルーム状態を待っています。</p>
+            <p className="text-sm font-bold text-gray-500">
+              {isConnecting ? "ルーム状態を待っています。" : "ルーム状態は未取得です。"}
+            </p>
           </div>
         </div>
       ) : (
@@ -428,10 +508,7 @@ export function SpectatorPage({ roomId, initialJoinCode, onReturnToLobby }: Spec
             </div>
 
             <div className="mb-6 border-l-4 border-cyan-400 bg-black/20 p-5">
-              <p className="mb-2 text-[10px] font-black tracking-[0.25em] text-cyan-300">現在のラウンド</p>
-              {isShowingPreviousRoundResult ? (
-                <p className="mb-2 text-xs font-bold text-gray-500">直前ラウンド結果を保持中（次ラウンドの提出開始まで）</p>
-              ) : null}
+              <SpectatorRoundHeading isShowingPreviousRoundResult={isShowingPreviousRoundResult} />
               {currentRound === null ? (
                 <p className="text-sm font-bold text-gray-400">現在進行中のラウンドはありません。</p>
               ) : (
