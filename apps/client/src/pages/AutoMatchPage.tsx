@@ -30,6 +30,36 @@ interface AutoMatchProps {
 
 type MatchState = "CONFIG" | "IN_QUEUE" | "MATCH_FOUND";
 
+const queueFailureMessages = {
+  enqueue: "マッチングを開始できませんでした。インターネット接続を確認して、もう一度お試しください。",
+  poll: "マッチングの状況を確認できませんでした。インターネット接続を確認して、もう一度マッチングを開始してください。",
+  cancel: "マッチングをキャンセルできませんでした。インターネット接続を確認して、もう一度「キャンセル」を押してください。",
+};
+
+interface QueueFailure {
+  action: keyof typeof queueFailureMessages;
+  detail: string;
+}
+
+function describeQueueFailure(action: QueueFailure["action"], error: unknown): QueueFailure {
+  const detail = error instanceof Error ? error.message : typeof error === "string" ? error : "";
+  return { action, detail };
+}
+
+export function AutoMatchFailureNotice({ failure }: { failure: QueueFailure }) {
+  return (
+    <div className="mt-4 w-full max-w-3xl rounded-xl border border-rose-400/30 bg-rose-950/30 px-4 py-3 text-sm text-rose-100">
+      <p role="alert" className="font-semibold">{queueFailureMessages[failure.action]}</p>
+      {failure.detail.trim() ? (
+        <details className="mt-2 text-xs text-gray-300">
+          <summary className="cursor-pointer">トラブルの詳細</summary>
+          <p className="mt-2 whitespace-pre-wrap break-words">{failure.detail}</p>
+        </details>
+      ) : null}
+    </div>
+  );
+}
+
 const QUEUE_POLL_INTERVAL_MS = 2_000;
 const WAITING_COUNT_POLL_INTERVAL_MS = 5_000;
 const CANCEL_TOAST_HIDE_DELAY_MS = 3_000;
@@ -76,7 +106,7 @@ export function AutoMatchPage({ onNavigate }: AutoMatchProps) {
   const roomConnectionStatus = useRoomStore((state) => state.connectionStatus);
   const roomSnapshot = useRoomStore((state) => state.snapshot);
   const roomEntryReady = isRoomEntryReady(savedSettings);
-  const roomEntryRequiredMessage = "DJ NAME と DATA SOURCE を設定してから自動マッチを開始してください。";
+  const roomEntryRequiredMessage = "自動マッチングを始める前に、設定画面で DJ NAME と連携ツールを設定してください。";
 
   const [matchState, setMatchState] = useState<MatchState>("CONFIG");
   const [mode, setMode] = useState<Mode>("ARENA");
@@ -86,7 +116,7 @@ export function AutoMatchPage({ onNavigate }: AutoMatchProps) {
   const [waitingCount, setWaitingCount] = useState<number | null>(null);
   const [queueTimeSeconds, setQueueTimeSeconds] = useState(0);
   const [busy, setBusy] = useState(false);
-  const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const [statusMessage, setStatusMessage] = useState<string | QueueFailure | null>(null);
   const [displayedPlayers, setDisplayedPlayers] = useState(1);
   const [playerIncreasePulse, setPlayerIncreasePulse] = useState(false);
   const previousFoundPlayersRef = useRef(1);
@@ -286,7 +316,7 @@ export function AutoMatchPage({ onNavigate }: AutoMatchProps) {
         setMatchState("CONFIG");
         setQueueTimeSeconds(0);
         setTicket(null);
-        setStatusMessage(error instanceof Error ? error.message : "マッチング状態の取得に失敗しました。");
+        setStatusMessage(describeQueueFailure("poll", error));
       }
     };
 
@@ -302,11 +332,7 @@ export function AutoMatchPage({ onNavigate }: AutoMatchProps) {
   }, [matchState, ticketId, savedSettings.apiBaseUrl]);
 
   async function handleStartQueue(): Promise<void> {
-    if (busy) {
-      return;
-    }
-    if (!roomEntryReady) {
-      setStatusMessage(roomEntryRequiredMessage);
+    if (busy || !roomEntryReady) {
       return;
     }
 
@@ -338,7 +364,7 @@ export function AutoMatchPage({ onNavigate }: AutoMatchProps) {
       }
     } catch (error) {
       setMatchState("CONFIG");
-      setStatusMessage(error instanceof Error ? error.message : "マッチングキューへの参加に失敗しました。");
+      setStatusMessage(describeQueueFailure("enqueue", error));
     } finally {
       setBusy(false);
     }
@@ -352,6 +378,7 @@ export function AutoMatchPage({ onNavigate }: AutoMatchProps) {
     }
 
     setBusy(true);
+    setStatusMessage((current) => typeof current === "string" ? current : null);
     try {
       await cancelMatchmakingQueueTicket(savedSettings.apiBaseUrl, currentTicketId);
       setMatchState("CONFIG");
@@ -367,7 +394,7 @@ export function AutoMatchPage({ onNavigate }: AutoMatchProps) {
         statusMessageTimerIdRef.current = null;
       }, CANCEL_TOAST_HIDE_DELAY_MS);
     } catch (error) {
-      setStatusMessage(error instanceof Error ? error.message : "マッチングキューのキャンセルに失敗しました。");
+      setStatusMessage(describeQueueFailure("cancel", error));
     } finally {
       setBusy(false);
     }
@@ -375,14 +402,14 @@ export function AutoMatchPage({ onNavigate }: AutoMatchProps) {
 
   return (
     <div className="flex h-full w-full overflow-hidden rounded-2xl border border-white/5 bg-[#0a0a0f] font-sans text-white">
-      <main className="relative flex flex-1 flex-col overflow-hidden">
+      <main className="relative flex min-w-0 flex-1 flex-col overflow-y-auto">
         <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_top_right,_var(--tw-gradient-stops))] from-indigo-900/20 via-[#0a0a0f] to-[#0a0a0f]" />
         <div className="absolute left-0 top-0 h-[1px] w-full bg-gradient-to-r from-transparent via-cyan-500/50 to-transparent opacity-50" />
 
-        <header className="relative z-10 flex items-center justify-between px-12 pb-6 pt-12">
+        <header className="relative z-10 flex shrink-0 items-center justify-between gap-2 px-4 pb-6 pt-6 sm:px-12 sm:pt-12">
           <div>
-            <h1 className="flex items-center gap-4 text-4xl font-black tracking-tight">
-              <Zap className="text-cyan-400" size={32} />
+            <h1 className="flex items-center gap-3 text-3xl font-black tracking-tight sm:gap-4 sm:text-4xl">
+              <Zap className="shrink-0 text-cyan-400" size={32} />
               AUTO MATCH
             </h1>
             <p className="mt-2 font-medium tracking-wide text-gray-400">
@@ -393,22 +420,23 @@ export function AutoMatchPage({ onNavigate }: AutoMatchProps) {
             <button
               type="button"
               onClick={() => onNavigate?.("lobby")}
-              className="flex h-10 w-10 items-center justify-center rounded-full bg-white/5 transition-all hover:bg-white/10"
+              aria-label="ロビーへ戻る"
+              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white/5 transition-all hover:bg-white/10"
             >
               <X size={20} className="text-gray-400" />
             </button>
           ) : null}
         </header>
 
-        <div className="relative z-10 flex flex-1 flex-col items-center justify-center p-8">
+        <div className="relative z-10 flex flex-1 shrink-0 flex-col items-center justify-center p-4 sm:p-8">
           {matchState === "CONFIG" ? (
-            <div className="grid w-full max-w-5xl animate-in grid-cols-[1fr_420px] items-start gap-8 fade-in slide-in-from-bottom-8 duration-500">
-              <div className="rounded-3xl border border-white/5 bg-[#15151a] p-8 shadow-2xl">
-                <h2 className="mb-8 flex items-center gap-3 text-xl font-bold text-white/90">
+            <div className="grid w-full max-w-5xl animate-in items-start gap-4 fade-in slide-in-from-bottom-8 duration-500 lg:grid-cols-[minmax(0,1fr)_minmax(0,42%)] lg:gap-8">
+              <div className="rounded-3xl border border-white/5 bg-[#15151a] p-4 shadow-2xl sm:p-8">
+                <h2 className="mb-4 flex items-center gap-3 text-xl font-bold text-white/90 sm:mb-8">
                   <Settings2 className="text-cyan-400" /> Condition Settings
                 </h2>
 
-                  <div className="space-y-8">
+                  <div className="space-y-6 sm:space-y-8">
                     <div>
                       <label className="mb-3 block text-xs font-black uppercase tracking-widest text-gray-500">Match Mode</label>
                       <div className="grid grid-cols-2 gap-4">
@@ -435,7 +463,7 @@ export function AutoMatchPage({ onNavigate }: AutoMatchProps) {
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-2 gap-8">
+                  <div className="grid grid-cols-2 gap-4 sm:gap-8">
                     <div>
                       <label className="mb-3 block text-xs font-black uppercase tracking-widest text-gray-500">Play Style</label>
                       <div className="flex rounded-xl bg-black/40 p-1">
@@ -478,8 +506,8 @@ export function AutoMatchPage({ onNavigate }: AutoMatchProps) {
                 </div>
               </div>
 
-              <div className="flex flex-col gap-6">
-                <div className="bg-[#15151a] border border-white/5 rounded-3xl p-6 shadow-xl relative overflow-hidden">
+              <div className="flex flex-col gap-4 sm:gap-6">
+                <div className="bg-[#15151a] border border-white/5 rounded-3xl p-4 sm:p-6 shadow-xl relative overflow-hidden">
                   <div className="absolute top-0 right-0 w-32 h-32 bg-cyan-500/10 blur-3xl rounded-full" />
                   <h3 className="text-sm font-bold text-gray-400 mb-6 flex items-center gap-2">
                     <Activity size={16} /> Player Status
@@ -502,9 +530,9 @@ export function AutoMatchPage({ onNavigate }: AutoMatchProps) {
                     <div className="pt-4 border-t border-white/5">
                       <div className="text-[10px] text-gray-500 font-black uppercase mb-2">Search Condition</div>
                       <ul className="text-sm font-semibold space-y-2">
-                        <li className="flex justify-between">
-                          <span className="text-gray-400">Target Range</span>
-                          <span className="text-cyan-400">±{MATCHMAKING_INITIAL_RATING_RANGE} (Auto Expand)</span>
+                        <li className="flex justify-between gap-2">
+                          <span className="text-gray-400">レート差の範囲</span>
+                          <span className="text-right text-cyan-400">±{MATCHMAKING_INITIAL_RATING_RANGE} から自動で拡大</span>
                         </li>
                         <li className="flex justify-between">
                           <span className="text-gray-400">Players</span>
@@ -519,24 +547,24 @@ export function AutoMatchPage({ onNavigate }: AutoMatchProps) {
                   </div>
                 </div>
 
+                {!roomEntryReady ? (
+                  <p className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm text-amber-200">
+                    {roomEntryRequiredMessage}
+                  </p>
+                ) : null}
                 <button
                   type="button"
                   disabled={busy || !roomEntryReady}
                   onClick={() => {
                     void handleStartQueue();
                   }}
-                  className={`w-full h-[84px] text-black font-black text-xl rounded-3xl shadow-[0_15px_40px_rgba(6,182,212,0.3)] transition-all flex items-center justify-center relative overflow-hidden group ${
+                  className={`w-full h-14 sm:h-[84px] text-black font-black text-xl rounded-3xl shadow-[0_15px_40px_rgba(6,182,212,0.3)] transition-all flex items-center justify-center ${
                     busy || !roomEntryReady
                       ? "cursor-not-allowed bg-gray-800 text-gray-500 shadow-none"
                       : "bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 hover:shadow-[0_20px_50px_rgba(6,182,212,0.5)] active:scale-95"
                   }`}
                 >
-                  <span className="transition-transform duration-300 ease-out group-hover:-translate-y-2">
-                    START MATCHING
-                  </span>
-                  <span className="absolute bottom-4 opacity-0 translate-y-4 group-hover:opacity-100 group-hover:translate-y-0 transition-all duration-300 ease-out text-[10px] font-bold text-black/60 uppercase tracking-widest">
-                    Enqueue now
-                  </span>
+                  マッチングを開始
                 </button>
               </div>
             </div>
@@ -544,7 +572,7 @@ export function AutoMatchPage({ onNavigate }: AutoMatchProps) {
 
           {matchState === "IN_QUEUE" ? (
             <div className="flex w-full max-w-2xl animate-in zoom-in-95 flex-col items-center justify-center duration-500">
-              <div className="relative mb-16 flex h-64 w-64 items-center justify-center">
+              <div className="relative mb-10 flex h-64 w-64 items-center justify-center">
                 <div className="absolute inset-0 animate-[spin_20s_linear_infinite] rounded-full border border-cyan-500/20 border-dashed" />
                 <div className="absolute inset-4 rounded-full border border-cyan-500/40 opacity-50" />
                 <div className="absolute inset-12 rounded-full border border-purple-500/40 opacity-30" />
@@ -571,7 +599,7 @@ export function AutoMatchPage({ onNavigate }: AutoMatchProps) {
                 })}
               </div>
 
-              <div className="mb-12 space-y-4 text-center">
+              <div className="mb-8 space-y-4 text-center">
                 <h2 className="flex flex-col items-center gap-2 text-3xl font-black uppercase tracking-widest text-white">
                   Searching
                   <span className="flex gap-1">
@@ -587,7 +615,7 @@ export function AutoMatchPage({ onNavigate }: AutoMatchProps) {
                   </div>
                   <div className="h-10 w-px bg-white/10" />
                   <div className="flex flex-col items-center">
-                    <span className="mb-1 text-[10px] text-gray-600">RATING RANGE</span>
+                    <span className="mb-1 text-[10px] text-gray-400">レート差の範囲</span>
                     <span className="text-xl font-bold text-purple-400 transition-all duration-500">
                       ±{currentTolerance}
                     </span>
@@ -600,7 +628,6 @@ export function AutoMatchPage({ onNavigate }: AutoMatchProps) {
                     </span>
                   </div>
                 </div>
-                <p className="text-xs font-semibold text-gray-500">Ticket: {ticketId}</p>
               </div>
 
               <button
@@ -633,7 +660,10 @@ export function AutoMatchPage({ onNavigate }: AutoMatchProps) {
             </div>
           ) : null}
 
-          {statusMessage ? (
+          {statusMessage && typeof statusMessage !== "string" ? (
+            <AutoMatchFailureNotice key={statusMessage.action} failure={statusMessage} />
+          ) : null}
+          {typeof statusMessage === "string" ? (
             <div className="absolute bottom-8 left-1/2 w-full max-w-3xl -translate-x-1/2 px-4">
               <div className="rounded-xl border border-white/10 bg-black/70 px-4 py-3 text-sm font-semibold text-gray-100 backdrop-blur">
                 {statusMessage}

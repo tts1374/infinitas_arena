@@ -1,4 +1,4 @@
-import { AppWindow, Download, LoaderCircle, RefreshCw, TriangleAlert } from "lucide-react";
+import { AppWindow, Download, LoaderCircle, TriangleAlert } from "lucide-react";
 import type { FC } from "react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { attemptOpenDeepLink, buildJoinDeepLink } from "../lib/deeplink";
@@ -11,34 +11,33 @@ type DeepLinkUiState = "idle" | "trying" | "launched" | "fallback";
 interface StatusMeta {
   label: string;
   badgeClass: string;
-  description: string;
+  description?: string;
 }
 
 const statusMetaMap: Record<RecruitmentStatus, StatusMeta> = {
   recruiting: {
     label: "募集中",
     badgeClass: "bg-emerald-500/20 text-emerald-300 border-emerald-400/30",
-    description: "このルームは現在参加を受け付けています。",
   },
   full: {
     label: "満員",
     badgeClass: "bg-amber-500/20 text-amber-300 border-amber-400/30",
-    description: "現在の募集枠は埋まっています。空きが出たら再度お試しください。",
+    description: "空きが出たら、もう一度お試しください。",
   },
   closed: {
     label: "募集終了",
     badgeClass: "bg-slate-500/30 text-slate-200 border-slate-300/30",
-    description: "このルームの募集は終了しました。",
+    description: "参加したい場合は、主催者に次の募集をご確認ください。",
   },
   expired: {
     label: "無効リンク",
     badgeClass: "bg-rose-500/20 text-rose-300 border-rose-400/30",
-    description: "このリンクは使えません。新しい招待リンクを受け取ってください。",
+    description: "新しい招待リンクを受け取ってください。",
   },
   unavailable: {
     label: "接続できません",
     badgeClass: "bg-orange-500/20 text-orange-200 border-orange-400/30",
-    description: "ルーム情報を取得できませんでした。",
+    description: "ルーム情報を確認できませんでした。インターネット接続を確認し、このページを再読み込みしてください。",
   },
 };
 
@@ -60,6 +59,7 @@ export const JoinPage: FC = () => {
   const [isLoading, setIsLoading] = useState<boolean>(Boolean(roomRef));
   const [deepLinkState, setDeepLinkState] = useState<DeepLinkUiState>("idle");
   const statusMeta = statusMetaMap[summary.status];
+  const showRoomWarning = summary.status === "expired" || summary.status === "unavailable";
 
   const openInApp = useCallback(async (trigger: "auto" | "manual"): Promise<void> => {
     if (!roomRef) {
@@ -126,15 +126,15 @@ export const JoinPage: FC = () => {
 
   const deepLinkMessage = (() => {
     if (deepLinkState === "trying") {
-      return "アプリ起動を試行中です...";
+      return "アプリを開いています…";
     }
     if (deepLinkState === "launched") {
-      return "アプリを起動しました。アプリ側で参加状態をご確認ください。";
+      return "アプリで参加画面をご確認ください。";
     }
     if (deepLinkState === "fallback") {
-      return "起動に失敗した場合は、アプリ導入後にもう一度「アプリで開く」を押してください。";
+      return "アプリの起動を確認できませんでした。アプリをお持ちでない場合は、ダウンロードしてインストールしてください。";
     }
-    return "ページ表示時にアプリ起動を自動で試行します。";
+    return null;
   })();
 
   const formattedUpdatedAt = useMemo(() => {
@@ -159,15 +159,17 @@ export const JoinPage: FC = () => {
         <header className="rounded-3xl border border-white/10 bg-[#15151A] p-8 shadow-[0_20px_40px_rgba(0,0,0,0.35)]">
           <p className="mb-3 text-sm uppercase tracking-widest text-cyan-300">INFINITAS Arena Join</p>
           <h1 className="mb-4 text-3xl font-black md:text-4xl">参加ページ</h1>
-          <p className="text-sm leading-relaxed text-gray-300 md:text-base">ルーム状態を確認して、アプリ参加へ進みます。観戦はアプリ内の観戦モードを使用してください。</p>
+          <p className="text-sm leading-relaxed text-gray-300 md:text-base">ルームへの参加はアプリで行います。</p>
         </header>
 
         <section className="rounded-3xl border border-cyan-500/20 bg-[#101018] p-8 shadow-[0_0_35px_rgba(6,182,212,0.12)]">
           <div className="mb-5 flex flex-wrap items-center gap-3">
             <h2 className="text-2xl font-bold">ルーム情報</h2>
-            <span className={`rounded-full border px-3 py-1 text-xs font-semibold ${statusMeta.badgeClass}`}>
-              {statusMeta.label}
-            </span>
+            {!isLoading ? (
+              <span className={`rounded-full border px-3 py-1 text-xs font-semibold ${statusMeta.badgeClass}`}>
+                {statusMeta.label}
+              </span>
+            ) : null}
           </div>
 
           {isLoading ? (
@@ -175,33 +177,36 @@ export const JoinPage: FC = () => {
               <LoaderCircle size={16} className="animate-spin" />
               ルーム情報を確認しています...
             </p>
+          ) : showRoomWarning ? (
+            <p role="alert" className="inline-flex items-start gap-2 text-sm text-gray-300">
+              <TriangleAlert size={16} className="mt-0.5 shrink-0" />
+              {statusMeta.description}
+            </p>
           ) : (
             <div className="space-y-3">
               <div>
                 <p className="text-xs uppercase tracking-wide text-gray-400">ルーム名</p>
-                <p className="text-xl font-bold">{summary.roomName}</p>
+                <p className="break-words text-xl font-bold">{summary.roomName}</p>
               </div>
-              <p className="text-sm text-gray-300">{statusMeta.description}</p>
-              <p className="text-sm text-gray-400">募集状態: {statusMeta.label}</p>
-              <p className="text-sm text-gray-400">
-                共有可否: {summary.isShareable ? "共有可能" : "共有停止中"}
-              </p>
+              {statusMeta.description ? <p className="text-sm text-gray-300">{statusMeta.description}</p> : null}
               {formattedUpdatedAt ? <p className="text-xs text-gray-500">更新時刻: {formattedUpdatedAt}</p> : null}
             </div>
           )}
 
           <div className="mt-7 flex flex-col gap-3 sm:flex-row">
-            <button
-              type="button"
-              onClick={() => {
-                void openInApp("manual");
-              }}
-              disabled={deepLinkState === "trying"}
-              className="inline-flex items-center justify-center gap-2 rounded-xl bg-cyan-500 px-6 py-3 font-bold text-black transition-colors hover:bg-cyan-400 disabled:cursor-not-allowed disabled:bg-cyan-700/50 disabled:text-gray-300"
-            >
-              {deepLinkState === "trying" ? <LoaderCircle size={18} className="animate-spin" /> : <AppWindow size={18} />}
-              アプリで開く
-            </button>
+            {roomRef ? (
+              <button
+                type="button"
+                onClick={() => {
+                  void openInApp("manual");
+                }}
+                disabled={deepLinkState === "trying"}
+                className="inline-flex items-center justify-center gap-2 rounded-xl bg-cyan-500 px-6 py-3 font-bold text-black transition-colors hover:bg-cyan-400 disabled:cursor-not-allowed disabled:bg-cyan-700/50 disabled:text-gray-300"
+              >
+                {deepLinkState === "trying" ? <LoaderCircle size={18} className="animate-spin" /> : <AppWindow size={18} />}
+                {deepLinkState === "fallback" ? "アプリの起動を再試行" : "アプリで開く"}
+              </button>
+            ) : null}
 
             <a
               href={summary.downloadUrl}
@@ -212,48 +217,23 @@ export const JoinPage: FC = () => {
               <Download size={18} />
               ダウンロード
             </a>
-
-            <button
-              type="button"
-              onClick={() => {
-                void openInApp("manual");
-              }}
-              disabled={deepLinkState === "trying"}
-              className="inline-flex items-center justify-center gap-2 rounded-xl border border-cyan-500/30 bg-cyan-500/10 px-6 py-3 font-semibold text-cyan-100 transition-colors hover:bg-cyan-500/20 disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              <RefreshCw size={16} />
-              再試行
-            </button>
-
           </div>
 
-          <p className="mt-4 text-sm text-gray-300">{deepLinkMessage}</p>
-          {summary.status === "expired" ? (
-            <p className="mt-3 inline-flex items-center gap-2 rounded-lg border border-rose-400/40 bg-rose-500/10 px-3 py-2 text-sm text-rose-200">
-              <TriangleAlert size={16} />
-              このリンクは使えません。新しい招待リンクを受け取ってください。
-            </p>
-          ) : null}
-          {summary.status === "unavailable" ? (
-            <p className="mt-3 inline-flex items-center gap-2 rounded-lg border border-orange-400/40 bg-orange-500/10 px-3 py-2 text-sm text-orange-100">
-              <TriangleAlert size={16} />
-              APIへ接続できません。`wrangler dev` と `VITE_JOIN_API_ENDPOINT` を確認してください。
-            </p>
-          ) : null}
+          <p role="status" className={deepLinkMessage ? "mt-4 text-sm text-gray-300" : "sr-only"}>
+            {deepLinkMessage}
+          </p>
         </section>
 
         <section className="rounded-3xl border border-white/10 bg-[#15151A] p-8">
-          <h2 className="mb-4 text-2xl font-bold">参加手順</h2>
-          <ol className="space-y-3 text-sm leading-relaxed text-gray-300">
-            <li>1. 「アプリで開く」で参加します。</li>
-            <li>2. アプリ未導入なら「ダウンロード」からインストールします。</li>
-            <li>3. 観戦したい場合は、アプリ内の観戦モードで Room ID を入力します。</li>
-          </ol>
+          <h2 className="mb-4 text-2xl font-bold">観戦する場合</h2>
+          <p className="text-sm leading-relaxed text-gray-300">
+            アプリの観戦モードで Room ID を入力してください。
+          </p>
         </section>
 
         <footer className="text-center text-sm text-gray-500">
           <a href={WEB_RUNTIME.basePath} className="hover:text-cyan-300">
-            LPに戻る
+            トップページへ戻る
           </a>
           <span className="mx-3">|</span>
           <a href={WEB_LINKS.support} target="_blank" rel="noreferrer" className="hover:text-cyan-300">
