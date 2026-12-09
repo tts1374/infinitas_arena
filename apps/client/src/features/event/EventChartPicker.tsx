@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ChartSearchEntry, ChartSearchQuery, PlayStyle } from "@infinitas/shared";
-import { Disc3, Search, TriangleAlert } from "lucide-react";
+import { Search, TriangleAlert } from "lucide-react";
 import { SongSearchModalView, resolveSongVersionDbValue } from "../../components/SongSearchModalView";
 import { listRoomCharts } from "../../services/worker-api-client";
-import { getDifficultyBadgeClass, getDifficultyBadgeLabel, getDifficultyFromShortLabel, getDifficultyShortLabel } from "../room/presentation-shared";
+import { getDifficultyFromShortLabel, getDifficultyShortLabel } from "../room/presentation-shared";
 import { createEventChartSearch, type EventChartSearchState } from "./event-chart-search";
 import { eventChartSearchMessage } from "./event-presentation";
 
@@ -39,21 +39,7 @@ export function EventChartPicker({ apiBaseUrl, roomId, playStyle, enabled, selec
   const status = eventChartSearchMessage(results.error ? "ERROR" : results.loading && results.charts.length === 0 ? "LOADING" : "READY", search, results.charts.length);
   function changeFilter(change: () => void) { onSelect(null); change(); }
   return <>
-    <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-white/10 bg-[#252526] p-3">
-      <div className="flex min-w-0 items-start gap-3">
-        <Disc3 size={20} aria-hidden="true" className="mt-0.5 shrink-0 text-cyan-300" />
-        {selected ? (
-          <div className="min-w-0 space-y-1">
-            <p className="text-xs font-bold text-zinc-400">選択中の譜面</p>
-            <p className="break-words font-black [overflow-wrap:anywhere]">{selected.title}</p>
-            <span className={`inline-flex rounded-md px-2 py-0.5 text-xs tabular-nums ${getDifficultyBadgeClass(selected.difficulty)}`}>
-              {selected.play_style} {getDifficultyBadgeLabel(selected.difficulty)} Lv{selected.level}
-            </span>
-          </div>
-        ) : <p className="text-sm text-zinc-300">参加者全員が遊べる譜面から選びます。</p>}
-      </div>
-      <button ref={openButton} type="button" disabled={!enabled} onClick={() => setOpen(true)} className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-cyan-400/30 bg-cyan-400/10 px-3 text-sm font-bold text-cyan-100 hover:bg-cyan-400/20 disabled:cursor-not-allowed disabled:opacity-40"><Search size={16} aria-hidden="true" />{selected ? "別の譜面を選ぶ" : "曲を選ぶ"}</button>
-    </div>
+    <button ref={openButton} type="button" disabled={!enabled} onClick={() => setOpen(true)} className="inline-flex min-h-9 shrink-0 items-center justify-center gap-1.5 self-start rounded-[9px] border border-cyan-400/30 bg-cyan-400/10 px-3 text-xs font-extrabold text-cyan-100 hover:bg-cyan-400/20 disabled:cursor-not-allowed disabled:opacity-40 sm:self-center"><Search size={15} aria-hidden="true" />{selected ? "別の譜面を選ぶ" : "曲を選ぶ"}</button>
     <SongSearchModalView
       isOpen={open && enabled}
       search={search}

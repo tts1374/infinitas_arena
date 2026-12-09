@@ -40,3 +40,90 @@ body {
   color: #ffffff;
   background-color: #1e1e1e;
 }
+
+.event-room-shell {
+  background: radial-gradient(900px 360px at 20% 0%, #06b6d414, transparent 60%), #111317;
+  font-family: "Segoe UI", "Yu Gothic UI", Meiryo, system-ui, sans-serif;
+}
+
+.event-room-shell .font-mono {
+  font-family: "Cascadia Code", Consolas, ui-monospace, monospace;
+}
+
+.event-hero {
+  --hero-glow: #06b6d438;
+  --hero-surface: #1b242d;
+  --hero-border: #22d3ee3d;
+  --hero-stripe: linear-gradient(#22d3ee, #0891b2);
+  --hero-stripe-glow: #22d3ee;
+  background: radial-gradient(520px 180px at 8% 0%, var(--hero-glow), transparent 68%),
+    linear-gradient(135deg, var(--hero-surface), #171a21 55%, #191c24);
+  border-color: var(--hero-border);
+  box-shadow: 0 10px 28px #00000047, inset 0 1px 0 #ffffff14;
+}
+
+.event-hero[data-accent="gold"] {
+  --hero-glow: #f59e0b33;
+  --hero-surface: #242018;
+  --hero-border: #fbbf244d;
+  --hero-stripe: linear-gradient(#fde047, #f59e0b);
+  --hero-stripe-glow: #f59e0b;
+}
+
+.event-hero::before,
+.event-player::before {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  pointer-events: none;
+}
+
+.event-hero::before {
+  width: 4px;
+  background: var(--hero-stripe);
+  box-shadow: 0 0 14px var(--hero-stripe-glow);
+}
+
+.event-hero-title {
+  text-shadow: 0 2px 12px #00000073;
+}
+
+.event-hero-difficulty[data-difficulty="ANOTHER"] {
+  background: linear-gradient(135deg, #dc2626, #991b1b);
+  color: white;
+  box-shadow: 0 0 12px #ef444459;
+}
+
+.event-hero-difficulty[data-difficulty="HYPER"] {
+  background: linear-gradient(135deg, #d97706, #92400e);
+  color: white;
+}
+
+.event-player::before {
+  width: 3px;
+  background: var(--player-stripe, #ffffff26);
+}
+
+.event-player[data-stripe="submitted"] { --player-stripe: #34d399; }
+.event-player[data-stripe="pending"] { --player-stripe: #fbbf24; }
+.event-player[data-stripe="eligible"] { --player-stripe: #22d3ee; }
+
+.event-player[data-stripe="self"] {
+  --player-stripe: #22d3ee;
+  background: linear-gradient(135deg, #152b32, #1c1f26 75%);
+  border-color: #22d3ee61;
+  box-shadow: 0 0 14px #06b6d424;
+}
+
+.event-dock-primary:enabled {
+  box-shadow: 0 0 20px #06b6d441, inset 0 1px 0 #ffffff40;
+}
+
+.event-rank-winner {
+  background: radial-gradient(220px 110px at 0% 0%, #fbbf2438, transparent 70%), #1e1d19;
+  box-shadow: 0 8px 24px #f59e0b1f, inset 0 1px 0 #fef08a38;
+}
+
+.event-result-table {
+  @apply overflow-hidden rounded-xl border border-white/[0.07] bg-[#13151a];
+}

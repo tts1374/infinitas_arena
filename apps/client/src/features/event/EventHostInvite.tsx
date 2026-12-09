@@ -26,26 +26,26 @@ export function EventHostInvite({ eventName, roomId, joinCode }: { eventName: st
   }
 
   return (
-    <section className="space-y-3 rounded-xl border border-cyan-400/25 bg-[#252526] p-4">
-      <h2 className="flex items-center gap-2 text-sm font-black"><UserPlus size={17} aria-hidden="true" className="text-cyan-300" />参加者の招待</h2>
-      <dl className="space-y-2">
+    <section className="space-y-[7px] rounded-xl border border-cyan-400/[0.28] bg-[linear-gradient(160deg,#06b6d41f,#1c1f26_58%)] px-[13px] py-3">
+      <h2 className="mb-2.5 flex items-center gap-[7px] text-[11px] font-black tracking-[0.07em] text-[#a1a9b8]"><UserPlus size={13} aria-hidden="true" className="text-cyan-300" />参加者の招待</h2>
+      <dl className="space-y-[7px]">
         {([["開催ID", roomId], ["参加コード", joinCode]] as const).map(([label, value]) => (
-          <div key={label} className="relative rounded-lg border border-white/10 bg-[#1a1a1e] py-2 pl-3 pr-14">
-            <dt className="text-xs font-bold text-zinc-400">{label}</dt>
-            <dd>
-              <span className="break-all font-mono text-sm font-bold tracking-wide text-white">{value}</span>
-              <button type="button" title={`${label}をコピー`} aria-label={`${label}をコピー`} onClick={() => void copy(label, value)} className="absolute right-3 top-1/2 grid size-9 -translate-y-1/2 place-items-center rounded-lg border border-white/10 text-cyan-300 hover:bg-white/10">
-                <Copy size={16} aria-hidden="true" />
+          <div key={label} className="relative rounded-lg border border-white/[0.07] bg-[#13151a] py-[7px] pl-[9px] pr-12">
+            <dt className="text-[10px] font-bold text-[#8490a1]">{label}</dt>
+            <dd className="leading-tight">
+              <span className="break-all font-mono text-[13px] font-black tracking-wider text-white">{value}</span>
+              <button type="button" title={`${label}をコピー`} aria-label={`${label}をコピー`} onClick={() => void copy(label, value)} className="absolute right-[9px] top-1/2 grid size-[30px] -translate-y-1/2 place-items-center rounded-[7px] border border-white/[0.12] bg-white/[0.04] text-cyan-300 hover:border-cyan-400/30 hover:bg-cyan-400/10">
+                <Copy size={13} aria-hidden="true" />
               </button>
             </dd>
           </div>
         ))}
       </dl>
-      <button type="button" onClick={() => void copy("招待情報", buildEventInviteText(eventName, roomId, joinCode))} className="flex min-h-10 w-full items-center justify-center gap-2 rounded-lg border border-cyan-400/30 bg-cyan-400/10 px-3 text-sm font-bold text-cyan-100 hover:bg-cyan-400/20">
-        <Copy size={15} aria-hidden="true" />招待情報をコピー
+      <button type="button" onClick={() => void copy("招待情報", buildEventInviteText(eventName, roomId, joinCode))} className="flex min-h-9 w-full items-center justify-center gap-1.5 rounded-lg border border-cyan-400/30 bg-cyan-400/10 px-3 text-xs font-extrabold text-cyan-100 hover:bg-cyan-400/20">
+        <Copy size={13} aria-hidden="true" />招待情報をコピー
       </button>
       {feedback ? (
-        <p role={feedback.kind === "ERROR" ? "alert" : "status"} className={`flex items-center gap-1.5 text-xs ${feedback.kind === "ERROR" ? "text-red-300" : "text-emerald-300"}`}>
+        <p role={feedback.kind === "ERROR" ? "alert" : "status"} className={`flex items-center gap-1.5 text-[11px] font-bold ${feedback.kind === "ERROR" ? "text-red-300" : "text-emerald-300"}`}>
           {feedback.kind === "SUCCESS" ? <Check size={14} aria-hidden="true" /> : null}{feedback.message}
         </p>
       ) : null}
