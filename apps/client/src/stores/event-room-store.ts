@@ -286,7 +286,7 @@ export const eventRoomStore = {
   connect(connection: EventRoomConnection): boolean {
     const normalState = roomStore.getState();
     if (normalState.snapshot !== null || normalState.connectionStatus === "CONNECTING" || normalState.connectionStatus === "JOINING") {
-      internalStore.setState((state) => ({ ...state, errorMessage: "通常対戦への参加中は開催へ参加できません。", errorCode: null }));
+      internalStore.setState((state) => ({ ...state, errorMessage: "通常対戦への参加中は開催へ参加できません。", errorCode: "NORMAL_ROOM_ACTIVE" }));
       return false;
     }
     if (!activateParticipationMode("HOST_EVENT")) return false;

@@ -199,6 +199,8 @@ export function EventRoomPage({ onReturnToEntry }: { onReturnToEntry: () => void
   const phaseLabel = viewedRound || roundResult ? "曲別結果" : final ? "最終結果" : lobby ? "待機室" : active ? "プレー・提出待ち" : chart ? "Host開始待ち" : "選曲";
   const songTitle = heroChart?.display.title ?? (final ? "開催終了" : lobby ? "参加者を待っています" : "譜面を選択");
   const noValidRounds = final && state.resultsSyncComplete && state.resultRounds.every((round) => round.invalidated_at !== null);
+  const showOverall = tournament && resultTab === "OVERALL";
+  const showFinalRoundHistory = final && !showOverall && state.resultRounds.length > 0;
   const invalidationId = active ? snapshot.current_round_id : snapshot.latest_result?.round_id;
   const invalidationTitle = active ? chart?.display.title : snapshot.latest_result?.chart.display.title;
   const canInvalidate = invalidationId && (active || snapshot.latest_result?.invalidated_at === null);
@@ -317,16 +319,18 @@ export function EventRoomPage({ onReturnToEntry }: { onReturnToEntry: () => void
                 </div>
               ) : null}
               {noValidRounds ? (
-                <p className="text-sm text-zinc-300">確定した曲はありません。{tournament ? "優勝者はありません。" : ""}</p>
-              ) : resultTab === "OVERALL" && tournament ? (
-                !final || state.resultsSyncComplete || snapshot.overall_results?.length
-                  ? <EventOverallResults entries={snapshot.overall_results ?? []} selfPlayerId={state.playerId} showHighlights /> : null
-              ) : final ? (
-                state.resultsSyncComplete || state.resultRounds.length > 0
-                  ? <EventRoundsReview rounds={state.resultRounds} metricLabel={metricLabel} isTournament={tournament} selfPlayerId={state.playerId} showHighlights showAllInitially={isHost} /> : null
-              ) : (
+                <p className={`text-sm text-zinc-300 ${showFinalRoundHistory ? "mb-4" : ""}`}>
+                  {state.resultRounds.length > 0 ? "有効な確定曲はありません。" : "確定した曲はありません。"}
+                  {tournament ? "優勝者はありません。" : ""}
+                </p>
+              ) : null}
+              {showFinalRoundHistory ? (
+                <EventRoundsReview rounds={state.resultRounds} metricLabel={metricLabel} isTournament={tournament} selfPlayerId={state.playerId} showHighlights={!noValidRounds} showAllInitially={isHost} />
+              ) : showOverall && !noValidRounds && (!final || state.resultsSyncComplete || snapshot.overall_results?.length) ? (
+                <EventOverallResults entries={snapshot.overall_results ?? []} selfPlayerId={state.playerId} showHighlights />
+              ) : !final && !showOverall ? (
                 <EventRoundResults key={snapshot.latest_result?.round_id} entries={snapshot.latest_result?.results ?? []} metricLabel={metricLabel} isTournament={tournament} selfPlayerId={state.playerId} showAllInitially={isHost} />
-              )}
+              ) : null}
             </section>
           ) : (
             <>

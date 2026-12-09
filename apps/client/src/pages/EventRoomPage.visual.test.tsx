@@ -2,10 +2,12 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { EventParticipantState, EventRoomSnapshot, EventRoundResult } from "@infinitas/shared";
+import { getEventVisualScenario } from "../dev/event-visual-scenarios";
 import { EventRoundsReview } from "../features/event/EventFinalReview";
 import { EventConfirmDialog } from "../features/event/EventConfirmDialog";
 import { EventRoomPage } from "./EventRoomPage";
 import { eventRoomStore, type EventRoomStoreState } from "../stores/event-room-store";
+import { roomStore } from "../stores/room-store";
 
 const chart = {
   chart_key: "visual:stargaze:spa",
@@ -162,11 +164,42 @@ test("submitted Kicked participant retains submission status; participant connec
   assert.doesNotMatch(markup, /この曲をスキップする/);
 });
 
-test("complete all-invalid tournament shows no winner while incomplete receiving state makes no such assertion", () => {
+test("completed zero-song tournament retains the empty message while incomplete results make no winner assertion", () => {
   const snapshot = { ...baseSnapshot, phase: "RESULT", round_phase: null, settings: { ...baseSnapshot.settings, event_type: "TOURNAMENT" }, ended_at: "2026-09-11T00:04:00.000Z", end_reason: "HOST_ENDED" } satisfies EventRoomSnapshot;
-  assert.match(render(snapshot), /優勝者はありません/);
+  assert.match(render(snapshot), />確定した曲はありません。優勝者はありません。</);
   assert.doesNotMatch(render(snapshot, { resultsSyncComplete: false }), /優勝者はありません/);
   assert.match(render(snapshot, { resultsSyncComplete: false }), /結果を読み込み中です/);
+});
+
+test("final review keeps invalidated song details and only tournaments show the no-winner message", () => {
+  const { state } = getEventVisualScenario("event-all-invalid")!;
+  for (const event_type of ["CASUAL", "TOURNAMENT"] as const) {
+    const snapshot = { ...state.snapshot!, settings: { ...state.snapshot!.settings, event_type } } satisfies EventRoomSnapshot;
+    const markup = render(snapshot, { resultRounds: state.resultRounds });
+    assert.match(markup, /全1曲/);
+    assert.match(markup, event_type === "TOURNAMENT" ? /有効な確定曲はありません。優勝者はありません。</ : /有効な確定曲はありません。</);
+    assert.match(markup, /<h3[^>]*>第1曲 E2E Visual Song\(SPA\)<span[^>]*>無効<\/span><\/h3>/);
+    assert.match(markup, /role="table" aria-label="順位表"/);
+    assert.doesNotMatch(markup, /event-rank-winner/);
+    if (event_type === "CASUAL") assert.doesNotMatch(markup, /優勝者はありません/);
+  }
+});
+
+test("joining an event while a normal room is active explains how to resolve the conflict", () => {
+  const original = roomStore.getState();
+  eventRoomStore.disconnect();
+  roomStore.setState({ ...original, connectionStatus: "JOINING" });
+  try {
+    assert.equal(eventRoomStore.connect({
+      apiBaseUrl: "http://127.0.0.1:1", roomId: "VISUAL01", playerId: "player-1", displayName: "PLAYER_01", joinCode: "VISUAL88",
+    }), false);
+    const markup = renderToStaticMarkup(<EventRoomPage onReturnToEntry={() => undefined} />);
+    assert.match(markup, /role="alert"[^>]*>通常対戦への参加中は開催へ参加できません。通常対戦から退出してからお試しください。<\/p>/);
+    assert.match(markup, /トラブルの詳細<\/summary>[\s\S]*?NORMAL_ROOM_ACTIVE\n通常対戦への参加中は開催へ参加できません。<\/p><\/details>/);
+  } finally {
+    roomStore.setState(original);
+    eventRoomStore.disconnect();
+  }
 });
 
 test("room errors keep diagnostic text collapsed, and dismissing clears its code and message", () => {
