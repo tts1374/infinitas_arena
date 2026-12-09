@@ -23,7 +23,7 @@ test("SongSearchModalView renders a null authoritative countdown as unavailable"
     />,
   );
 
-  assert.match(markup, /Time Left/);
+  assert.match(markup, /残り時間/);
   assert.match(markup, /--:--/);
 });
 

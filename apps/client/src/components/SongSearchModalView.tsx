@@ -177,9 +177,9 @@ export function SongSearchModalView({
     onToggleVersion,
     onSelect,
     onLoadMore,
-    searchPlaceholder = 'Search by Title or Artist...',
-    subtitle = 'Infinitas Arena Battle System',
-    footerLabel = 'Project INFINITAS Arena',
+    searchPlaceholder = '曲名・アーティストで検索',
+    subtitle = '曲を選択してください',
+    footerLabel = '曲をクリックして選択',
     selectionProgressLabel,
     onClose,
     statusContent,
@@ -287,7 +287,7 @@ export function SongSearchModalView({
                             timeLeft !== null && timeLeft <= 30 ? 'border-amber-500 bg-amber-500/10' :
                                 'border-cyan-500/30 bg-cyan-500/5'
                             }`}>
-                            <span className="text-[10px] font-black text-gray-500 uppercase tracking-widest leading-none mb-1">Time Left</span>
+                            <span className="text-[10px] font-black text-gray-500 uppercase tracking-widest leading-none mb-1">残り時間</span>
                             <span className={`text-3xl font-mono font-black italic tracking-tighter leading-none ${timeLeft !== null && timeLeft <= 10 ? 'text-red-500' :
                                 timeLeft !== null && timeLeft <= 30 ? 'text-amber-500' :
                                     'text-cyan-400'
@@ -325,7 +325,7 @@ export function SongSearchModalView({
                                         : 'border-white/10 bg-black/60 hover:bg-black/70'
                                         }`}
                                 >
-                                    <span className="truncate text-white">{selectedVersion ?? 'ALL'}</span>
+                                    <span className="truncate text-white">{selectedVersion || 'すべて'}</span>
                                     <ChevronDown
                                         size={14}
                                         className={`text-cyan-400 transition-transform ${isVersionMenuOpen ? 'rotate-180' : ''}`}
@@ -335,7 +335,7 @@ export function SongSearchModalView({
                                     <div className="absolute left-0 right-0 top-[calc(100%+0.5rem)] z-20 rounded-xl border border-white/10 bg-[#0f0f10]/95 p-1 shadow-[0_14px_30px_rgba(0,0,0,0.45)] backdrop-blur-sm">
                                         <div className="max-h-44 overflow-y-auto custom-scrollbar pr-1">
                                             {['', ...VERSIONS].map((version) => {
-                                                const label = version.length === 0 ? 'ALL' : version;
+                                                const label = version || 'すべて';
                                                 const selected = (selectedVersion ?? '') === version;
                                                 return (
                                                     <button
@@ -441,22 +441,22 @@ export function SongSearchModalView({
                             })}
                             {hasMore || isLoadingMore ? (
                                 <div ref={loadMoreRef} className="flex items-center justify-center py-4 text-[10px] font-black uppercase tracking-[0.2em] text-gray-500">
-                                    {isLoadingMore ? 'Loading More...' : 'Scroll To Load More'}
+                                    {isLoadingMore ? '読み込み中...' : 'スクロールしてさらに読み込む'}
                                 </div>
                             ) : null}
                         </>
                     ) : statusContent ? null : (
                         <div className="flex-1 flex flex-col items-center justify-center text-gray-600 gap-4 py-12">
                             <Search size={48} />
-                            <p className="font-black italic tracking-widest uppercase">No Music Found</p>
+                            <p className="font-black italic tracking-widest uppercase">一致する曲が見つかりません</p>
                         </div>
                     )}
                 </div>
 
                 <footer className="p-4 bg-black/40 border-t border-white/5 flex justify-between items-center text-[10px] font-bold text-gray-500 uppercase tracking-[0.2em]">
                     <div className="flex items-center gap-2">
-                        <span className="text-cyan-500">{totalSongs}</span> RESULTS LOADED
-                        {hasMore ? <span className="text-amber-400">SCROLL FOR MORE</span> : null}
+                        <span><span className="text-cyan-500">{totalSongs}</span>件を表示中</span>
+                        {hasMore ? <span className="text-amber-400">スクロールで追加読込</span> : null}
                     </div>
                     <span>{footerLabel}</span>
                 </footer>

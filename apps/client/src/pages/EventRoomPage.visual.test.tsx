@@ -94,7 +94,7 @@ test("Host uses the shared music picker without a countdown; guests and disconne
   assert.match(host, /曲名・アーティストで検索/);
   assert.match(host, /全員が遊べる譜面を確認しています/);
   assert.match(host, /曲選択を閉じる/);
-  assert.doesNotMatch(host, /Time Left/);
+  assert.doesNotMatch(host, /残り時間/);
   assert.match(host, /<button[^>]*disabled=""[^>]*>この譜面を確定/);
   const guest = render(picking);
   assert.doesNotMatch(guest, /Pick Music|曲名・アーティストで検索|この譜面を確定/);
