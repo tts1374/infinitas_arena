@@ -16,12 +16,90 @@ on:
           - quick
           - full
 
+permissions:
+  contents: read
+
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
+  changes:
+    if: ${{ github.event_name == 'pull_request' }}
+    runs-on: ubuntu-latest
+    outputs:
+      build_client: ${{ steps.paths.outputs.build_client }}
+      build_web: ${{ steps.paths.outputs.build_web }}
+      check_rust: ${{ steps.paths.outputs.check_rust }}
+      bundle_worker: ${{ steps.paths.outputs.bundle_worker }}
+    steps:
+      - name: Check out PR merge commit and history
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          sparse-checkout: .github/workflows
+          persist-credentials: false
+
+      - name: Detect changed paths
+        id: paths
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          build_client=false
+          build_web=false
+          check_rust=false
+          bundle_worker=false
+
+          # Compare from the merge base and include both paths of a rename.
+          changed_paths="$RUNNER_TEMP/ci-changed-paths"
+          git diff --name-only --no-renames -z "$BASE_SHA...$HEAD_SHA" -- > "$changed_paths"
+
+          while IFS= read -r -d '' path; do
+            case "$path" in
+              .github/workflows/ci.yml|.github/workflows/validate-reusable.yml|\
+              package.json|package-lock.json|npm-shrinkwrap.json|.npmrc|\
+              tsconfig*.json|eslint.config.*|.node-version|.nvmrc)
+                build_client=true
+                build_web=true
+                check_rust=true
+                bundle_worker=true
+                ;;
+              apps/client/src-tauri/*|rust-toolchain|rust-toolchain.toml|.cargo/*)
+                build_client=true
+                check_rust=true
+                ;;
+              apps/client/*)
+                build_client=true
+                ;;
+              apps/worker/*)
+                bundle_worker=true
+                ;;
+              packages/shared/*)
+                build_client=true
+                bundle_worker=true
+                ;;
+              apps/web/*)
+                build_web=true
+                ;;
+            esac
+          done < "$changed_paths"
+
+          printf '%s\n' "build_client=$build_client" "build_web=$build_web" \
+            "check_rust=$check_rust" "bundle_worker=$bundle_worker" >> "$GITHUB_OUTPUT"
+
   validate:
+    needs: changes
+    if: ${{ !cancelled() }}
     uses: ./.github/workflows/validate-reusable.yml
     with:
-      profile: ${{ github.event_name == 'pull_request' && 'quick' || github.event_name == 'push' && 'full' || github.event.inputs.profile }}
+      # Run full validation if PR path detection fails.
+      profile: >-
+        ${{ (github.event_name == 'push' || (github.event_name == 'pull_request' && needs.changes.result != 'success')) && 'full'
+        || github.event_name == 'pull_request' && 'quick' || inputs.profile }}
+      build_client: ${{ needs.changes.outputs.build_client == 'true' }}
+      build_web: ${{ needs.changes.outputs.build_web == 'true' }}
+      check_rust: ${{ needs.changes.outputs.check_rust == 'true' }}
+      bundle_worker: ${{ needs.changes.outputs.bundle_worker == 'true' }}
