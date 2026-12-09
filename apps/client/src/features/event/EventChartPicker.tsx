@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ChartSearchEntry, ChartSearchQuery, PlayStyle } from "@infinitas/shared";
+import { Search, TriangleAlert } from "lucide-react";
 import { SongSearchModalView, resolveSongVersionDbValue } from "../../components/SongSearchModalView";
 import { listRoomCharts } from "../../services/worker-api-client";
 import { getDifficultyFromShortLabel, getDifficultyShortLabel } from "../room/presentation-shared";
@@ -38,10 +39,7 @@ export function EventChartPicker({ apiBaseUrl, roomId, playStyle, enabled, selec
   const status = eventChartSearchMessage(results.error ? "ERROR" : results.loading && results.charts.length === 0 ? "LOADING" : "READY", search, results.charts.length);
   function changeFilter(change: () => void) { onSelect(null); change(); }
   return <>
-    <div className="event-picking">
-      {selected ? <p>選択中：{selected.title} · {selected.play_style} {selected.difficulty} Lv{selected.level}。内容を確認して「この譜面を確定」を押してください。</p> : <p>全員が遊べる譜面から選びます。検索や絞り込み、一覧の追加読込ができます。</p>}
-      <button ref={openButton} type="button" disabled={!enabled} onClick={() => setOpen(true)}>{selected ? "別の譜面を選ぶ" : "曲を選ぶ"}</button>
-    </div>
+    <button ref={openButton} type="button" disabled={!enabled} onClick={() => setOpen(true)} className="inline-flex min-h-9 shrink-0 items-center justify-center gap-1.5 self-start rounded-[9px] border border-cyan-400/30 bg-cyan-400/10 px-3 text-xs font-extrabold text-cyan-100 hover:bg-cyan-400/20 disabled:cursor-not-allowed disabled:opacity-40 sm:self-center"><Search size={15} aria-hidden="true" />{selected ? "別の譜面を選ぶ" : "曲を選ぶ"}</button>
     <SongSearchModalView
       isOpen={open && enabled}
       search={search}
@@ -68,7 +66,13 @@ export function EventChartPicker({ apiBaseUrl, roomId, playStyle, enabled, selec
       searchPlaceholder="曲名・アーティストで検索"
       subtitle="全員が遊べる譜面から選択"
       footerLabel="選択後に譜面を確認・確定します"
-      statusContent={status ? <div role={results.error ? "alert" : "status"}><p>{status}</p>{results.error ? <button type="button" onClick={() => void reader.retry()}>もう一度読み込む</button> : null}</div> : null}
+      statusContent={status ? (
+        <div role={results.error ? "alert" : "status"} className={`flex flex-wrap items-center gap-2 rounded-lg border p-3 text-sm ${results.error ? "border-amber-400/25 bg-amber-400/10 text-amber-100" : "border-white/10 bg-[#252526] text-zinc-300"}`}>
+          {results.error ? <TriangleAlert size={16} aria-hidden="true" className="shrink-0 text-amber-300" /> : null}
+          <p>{status}</p>
+          {results.error ? <button type="button" onClick={() => void reader.retry()} className="min-h-9 rounded-md border border-amber-400/30 px-2.5 font-bold hover:bg-amber-400/15">もう一度読み込む</button> : null}
+        </div>
+      ) : null}
     />
   </>;
 }
