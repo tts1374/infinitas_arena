@@ -30,6 +30,7 @@ test("active participation keeps normal and event navigation separate, including
   assert.doesNotMatch(event, /aria-label="通常対戦"/);
   assert.doesNotMatch(event, /aria-label="合同・大会"/);
   assert.match(event, /aria-label="開催へ戻る"/);
+  assert.match(event, /aria-label="開催履歴"/);
   const inEvent = renderToStaticMarkup(createElement(AppSidebar, { ...props, activeView: "event-room", hasEventRoom: true }));
   assert.match(inEvent, /aria-label="開催へ戻る" aria-current="page"/);
   const normal = renderToStaticMarkup(createElement(AppSidebar, { ...props, hasRoom: true }));
@@ -37,5 +38,6 @@ test("active participation keeps normal and event navigation separate, including
   assert.match(normal, /aria-label="対戦へ戻る"/);
   const idle = renderToStaticMarkup(createElement(AppSidebar, props));
   assert.match(idle, /aria-label="通常対戦"/);
-  assert.match(idle, /aria-label="合同・大会"/);
+  assert.match(idle, /aria-label="合同・大会"[^>]*><svg[^>]*lucide-trophy/);
+  assert.match(idle, /aria-label="開催履歴"[^>]*><svg[^>]*lucide-calendar-clock/);
 });
