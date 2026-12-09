@@ -67,11 +67,11 @@ function getDisplayedMatchPoints(entry: Pick<DetailedMatchHistoryEntry, "display
 }
 
 function getPrimaryMetricLabel(entry: Pick<DetailedMatchHistoryEntry, "win_metric">): string {
-  return entry.win_metric === "MISSCOUNT" ? "Total MISS Count" : "Total EX Score";
+  return entry.win_metric === "MISSCOUNT" ? "合計ミスカウント" : "合計EXスコア";
 }
 
 function getSecondaryMetricLabel(entry: Pick<DetailedMatchHistoryEntry, "win_metric">): string {
-  return entry.win_metric === "MISSCOUNT" ? "Total EX Score" : "Total MISS Count";
+  return entry.win_metric === "MISSCOUNT" ? "合計EXスコア" : "合計ミスカウント";
 }
 
 function getPrimaryMetricValue(entry: Pick<DetailedMatchHistoryEntry, "win_metric" | "total_bp" | "total_ex_score">): number | null {
@@ -267,7 +267,7 @@ function RatingTrendGraph(props: {
     <div className="relative border-b border-white/5 bg-[#1a1a1e] p-4" onMouseLeave={() => setHoveredIndex(null)}>
       <div className="mb-4 flex items-center justify-between px-2">
         <span className="text-[10px] font-black uppercase tracking-widest text-gray-500">
-          Rating Trend (Last {plotData.length} Matches)
+          レーティング推移（直近{plotData.length}戦）
         </span>
         <div className="flex items-center gap-1.5 text-[9px] font-bold text-gray-600">
           <div className="h-2 w-2 rounded-full bg-cyan-500" />
@@ -475,7 +475,7 @@ export function StatsPage({ onNavigateToLobby }: StatsPageProps) {
                 Match History
               </h2>
               <div className="text-[10px] font-bold uppercase tracking-widest text-gray-500">
-                Showing Latest {MATCH_HISTORY_LIMIT} Matches
+                直近{MATCH_HISTORY_LIMIT}戦を表示
               </div>
             </div>
 
@@ -525,7 +525,7 @@ export function StatsPage({ onNavigateToLobby }: StatsPageProps) {
                           <div className={`text-xl font-mono font-black ${getDeltaColor(entry.rating_delta)}`}>
                             {formatDelta(entry.rating_delta)}
                           </div>
-                          <div className="text-[10px] font-bold uppercase italic text-gray-500">Rating Delta</div>
+                          <div className="text-[10px] font-bold uppercase italic text-gray-500">レート変動</div>
                         </div>
                       </div>
 
@@ -545,7 +545,7 @@ export function StatsPage({ onNavigateToLobby }: StatsPageProps) {
                               </span>
                             </div>
                             <div className="rounded-xl border border-white/5 bg-white/5 p-3">
-                              <span className="mb-1 block text-[10px] font-bold uppercase text-gray-500">Total Points</span>
+                              <span className="mb-1 block text-[10px] font-bold uppercase text-gray-500">合計ポイント</span>
                               <span className="text-lg font-mono font-black text-cyan-400">
                                 {getDisplayedMatchPoints(entry)}
                               </span>
@@ -581,9 +581,9 @@ export function StatsPage({ onNavigateToLobby }: StatsPageProps) {
                   <History size={32} />
                 </div>
                 <div className="space-y-1">
-                  <h3 className="text-sm font-black uppercase tracking-widest text-gray-400">No Match History</h3>
+                  <h3 className="text-sm font-black uppercase tracking-widest text-gray-400">対戦履歴がありません</h3>
                   <p className="max-w-[260px] text-[10px] font-bold uppercase italic text-gray-600">
-                    No archived matches yet. Play Arena or BPL battles to populate this panel.
+                    まだ対戦履歴がありません。ARENA または BPL の対戦を完了すると、ここに表示されます。
                   </p>
                 </div>
                 <button
@@ -591,7 +591,7 @@ export function StatsPage({ onNavigateToLobby }: StatsPageProps) {
                   onClick={onNavigateToLobby}
                   className="rounded-lg border border-cyan-500/50 bg-cyan-500/10 px-6 py-2 text-[10px] font-black uppercase tracking-widest text-cyan-400 transition-all hover:bg-cyan-500/20"
                 >
-                  Find Match
+                  ロビー一覧へ
                 </button>
               </div>
             )}
@@ -609,7 +609,7 @@ export function StatsPage({ onNavigateToLobby }: StatsPageProps) {
 
               <div className="space-y-3">
                 <div className="flex items-end justify-between">
-                  <span className="text-[10px] font-black uppercase tracking-widest text-gray-400">Score Consistency</span>
+                  <span className="text-[10px] font-black uppercase tracking-widest text-gray-400">スコア安定度</span>
                   <span className="text-xl font-mono font-black text-cyan-400">
                     {stability.scoreStability === null ? "--" : `${stability.scoreStability.toFixed(1)}%`}
                   </span>
@@ -620,11 +620,11 @@ export function StatsPage({ onNavigateToLobby }: StatsPageProps) {
                     style={{ width: `${scoreStabilityWidth}%` }}
                   />
                 </div>
-                <p className="text-[10px] italic text-gray-600">vs Personal Best (Recent 20 avg)</p>
+                <p className="text-[10px] italic text-gray-600">自己ベスト比（直近20曲平均）</p>
               </div>
 
               <div className="space-y-1">
-                <span className="text-[10px] font-black uppercase tracking-widest text-gray-400">Miss Stability</span>
+                <span className="text-[10px] font-black uppercase tracking-widest text-gray-400">ミス安定度</span>
                 <div className="flex items-baseline gap-2">
                   <span
                     className={`text-3xl font-mono font-black ${
@@ -635,19 +635,19 @@ export function StatsPage({ onNavigateToLobby }: StatsPageProps) {
                   </span>
                   <span className="text-xs font-black uppercase italic text-gray-600">BP</span>
                 </div>
-                <p className="text-[10px] italic text-gray-600">Current BP - Best BP average</p>
+                <p className="text-[10px] italic text-gray-600">自己ベストBPとの差（直近平均）</p>
               </div>
 
               <div className="flex items-center justify-between border-t border-white/5 pt-4 text-[10px] font-bold uppercase tracking-widest text-gray-600">
-                <span>Target Range</span>
+                <span>集計対象</span>
                 {stability.comparedCount > 0 ? (
                   <span>
-                    {stability.comparedCount} / {stability.recentCount} Samples
+                    {stability.comparedCount} / {stability.recentCount}曲
                   </span>
                 ) : (
                   <span className="flex items-center gap-1 text-red-500/50">
                     <ZapOff size={10} />
-                    NO DATA
+                    データなし
                   </span>
                 )}
               </div>

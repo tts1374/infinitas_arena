@@ -115,7 +115,7 @@ export function MatchHistoryWindow() {
           <p>INFINITAS ARENA</p>
           <h1>Match History</h1>
         </div>
-        <span>Session only</span>
+        <span>今回の起動のみ</span>
       </header>
       <MatchHistorySummary history={history} />
       {activeHistory.matches.length === 0 ? (
