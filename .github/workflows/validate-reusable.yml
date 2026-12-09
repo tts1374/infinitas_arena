@@ -7,6 +7,26 @@ on:
         description: Validation profile (`quick` or `full`)
         required: true
         type: string
+      build_client:
+        description: Build the desktop client in quick validation
+        required: false
+        type: boolean
+        default: false
+      build_web:
+        description: Build the web app in quick validation
+        required: false
+        type: boolean
+        default: false
+      check_rust:
+        description: Check and test the Tauri Rust app in quick validation
+        required: false
+        type: boolean
+        default: false
+      bundle_worker:
+        description: Bundle the Worker with a dry-run in quick validation
+        required: false
+        type: boolean
+        default: false
 
 jobs:
   validate:
@@ -47,8 +67,15 @@ jobs:
         run: npm run typecheck
 
       - name: Build client
-        if: ${{ inputs.profile == 'full' }}
+        if: ${{ inputs.profile == 'full' || inputs.build_client }}
         run: npm run build:client
+
+      - name: Run web tests
+        run: npm run test:web
+
+      - name: Build web
+        if: ${{ inputs.profile == 'full' || inputs.build_web }}
+        run: npm run build:web
 
       - name: Run client stats tests
         run: npm run test:client-stats
@@ -66,28 +93,28 @@ jobs:
         run: npx tsx --test scripts/host-event-e2e.test.mjs
 
       - name: Set up Rust toolchain
-        if: ${{ inputs.profile == 'full' }}
+        if: ${{ inputs.profile == 'full' || inputs.check_rust }}
         uses: dtolnay/rust-toolchain@stable
         with:
           toolchain: stable-x86_64-pc-windows-msvc
 
       - name: Cache Rust artifacts
-        if: ${{ inputs.profile == 'full' }}
+        if: ${{ inputs.profile == 'full' || inputs.check_rust }}
         uses: Swatinem/rust-cache@v2
         with:
           workspaces: apps/client/src-tauri -> target
 
       - name: Cargo check Tauri app
-        if: ${{ inputs.profile == 'full' }}
+        if: ${{ inputs.profile == 'full' || inputs.check_rust }}
         working-directory: apps/client/src-tauri
         run: cargo check
 
       - name: Run Tauri Rust tests
-        if: ${{ inputs.profile == 'full' }}
+        if: ${{ inputs.profile == 'full' || inputs.check_rust }}
         working-directory: apps/client/src-tauri
         run: cargo test
 
       - name: Bundle Worker with Wrangler dry-run
-        if: ${{ inputs.profile == 'full' }}
+        if: ${{ inputs.profile == 'full' || inputs.bundle_worker }}
         working-directory: apps/worker
         run: npx wrangler deploy --dry-run
