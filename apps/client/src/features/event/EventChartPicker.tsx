@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ChartSearchEntry, ChartSearchQuery, PlayStyle } from "@infinitas/shared";
+import { Disc3, Search, TriangleAlert } from "lucide-react";
 import { SongSearchModalView, resolveSongVersionDbValue } from "../../components/SongSearchModalView";
 import { listRoomCharts } from "../../services/worker-api-client";
-import { getDifficultyFromShortLabel, getDifficultyShortLabel } from "../room/presentation-shared";
+import { getDifficultyBadgeClass, getDifficultyBadgeLabel, getDifficultyFromShortLabel, getDifficultyShortLabel } from "../room/presentation-shared";
 import { createEventChartSearch, type EventChartSearchState } from "./event-chart-search";
 import { eventChartSearchMessage } from "./event-presentation";
 
@@ -38,9 +39,20 @@ export function EventChartPicker({ apiBaseUrl, roomId, playStyle, enabled, selec
   const status = eventChartSearchMessage(results.error ? "ERROR" : results.loading && results.charts.length === 0 ? "LOADING" : "READY", search, results.charts.length);
   function changeFilter(change: () => void) { onSelect(null); change(); }
   return <>
-    <div className="event-picking">
-      {selected ? <p>選択中：{selected.title} · {selected.play_style} {selected.difficulty} Lv{selected.level}。内容を確認して「この譜面を確定」を押してください。</p> : <p>全員が遊べる譜面から選びます。検索や絞り込み、一覧の追加読込ができます。</p>}
-      <button ref={openButton} type="button" disabled={!enabled} onClick={() => setOpen(true)}>{selected ? "別の譜面を選ぶ" : "曲を選ぶ"}</button>
+    <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-white/10 bg-[#252526] p-3">
+      <div className="flex min-w-0 items-start gap-3">
+        <Disc3 size={20} aria-hidden="true" className="mt-0.5 shrink-0 text-cyan-300" />
+        {selected ? (
+          <div className="min-w-0 space-y-1">
+            <p className="text-xs font-bold text-zinc-400">選択中の譜面</p>
+            <p className="break-words font-black [overflow-wrap:anywhere]">{selected.title}</p>
+            <span className={`inline-flex rounded-md px-2 py-0.5 text-xs tabular-nums ${getDifficultyBadgeClass(selected.difficulty)}`}>
+              {selected.play_style} {getDifficultyBadgeLabel(selected.difficulty)} Lv{selected.level}
+            </span>
+          </div>
+        ) : <p className="text-sm text-zinc-300">参加者全員が遊べる譜面から選びます。</p>}
+      </div>
+      <button ref={openButton} type="button" disabled={!enabled} onClick={() => setOpen(true)} className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-cyan-400/30 bg-cyan-400/10 px-3 text-sm font-bold text-cyan-100 hover:bg-cyan-400/20 disabled:cursor-not-allowed disabled:opacity-40"><Search size={16} aria-hidden="true" />{selected ? "別の譜面を選ぶ" : "曲を選ぶ"}</button>
     </div>
     <SongSearchModalView
       isOpen={open && enabled}
@@ -68,7 +80,13 @@ export function EventChartPicker({ apiBaseUrl, roomId, playStyle, enabled, selec
       searchPlaceholder="曲名・アーティストで検索"
       subtitle="全員が遊べる譜面から選択"
       footerLabel="選択後に譜面を確認・確定します"
-      statusContent={status ? <div role={results.error ? "alert" : "status"}><p>{status}</p>{results.error ? <button type="button" onClick={() => void reader.retry()}>もう一度読み込む</button> : null}</div> : null}
+      statusContent={status ? (
+        <div role={results.error ? "alert" : "status"} className={`flex flex-wrap items-center gap-2 rounded-lg border p-3 text-sm ${results.error ? "border-amber-400/25 bg-amber-400/10 text-amber-100" : "border-white/10 bg-[#252526] text-zinc-300"}`}>
+          {results.error ? <TriangleAlert size={16} aria-hidden="true" className="shrink-0 text-amber-300" /> : null}
+          <p>{status}</p>
+          {results.error ? <button type="button" onClick={() => void reader.retry()} className="min-h-9 rounded-md border border-amber-400/30 px-2.5 font-bold hover:bg-amber-400/15">もう一度読み込む</button> : null}
+        </div>
+      ) : null}
     />
   </>;
 }

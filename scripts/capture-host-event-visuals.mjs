@@ -10,7 +10,7 @@ const appUrl = process.env.INF_ARENA_VISUAL_URL ?? "http://127.0.0.1:1420/";
 
 const cases = [
   { id: "event-zero-host", role: "HOST", phase: "LOBBY", participants: 0, required: ["参加者 0/20人", "参加者はいません"] },
-  { id: "event-twenty-source", role: "PLAYER", phase: "PLAYING", participants: 20, required: ["提出・欠場確定 0/20人", "PLAYER 20", "結果取得元を利用できません"] },
+  { id: "event-twenty-source", role: "PLAYER", phase: "PLAYING", participants: 20, required: ["提出・欠場確定 0/20人", "PLAYER 20", "連携ツールを利用できません"] },
   { id: "event-disconnected-round-result", role: "HOST", phase: "PLAYING", participants: 3, required: ["Host再接続待ち", "1位", "欠場", "次の曲を選ぶ"] },
   { id: "event-tie-absence-final", role: "HOST", phase: "RESULT", participants: 3, required: ["最終結果", "1位", "欠場", "終了理由：Hostが開催を終了しました"] },
   { id: "event-casual-final-mobile", role: "HOST", phase: "RESULT", participants: 1, required: ["最終結果", "第1曲", "第2曲", "EXスコア 2456"] },

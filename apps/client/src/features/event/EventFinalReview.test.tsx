@@ -20,7 +20,8 @@ test("CASUAL final review renders every synchronized song", () => {
   assert.match(markup, /第1曲 First Song\(SPA\)/);
   assert.match(markup, /第2曲 Second Song\(SPA\)/);
   assert.match(markup, /grid-cols-\[52px_minmax\(0,1fr\)\]/);
-  assert.match(markup, /sm:grid-cols-\[60px_minmax\(0,1fr\)_150px_80px\]/);
+  assert.match(markup, /sm:grid-cols-\[60px_minmax\(0,1fr\)_150px\]/);
+  assert.match(markup, /role="table" aria-label="順位表"/);
   assert.doesNotMatch(markup, /grid-cols-\[60px_1fr_150px_80px\]/);
 });
 

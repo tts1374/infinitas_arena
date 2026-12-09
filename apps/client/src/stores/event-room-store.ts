@@ -30,9 +30,11 @@ export interface EventRoomStoreState {
   resultsNextCursor: string | null;
   resultsSyncComplete: boolean;
   pendingMutationRequestIds: string[];
+  submissionRequestId?: string;
   leavePending: boolean;
   sourceUnavailableMessage: string | null;
   errorMessage: string | null;
+  errorCode?: string | null;
 }
 
 export interface EventRoomConnection {
@@ -70,7 +72,7 @@ let pendingLeaveRequestId: string | null = null;
 
 function notePersistenceFailure(error: unknown): void {
   const message = error instanceof Error ? error.message : "Failed to save event history.";
-  internalStore.setState((state) => ({ ...state, errorMessage: message }));
+  internalStore.setState((state) => ({ ...state, errorMessage: message, errorCode: "HISTORY_SAVE_FAILED" }));
 }
 
 function applySnapshot(snapshot: EventRoomSnapshot): "STALE" | "APPLIED" | "RESTART_RESULTS" {
@@ -193,6 +195,7 @@ function handleMessage(message: ServerMessage): void {
         ? releaseEventMutation(payload.request_id, state.pendingMutationRequestIds)
         : state.pendingMutationRequestIds,
       errorMessage: payload.message,
+      errorCode: payload.code,
     }));
     if (payload.request_id === pendingLeaveRequestId) {
       pendingLeaveRequestId = null;
@@ -213,13 +216,16 @@ function sendAction(action: EventRoomAction): boolean {
     internalStore.setState((state) => ({
       ...state,
       pendingMutationRequestIds: trackEventMutation(action, state.pendingMutationRequestIds),
+      ...(action.action === "SUBMIT" ? { submissionRequestId: action.request_id } : {}),
       errorMessage: null,
+      errorCode: null,
     }));
     return true;
   } catch (error) {
     internalStore.setState((state) => ({
       ...state,
       errorMessage: error instanceof Error ? error.message : "Event action failed.",
+      errorCode: "SEND_FAILED",
     }));
     return false;
   }
@@ -280,7 +286,7 @@ export const eventRoomStore = {
   connect(connection: EventRoomConnection): boolean {
     const normalState = roomStore.getState();
     if (normalState.snapshot !== null || normalState.connectionStatus === "CONNECTING" || normalState.connectionStatus === "JOINING") {
-      internalStore.setState((state) => ({ ...state, errorMessage: "通常対戦への参加中は開催へ参加できません。" }));
+      internalStore.setState((state) => ({ ...state, errorMessage: "通常対戦への参加中は開催へ参加できません。", errorCode: null }));
       return false;
     }
     if (!activateParticipationMode("HOST_EVENT")) return false;
@@ -303,7 +309,12 @@ export const eventRoomStore = {
       onStateChange: (connectionStatus, connectionDetail) => {
         internalStore.setState((state) => ({ ...state, connectionStatus, connectionDetail }));
       },
-      onError: (error) => internalStore.setState((state) => ({ ...state, connectionStatus: "ERROR", errorMessage: error.message })),
+      onError: (error) => internalStore.setState((state) => ({
+        ...state,
+        connectionStatus: "ERROR",
+        errorMessage: error.message,
+        errorCode: error.message.startsWith("開催の対応バージョン") ? "PROTOCOL_MISMATCH" : "TRANSPORT_ERROR",
+      })),
       onClose: () => {
         if (activeClient !== client) return;
         internalStore.setState((state) => ({ ...state, connectionStatus: "DISCONNECTED" }));
@@ -320,7 +331,7 @@ export const eventRoomStore = {
   leave(): boolean {
     if (queuedLeave || activeClient === null || currentBase() === null) return false;
     queuedLeave = true;
-    internalStore.setState((state) => ({ ...state, leavePending: true, errorMessage: null }));
+    internalStore.setState((state) => ({ ...state, leavePending: true, errorMessage: null, errorCode: null }));
     return internalStore.getState().pendingMutationRequestIds.length > 0 || sendQueuedLeaveWhenReady();
   },
   startEvent(): boolean {
@@ -401,7 +412,7 @@ export const eventRoomStore = {
     }
   },
   clearError(): void {
-    internalStore.setState((state) => ({ ...state, errorMessage: null }));
+    internalStore.setState((state) => ({ ...state, errorMessage: null, errorCode: null }));
   },
   hydrateVisualState(state: EventRoomStoreState): void {
     resetEventConnection();
