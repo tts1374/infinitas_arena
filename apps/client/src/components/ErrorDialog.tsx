@@ -34,7 +34,7 @@ export function ErrorDialog({ dialog, onClose, onRetryReconnect, onReturnToLobby
           iconClass: "border-red-500/20 bg-red-500/10 text-red-500",
           cardClass: "border-red-500/20 shadow-[0_30px_90px_rgba(239,68,68,0.2)]",
           buttonClass: "bg-red-500 text-black hover:bg-red-400 shadow-[0_10px_30px_rgba(239,68,68,0.3)]",
-          footerLabel: "Capacity Reached",
+          footerLabel: "ルーム満員",
         }
       : dialog.code === "ROOM_EXPIRED"
         ? {
@@ -61,7 +61,7 @@ export function ErrorDialog({ dialog, onClose, onRetryReconnect, onReturnToLobby
               iconClass: "border-amber-500/20 bg-amber-500/10 text-amber-400",
               cardClass: "border-amber-500/20 shadow-[0_30px_90px_rgba(245,158,11,0.2)]",
               buttonClass: "bg-amber-500 text-black hover:bg-amber-400 shadow-[0_10px_30px_rgba(245,158,11,0.25)]",
-              footerLabel: "State Lost",
+              footerLabel: "ルームの復元失敗",
             }
           : {
               Icon: AlertTriangle,
@@ -69,10 +69,10 @@ export function ErrorDialog({ dialog, onClose, onRetryReconnect, onReturnToLobby
               iconClass: "border-red-500/20 bg-red-500/10 text-red-500",
               cardClass: "border-red-500/20 shadow-[0_30px_90px_rgba(239,68,68,0.2)]",
               buttonClass: "bg-red-500 text-black hover:bg-red-400 shadow-[0_10px_30px_rgba(239,68,68,0.3)]",
-              footerLabel: dialog.blocking ? "Blocking Error" : "Connection Issue",
+              footerLabel: dialog.blocking ? "重要なエラー" : "接続エラー",
             };
   const headingLabel =
-    dialog.code === "ROOM_CLOSED" ? "ルーム通知" : dialog.blocking ? "Blocking Event" : "Room Error";
+    dialog.code === "ROOM_CLOSED" ? "ルーム通知" : dialog.blocking ? "重要なお知らせ" : "ルームエラー";
   const showReconnectActions =
     dialog.code === "RECONNECT_TIMEOUT" &&
     typeof onRetryReconnect === "function" &&
@@ -136,7 +136,7 @@ export function ErrorDialog({ dialog, onClose, onRetryReconnect, onReturnToLobby
               onClick={onReturnToLobby}
               className="w-full rounded-2xl border border-white/15 bg-white/5 py-4 text-xs font-black uppercase tracking-widest text-gray-200 transition-all hover:bg-white/10"
             >
-              一覧に戻る
+              ロビー一覧へ戻る
             </button>
             <button
               type="button"
@@ -153,7 +153,7 @@ export function ErrorDialog({ dialog, onClose, onRetryReconnect, onReturnToLobby
               onClick={onReturnToLobby}
               className="w-full rounded-2xl border border-white/15 bg-white/5 py-4 text-xs font-black uppercase tracking-widest text-gray-200 transition-all hover:bg-white/10"
             >
-              一覧に戻る
+              ロビー一覧へ戻る
             </button>
             <button
               type="button"
@@ -180,11 +180,13 @@ export function ErrorDialog({ dialog, onClose, onRetryReconnect, onReturnToLobby
             <AlertCircle size={12} />
             {variant.footerLabel}
           </p>
-          {dialog.code ? <p className="break-words">エラーコード: {dialog.code}</p> : null}
-          {dialog.technicalDetail ? (
+          {dialog.code || dialog.technicalDetail ? (
             <details>
               <summary className="cursor-pointer">トラブルの詳細</summary>
-              <p className="mt-2 whitespace-pre-wrap break-words text-left">{dialog.technicalDetail}</p>
+              {dialog.code ? <p className="mt-2 break-words">エラーコード: {dialog.code}</p> : null}
+              {dialog.technicalDetail ? (
+                <p className="mt-2 whitespace-pre-wrap break-words text-left">{dialog.technicalDetail}</p>
+              ) : null}
             </details>
           ) : null}
         </div>
