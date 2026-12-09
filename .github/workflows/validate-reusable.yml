@@ -112,6 +112,10 @@ jobs:
       - name: Run Tauri Rust tests
         if: ${{ inputs.profile == 'full' || inputs.check_rust }}
         working-directory: apps/client/src-tauri
+        # Use a temp path without Windows short-name aliases for parser fixtures.
+        env:
+          TMP: ${{ runner.temp }}
+          TEMP: ${{ runner.temp }}
         run: cargo test
 
       - name: Bundle Worker with Wrangler dry-run
