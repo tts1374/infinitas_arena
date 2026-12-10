@@ -34,7 +34,7 @@ jobs:
       bundle_worker: ${{ steps.paths.outputs.bundle_worker }}
     steps:
       - name: Check out PR merge commit and history
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
         with:
           ref: ${{ github.sha }}
           fetch-depth: 0
