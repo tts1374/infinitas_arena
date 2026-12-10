@@ -532,15 +532,13 @@ export function SettingsPage({ roomJoined, onNavigateToLobby }: SettingsPageProp
     }
 
     setSaveStatusForRequest(requestId, "saving");
-    try {
-      settingsStore.save(draftSnapshot);
-    } catch (error) {
-      if (!isLatestAutosaveRequest(requestId)) {
-        return;
-      }
+    const result = settingsStore.save(draftSnapshot);
+    if (result.status !== "saved") {
       setSaveProblem(createSettingsProblem(
-        "設定を保存できませんでした。空き容量や保存先へのアクセス権を確認し、設定を入力し直してください。",
-        error,
+        result.status === "malformed"
+          ? "設定を読み込めないため、元のデータを保持しました。"
+          : "設定を保存できませんでした。空き容量や保存先へのアクセス権を確認し、設定を入力し直してください。",
+        result.status === "error" ? result.reason : null,
       ));
       setSaveStatusForRequest(requestId, "save_error");
       return;
@@ -611,12 +609,12 @@ export function SettingsPage({ roomJoined, onNavigateToLobby }: SettingsPageProp
     setIsResettingMatchHistory(true);
     setMatchHistoryReset(null);
     try {
-      await matchHistoryOverlayService.resetHistory();
-      setMatchHistoryReset("success");
-    } catch (error) {
-      setMatchHistoryReset(createSettingsProblem(
-        "試合履歴をリセットできませんでした。時間をおいてもう一度お試しください。",
-        error,
+      const result = await matchHistoryOverlayService.resetHistory();
+      setMatchHistoryReset(result.status === "saved" ? "success" : createSettingsProblem(
+        result.status === "malformed"
+          ? "試合履歴を読み込めないため、元のデータを保持しました。"
+          : "試合履歴をリセットできませんでした。時間をおいてもう一度お試しください。",
+        result.status === "error" ? result.reason : null,
       ));
     } finally {
       setIsResettingMatchHistory(false);

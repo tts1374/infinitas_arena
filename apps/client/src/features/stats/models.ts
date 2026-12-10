@@ -146,7 +146,7 @@ export interface StatsArchive {
 }
 
 export interface StatsArchiveState {
-  status: "IDLE" | "READY";
+  status: "IDLE" | "READY" | "ERROR";
   updatedAt: string | null;
   archive: StatsArchive;
 }
