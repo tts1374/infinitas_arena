@@ -1,6 +1,6 @@
 use std::{
     collections::HashSet,
-    env, fs,
+    fs,
     path::{Path, PathBuf},
 };
 
@@ -9,6 +9,7 @@ use unicode_normalization::UnicodeNormalization;
 use crate::{
     models::{ParsedSourceChange, ParsedSourceObservation, SourcePathsConfig, SourceType},
     parsers::{ParserInput, SourceParser},
+    path_key::path_key,
 };
 
 struct ParsedDakenItem {
@@ -250,29 +251,6 @@ fn normalize_title(raw_title: &str) -> Result<String, String> {
     }
 
     Ok(normalized)
-}
-
-fn path_key(path: &Path) -> String {
-    let normalized = path
-        .canonicalize()
-        .unwrap_or_else(|_| {
-            if path.is_absolute() {
-                path.to_path_buf()
-            } else {
-                env::current_dir()
-                    .map(|current_dir| current_dir.join(path))
-                    .unwrap_or_else(|_| path.to_path_buf())
-            }
-        })
-        .to_string_lossy()
-        .replace('/', "\\");
-
-    normalized
-        .strip_prefix("\\\\?\\UNC\\")
-        .map(|remainder| format!("\\\\{remainder}"))
-        .or_else(|| normalized.strip_prefix("\\\\?\\").map(str::to_string))
-        .unwrap_or(normalized)
-        .to_lowercase()
 }
 
 #[cfg(test)]

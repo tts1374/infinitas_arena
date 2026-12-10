@@ -10,36 +10,35 @@ import {
   type RoomStatsSession,
   type StatsArchiveState,
 } from "../features/stats/models";
-import { readJson, writeJson } from "./local-storage";
+import { readJsonResult, writeJson } from "./local-storage";
 import { roomStore } from "../stores/room-store";
 import { settingsStore } from "../stores/settings-store";
 import { createExternalStore, useExternalStore } from "../stores/create-store";
 
+const initialRead = readJsonResult<unknown>(STATS_STORAGE_KEY);
+const initialReadFailure = initialRead.status === "malformed" || initialRead.status === "error" ? initialRead : null;
+
 const internalStore = createExternalStore<StatsArchiveState>({
-  status: "READY",
+  status: initialReadFailure === null ? "READY" : "ERROR",
   updatedAt: null,
-  archive: createArchiveFromStorage(readJson<unknown>(STATS_STORAGE_KEY, null)),
+  archive: createArchiveFromStorage(initialRead.status === "value" ? initialRead.value : null),
 });
 
 let unsubscribeRoomStore: (() => void) | null = null;
 let currentSession: RoomStatsSession | null = null;
 let lastClosedRoomKey: string | null = null;
 
-function persistArchive(): void {
-  writeJson(STATS_STORAGE_KEY, internalStore.getState().archive);
-}
-
 function setArchiveIfChanged(nextArchive: StatsArchiveState["archive"]): void {
   if (nextArchive === internalStore.getState().archive) {
     return;
   }
 
+  const result = writeJson(STATS_STORAGE_KEY, nextArchive, initialReadFailure);
   internalStore.setState({
-    status: "READY",
+    status: result.status === "saved" ? "READY" : "ERROR",
     updatedAt: nextArchive.updated_at,
     archive: nextArchive,
   });
-  persistArchive();
 }
 
 function syncSession(snapshot: RoomStateSnapshot | null): void {

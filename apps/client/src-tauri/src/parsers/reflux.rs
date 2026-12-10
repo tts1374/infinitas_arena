@@ -1,6 +1,6 @@
 use std::{
     collections::{HashMap, HashSet},
-    env, fs,
+    fs,
     hash::{DefaultHasher, Hash, Hasher},
     path::{Path, PathBuf},
     thread,
@@ -16,6 +16,7 @@ use crate::{
         ParsedSourceUnresolvedCaseKind, SourcePathsConfig, SourceType,
     },
     parsers::{runtime_alias::RuntimeAliasResolver, ParserInput, SourceParser},
+    path_key::path_key,
 };
 
 const LATEST_DEBOUNCE_MS: u64 = 120;
@@ -814,29 +815,6 @@ fn hash_text(raw_text: &str) -> u64 {
     let mut hasher = DefaultHasher::new();
     raw_text.hash(&mut hasher);
     hasher.finish()
-}
-
-fn path_key(path: &Path) -> String {
-    let normalized = path
-        .canonicalize()
-        .unwrap_or_else(|_| {
-            if path.is_absolute() {
-                path.to_path_buf()
-            } else {
-                env::current_dir()
-                    .map(|current_dir| current_dir.join(path))
-                    .unwrap_or_else(|_| path.to_path_buf())
-            }
-        })
-        .to_string_lossy()
-        .replace('/', "\\");
-
-    normalized
-        .strip_prefix("\\\\?\\UNC\\")
-        .map(|remainder| format!("\\\\{remainder}"))
-        .or_else(|| normalized.strip_prefix("\\\\?\\").map(str::to_string))
-        .unwrap_or(normalized)
-        .to_lowercase()
 }
 
 #[cfg(test)]
