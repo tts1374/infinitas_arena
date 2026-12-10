@@ -1,6 +1,7 @@
 mod commands;
 mod models;
 mod parsers;
+mod path_key;
 mod watchers;
 use tauri::Manager;
 

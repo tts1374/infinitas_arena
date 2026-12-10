@@ -1,6 +1,5 @@
 use std::collections::HashSet;
-use std::env;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
@@ -15,6 +14,7 @@ use crate::models::{
     SOURCE_WATCHER_EVENT_NAME,
 };
 use crate::parsers::{create_parser, ParserInput};
+use crate::path_key::path_key;
 
 #[derive(Default)]
 pub struct SourceWatcherManager {
@@ -438,27 +438,4 @@ fn require_path(raw_path: &str, label: &str) -> Result<PathBuf, String> {
     }
 
     Ok(PathBuf::from(trimmed))
-}
-
-fn path_key(path: &Path) -> String {
-    let normalized = path
-        .canonicalize()
-        .unwrap_or_else(|_| {
-            if path.is_absolute() {
-                path.to_path_buf()
-            } else {
-                env::current_dir()
-                    .map(|current_dir| current_dir.join(path))
-                    .unwrap_or_else(|_| path.to_path_buf())
-            }
-        })
-        .to_string_lossy()
-        .replace('/', "\\");
-
-    normalized
-        .strip_prefix("\\\\?\\UNC\\")
-        .map(|remainder| format!("\\\\{remainder}"))
-        .or_else(|| normalized.strip_prefix("\\\\?\\").map(str::to_string))
-        .unwrap_or(normalized)
-        .to_lowercase()
 }
