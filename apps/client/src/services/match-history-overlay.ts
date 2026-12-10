@@ -1,7 +1,7 @@
 import type { MatchGame, MatchRecord } from "../features/stats/models";
 import { roomStore } from "../stores/room-store";
 import { settingsStore } from "../stores/settings-store";
-import { readJsonResult, writeJson } from "./local-storage";
+import { readJsonResult, writeJson, type JsonWriteResult } from "./local-storage";
 import { statsArchiveService } from "./stats-archive";
 import { collectManualResetProcessedMatchIds } from "./match-history-view-model";
 import {
@@ -236,8 +236,8 @@ function buildHistoryEntry(match: MatchRecord, allMatchGames: MatchGame[]): Matc
   };
 }
 
-function resetInternalState(): void {
-  currentHistory = createEmptyMatchHistory();
+function resetInternalState(history = createEmptyMatchHistory()): void {
+  currentHistory = history;
   processedMatchIds.clear();
   roomContextByMatchId.clear();
 }
@@ -307,22 +307,23 @@ export const matchHistoryOverlayService = {
     unsubscribeRoomStore = null;
     started = false;
   },
-  async resetHistory(): Promise<void> {
-    resetInternalState();
+  async resetHistory(): Promise<JsonWriteResult> {
+    const nextHistory = createEmptyMatchHistory();
+    const result = writeJson(MATCH_HISTORY_STORAGE_KEY, nextHistory);
+    if (result.status !== "saved") {
+      return result;
+    }
+
+    resetInternalState(nextHistory);
     captureRoomContextFromRoomStore();
     for (const matchId of collectManualResetProcessedMatchIds(statsArchiveService.getState().archive.matches)) {
       processedMatchIds.add(matchId);
     }
-    persist();
+    return result;
   },
 };
 
 export function readMatchHistory(): MatchHistoryDocument {
   const result = readJsonResult<unknown>(MATCH_HISTORY_STORAGE_KEY);
-  if (result.status !== "value") {
-    return result.status === "malformed"
-      ? loadMatchHistoryDocument(null)
-      : createEmptyMatchHistory();
-  }
-  return loadMatchHistoryDocument(result.value);
+  return result.status === "value" ? loadMatchHistoryDocument(result.value) : createEmptyMatchHistory();
 }

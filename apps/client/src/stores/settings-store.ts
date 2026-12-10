@@ -1,6 +1,6 @@
 import { SOURCE_TYPES, type SourceType } from "@infinitas/shared";
 import { runtimeConfig } from "../runtime/runtime-config";
-import { readJson, writeJson } from "../services/local-storage";
+import { readJsonResult, writeJson, type JsonWriteResult } from "../services/local-storage";
 import { createExternalStore, useExternalStore } from "./create-store";
 
 const SETTINGS_STORAGE_KEY = "infinitas.client.settings.v1";
@@ -410,7 +410,9 @@ export function getVoicePlaybackVolume(settings: Pick<ClientSettings, "voiceMute
   return normalizeVoiceVolume(settings.voiceVolume) / 100;
 }
 
-const initialSettings = normalizeSettings(readJson<PartialClientSettings | null>(SETTINGS_STORAGE_KEY, null));
+const initialRead = readJsonResult<PartialClientSettings | null>(SETTINGS_STORAGE_KEY);
+const initialReadFailure = initialRead.status === "malformed" || initialRead.status === "error" ? initialRead : null;
+const initialSettings = normalizeSettings(initialRead.status === "value" ? initialRead.value : null);
 
 const internalStore = createExternalStore<SettingsStoreState>({
   draft: initialSettings,
@@ -419,24 +421,37 @@ const internalStore = createExternalStore<SettingsStoreState>({
   statusMessage: null,
 });
 
+function applySettings(settings: ClientSettings, statusMessage: string | null, persisted: boolean): void {
+  internalStore.setState((state) => ({
+    draft: settings,
+    saved: settings,
+    lastSavedAt: persisted ? new Date().toISOString() : state.lastSavedAt,
+    statusMessage,
+  }));
+}
+
+function persistSettings(settings: ClientSettings, statusMessage: string | null): JsonWriteResult {
+  const result = writeJson(SETTINGS_STORAGE_KEY, settings, initialReadFailure);
+  if (result.status === "saved") {
+    applySettings(settings, statusMessage, true);
+  }
+  return result;
+}
+
 export const settingsStore = {
   ...internalStore,
   replaceAll(
     nextSettings: ClientSettings,
     options: { persist?: boolean; statusMessage?: string | null } = {},
-  ): void {
+  ): JsonWriteResult | null {
     const normalized = normalizeSettings(nextSettings);
-    if (options.persist ?? false) {
-      writeJson(SETTINGS_STORAGE_KEY, normalized);
+    const statusMessage = options.statusMessage ?? null;
+    if (options.persist) {
+      return persistSettings(normalized, statusMessage);
     }
 
-    internalStore.setState((state) => ({
-      ...state,
-      draft: normalized,
-      saved: normalized,
-      lastSavedAt: options.persist ?? false ? new Date().toISOString() : state.lastSavedAt,
-      statusMessage: options.statusMessage ?? null,
-    }));
+    applySettings(normalized, statusMessage, false);
+    return null;
   },
   update<K extends keyof ClientSettings>(key: K, value: ClientSettings[K]): void {
     internalStore.setState((state) => ({
@@ -504,17 +519,8 @@ export const settingsStore = {
       statusMessage: null,
     }));
   },
-  save(nextSettings: ClientSettings = internalStore.getState().draft): ClientSettings {
-    const normalized = normalizeSettings(nextSettings);
-    writeJson(SETTINGS_STORAGE_KEY, normalized);
-    internalStore.setState((state) => ({
-      ...state,
-      draft: normalized,
-      saved: normalized,
-      lastSavedAt: new Date().toISOString(),
-      statusMessage: "Saved local settings.",
-    }));
-    return normalized;
+  save(nextSettings: ClientSettings = internalStore.getState().draft): JsonWriteResult {
+    return persistSettings(normalizeSettings(nextSettings), "Saved local settings.");
   },
   restoreDraftFromSaved(): void {
     internalStore.setState((state) => ({
