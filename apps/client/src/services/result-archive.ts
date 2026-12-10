@@ -1,7 +1,7 @@
 import type { ResultReadyPayload, RoomStateSnapshot } from "@infinitas/shared";
 import { createExternalStore, useExternalStore } from "../stores/create-store";
 import { roomStore } from "../stores/room-store";
-import { readJson, writeJson } from "./local-storage";
+import { readJsonResult, writeJson, type JsonStorageFailure } from "./local-storage";
 import { isTauriRuntime, saveLocalResultJson } from "./tauri-bridge";
 
 const ROOM_RESULT_ARCHIVE_STORAGE_KEY = "infinitas.client.room-results.v1";
@@ -52,7 +52,12 @@ const internalStore = createExternalStore<LocalResultArchiveState>({
   latestArchive: null,
 });
 
-const archivesByRoom = new Map<string, LocalResultArchive>();
+interface RoomArchive {
+  archive: LocalResultArchive;
+  initialReadFailure: JsonStorageFailure | null;
+}
+
+const archivesByRoom = new Map<string, RoomArchive>();
 
 let unsubscribeRoomStore: (() => void) | null = null;
 let persistSequence: Promise<unknown> = Promise.resolve();
@@ -80,16 +85,21 @@ function isCompatibleLocalResultArchive(value: unknown): value is LocalResultArc
   );
 }
 
-function loadFallbackArchive(roomId: string): LocalResultArchive | null {
-  const rawArchive = readJson<unknown>(buildFallbackKey(roomId), null);
-  return isCompatibleLocalResultArchive(rawArchive) ? rawArchive : null;
-}
-
 function buildArchive(
   snapshot: RoomStateSnapshot,
   resultReady: ResultReadyPayload | null,
-): LocalResultArchive {
-  const existingArchive = archivesByRoom.get(snapshot.room_id) ?? loadFallbackArchive(snapshot.room_id);
+): RoomArchive {
+  const cached = archivesByRoom.get(snapshot.room_id);
+  let existingArchive = cached?.archive;
+  let initialReadFailure = cached?.initialReadFailure ?? null;
+  if (cached === undefined) {
+    const result = readJsonResult<unknown>(buildFallbackKey(snapshot.room_id));
+    if (result.status === "value" && isCompatibleLocalResultArchive(result.value)) {
+      existingArchive = result.value;
+    } else if (result.status === "malformed" || result.status === "error") {
+      initialReadFailure = result;
+    }
+  }
   const savedAt = new Date().toISOString();
 
   const nextArchive: LocalResultArchive = {
@@ -109,36 +119,46 @@ function buildArchive(
     ],
   };
 
-  archivesByRoom.set(snapshot.room_id, nextArchive);
-  return nextArchive;
+  const next = { archive: nextArchive, initialReadFailure };
+  archivesByRoom.set(snapshot.room_id, next);
+  return next;
 }
 
-function queuePersist(archive: LocalResultArchive): void {
+function queuePersist(roomArchive: RoomArchive): void {
   persistSequence = persistSequence
     .catch(() => undefined)
     .then(async () => {
-      await persistArchive(archive);
+      await persistArchive(roomArchive);
     });
 }
 
-async function persistArchive(archive: LocalResultArchive): Promise<void> {
+function reportSaveFailure(roomId: string, message: string): void {
+  roomStore.noteLocalEvent(`Local result save failed: ${message}`);
+  internalStore.setState((state) => ({ ...state, status: "ERROR", roomId, lastError: message }));
+}
+
+async function persistArchive({ archive, initialReadFailure }: RoomArchive): Promise<void> {
   internalStore.setState((state) => ({
     ...state,
+    ...(state.roomId === archive.room_id ? {} : {
+      storage: "NONE",
+      filePath: null,
+      storageKey: null,
+      lastSavedAt: null,
+      saveCount: 0,
+    }),
     status: "SAVING",
     roomId: archive.room_id,
     lastError: null,
     latestArchive: archive,
-    saveCount: archive.entries.length,
   }));
-
-  const jsonText = JSON.stringify(archive, null, 2);
 
   try {
     if (isTauriRuntime()) {
       const response = await saveLocalResultJson({
         roomId: archive.room_id,
         createdAt: archive.created_at,
-        jsonText,
+        jsonText: JSON.stringify(archive, null, 2),
       });
 
       internalStore.setState((state) => ({
@@ -157,7 +177,13 @@ async function persistArchive(archive: LocalResultArchive): Promise<void> {
     }
 
     const storageKey = buildFallbackKey(archive.room_id);
-    writeJson(storageKey, archive);
+    const result = writeJson(storageKey, archive, initialReadFailure);
+    if (result.status !== "saved") {
+      reportSaveFailure(archive.room_id, result.status === "malformed"
+        ? "ローカルリザルトを読み込めないため、元のデータを保持しました。"
+        : "ローカルリザルトを保存できませんでした。");
+      return;
+    }
 
     internalStore.setState((state) => ({
       ...state,
@@ -173,14 +199,7 @@ async function persistArchive(archive: LocalResultArchive): Promise<void> {
     }));
   } catch (error) {
     const message = error instanceof Error ? error.message : "Failed to save local result archive.";
-    roomStore.noteLocalEvent(`Local result save failed: ${message}`);
-    internalStore.setState((state) => ({
-      ...state,
-      status: "ERROR",
-      roomId: archive.room_id,
-      lastError: message,
-      latestArchive: archive,
-    }));
+    reportSaveFailure(archive.room_id, message);
   }
 }
 
