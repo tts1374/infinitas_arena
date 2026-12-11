@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createEventRoom, getCapabilities, getMatchmakingWaitingCount, HostEventCapabilitiesTracker, supportsHostEventCreation, supportsHostEvents, WorkerApiError } from "./worker-api-client";
+import { cancelMatchmakingQueueTicket, createEventRoom, getCapabilities, getMatchmakingWaitingCount, HostEventCapabilitiesTracker, listLobby, supportsHostEventCreation, supportsHostEvents, WorkerApiError } from "./worker-api-client";
 
 test("host events are enabled only for protocol 2 and a legacy 404 remains usable for normal rooms", async () => {
   const originalFetch = globalThis.fetch;
@@ -106,4 +106,38 @@ test("getMatchmakingWaitingCount rejects empty base URL", async () => {
       error.status === 0 &&
       error.message === "Worker API URL is required.",
   );
+});
+
+test("requestJson omits content-type on bodyless GET/DELETE and sets it on JSON POST", async () => {
+  const originalFetch = globalThis.fetch;
+  const recorded: Array<{ method: string | undefined; contentType: string | null }> = [];
+  globalThis.fetch = (async (_input: URL | RequestInfo, init?: RequestInit) => {
+    const headers = new Headers(init?.headers);
+    recorded.push({
+      method: init?.method,
+      contentType: headers.get("content-type"),
+    });
+    return new Response(JSON.stringify({ rooms: [], ticket_id: "t-1", status: "CANCELLED", room_id: "r-1", generation: 1, join_code: "ABCDEFGH", settings: {} }), {
+      status: 200,
+      headers: { "content-type": "application/json; charset=utf-8" },
+    });
+  }) as typeof fetch;
+
+  try {
+    await listLobby("https://example.com");
+    await cancelMatchmakingQueueTicket("https://example.com", "t-1");
+    await createEventRoom("https://example.com", {
+      host_player_id: "host",
+      host_display_name: "Host",
+      settings: { event_name: "Test", event_type: "CASUAL", host_plays: false, play_style: "SP", win_metric: "SCORE", visibility: "PRIVATE", join_code: "" },
+    });
+
+    assert.deepEqual(recorded, [
+      { method: "GET", contentType: null },
+      { method: "DELETE", contentType: null },
+      { method: "POST", contentType: "application/json; charset=utf-8" },
+    ]);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
 });
