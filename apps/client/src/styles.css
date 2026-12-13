@@ -1,10 +1,11 @@
-@tailwind base;
-@tailwind components;
-@tailwind utilities;
+@import "tailwindcss";
+@import "../../tailwind-compat.css";
 
-body {
-  margin: 0;
-  background-color: #1e1e1e;
+@layer base {
+  body {
+    margin: 0;
+    background-color: #1e1e1e;
+  }
 }
 
 /* Custom Scrollbar Utility */

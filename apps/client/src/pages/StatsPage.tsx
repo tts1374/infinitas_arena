@@ -495,11 +495,11 @@ export function StatsPage({ onNavigateToLobby }: StatsPageProps) {
                       <div className="flex items-center justify-between px-6 py-4">
                         <div className="flex items-center gap-4">
                           {ruleFilter === "ARENA" ? (
-                            <div className={`rounded px-2 py-1 text-[10px] font-black uppercase italic ${getRankColor(getDisplayedRank(entry))}`}>
+                            <div className={`rounded-sm px-2 py-1 text-[10px] font-black uppercase italic ${getRankColor(getDisplayedRank(entry))}`}>
                               Rank {getRankText(getDisplayedRank(entry))}
                             </div>
                           ) : (
-                            <div className={`rounded px-2 py-1 text-[10px] font-black uppercase italic ${getResultBadgeColor(entry.match_result)}`}>
+                            <div className={`rounded-sm px-2 py-1 text-[10px] font-black uppercase italic ${getResultBadgeColor(entry.match_result)}`}>
                               {getDisplayedMatchPoints(entry)}
                             </div>
                           )}
@@ -509,7 +509,7 @@ export function StatsPage({ onNavigateToLobby }: StatsPageProps) {
                               {entry.games.map((game) => (
                                 <div
                                   key={game.match_game_id}
-                                  className={`rounded border px-1.5 py-0.5 text-[10px] font-mono font-bold ${getRoundPointColor(game.game_result)}`}
+                                  className={`rounded-sm border px-1.5 py-0.5 text-[10px] font-mono font-bold ${getRoundPointColor(game.game_result)}`}
                                 >
                                   {renderRoundPointBadge(ruleFilter, game)}
                                 </div>
@@ -576,7 +576,7 @@ export function StatsPage({ onNavigateToLobby }: StatsPageProps) {
                 </div>
               </>
             ) : (
-              <div className="flex flex-1 flex-col items-center justify-center space-y-4 p-12 text-center">
+              <div className="flex flex-1 flex-col items-center justify-center gap-4 p-12 text-center">
                 <div className="mb-2 flex h-16 w-16 items-center justify-center rounded-full bg-white/5 text-gray-600">
                   <History size={32} />
                 </div>
@@ -623,9 +623,9 @@ export function StatsPage({ onNavigateToLobby }: StatsPageProps) {
                 <p className="text-[10px] italic text-gray-600">自己ベスト比（直近20曲平均）</p>
               </div>
 
-              <div className="space-y-1">
+              <div>
                 <span className="text-[10px] font-black uppercase tracking-widest text-gray-400">ミス安定度</span>
-                <div className="flex items-baseline gap-2">
+                <div className="mt-1 flex items-baseline gap-2">
                   <span
                     className={`text-3xl font-mono font-black ${
                       stability.missStability !== null && stability.missStability > 0 ? "text-red-400" : "text-cyan-400"
@@ -635,7 +635,7 @@ export function StatsPage({ onNavigateToLobby }: StatsPageProps) {
                   </span>
                   <span className="text-xs font-black uppercase italic text-gray-600">BP</span>
                 </div>
-                <p className="text-[10px] italic text-gray-600">自己ベストBPとの差（直近平均）</p>
+                <p className="mt-1 text-[10px] italic text-gray-600">自己ベストBPとの差（直近平均）</p>
               </div>
 
               <div className="flex items-center justify-between border-t border-white/5 pt-4 text-[10px] font-bold uppercase tracking-widest text-gray-600">

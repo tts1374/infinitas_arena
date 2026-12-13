@@ -454,7 +454,7 @@ export function SpectatorPage({ roomId, initialJoinCode, onReturnToLobby }: Spec
                 joinCodeRef.current = nextJoinCode;
                 setJoinCodeInput(nextJoinCode);
               }}
-              className="w-full rounded-lg border border-white/10 bg-[#1e1e1e] px-3 py-2.5 font-mono text-sm uppercase tracking-[0.25em] text-white outline-none transition-all focus:border-cyan-500/50"
+              className="w-full rounded-lg border border-white/10 bg-[#1e1e1e] px-3 py-2.5 font-mono text-sm uppercase tracking-[0.25em] text-white outline-hidden transition-all focus:border-cyan-500/50"
               placeholder="必要な場合のみ入力"
               disabled={isConnecting}
             />
@@ -514,8 +514,8 @@ export function SpectatorPage({ roomId, initialJoinCode, onReturnToLobby }: Spec
               ) : (
                 <div>
                   <div className="mb-3 flex flex-wrap items-center gap-2">
-                    <span className="rounded bg-cyan-500 px-2 py-0.5 text-[10px] font-black text-black">{currentRound.expected_key.play_style}</span>
-                    <span className="rounded border border-red-400/30 bg-red-500/10 px-2 py-0.5 text-[10px] font-black text-red-300">
+                    <span className="rounded-sm bg-cyan-500 px-2 py-0.5 text-[10px] font-black text-black">{currentRound.expected_key.play_style}</span>
+                    <span className="rounded-sm border border-red-400/30 bg-red-500/10 px-2 py-0.5 text-[10px] font-black text-red-300">
                       {currentRound.expected_key.difficulty}
                     </span>
                     <span className="text-[10px] font-bold text-gray-400">

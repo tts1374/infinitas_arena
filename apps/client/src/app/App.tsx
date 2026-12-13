@@ -758,7 +758,7 @@ export function App() {
       ) : null}
       {toastMessage ? (
         <div className="pointer-events-none fixed bottom-6 left-1/2 z-[2900] w-full max-w-[min(560px,calc(100%-2rem))] -translate-x-1/2 px-4">
-          <div className="rounded-2xl border border-cyan-500/30 bg-[#0f1820]/95 px-5 py-3 text-sm font-bold text-cyan-100 shadow-[0_18px_44px_rgba(0,0,0,0.45)] backdrop-blur">
+          <div className="rounded-2xl border border-cyan-500/30 bg-[#0f1820]/95 px-5 py-3 text-sm font-bold text-cyan-100 shadow-[0_18px_44px_rgba(0,0,0,0.45)] backdrop-blur-sm">
             {toastMessage}
           </div>
         </div>

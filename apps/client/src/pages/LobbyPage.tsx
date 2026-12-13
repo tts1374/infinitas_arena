@@ -114,7 +114,7 @@ function LobbyErrorNotice({ error }: { error: LobbyRequestError }) {
       {error.detail ? (
         <details className="mt-1 text-xs font-medium">
           <summary className="cursor-pointer">トラブルの詳細</summary>
-          <p className="mt-1 break-words">{error.detail}</p>
+          <p className="mt-1 wrap-break-word">{error.detail}</p>
         </details>
       ) : null}
     </div>
@@ -342,7 +342,7 @@ export function LobbyPage({
     <section className="relative flex min-h-full flex-col text-white">
       <header className="mb-10 flex flex-col justify-between gap-5 lg:flex-row lg:items-end">
         <div>
-          <h1 className="bg-gradient-to-r from-white to-gray-400 bg-clip-text text-3xl font-bold tracking-tight text-transparent">
+          <h1 className="bg-linear-to-r/srgb from-white to-gray-400 bg-clip-text text-3xl font-bold tracking-tight text-transparent">
             対戦ロビーを探す
           </h1>
           <p className="mt-1 font-medium text-gray-500">{visibleRooms.length} 個のロビーがアクティブです</p>
@@ -351,7 +351,7 @@ export function LobbyPage({
           <button
             type="button"
             disabled={!roomEntryReady}
-            className="px-6 py-2.5 bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-500 hover:to-purple-500 text-white font-black rounded-lg flex items-center gap-2 transition-all active:scale-95 border border-indigo-400/30 shadow-[0_0_20px_rgba(99,102,241,0.4)]"
+            className="px-6 py-2.5 bg-linear-to-r/srgb from-indigo-600 to-purple-600 hover:from-indigo-500 hover:to-purple-500 text-white font-black rounded-lg flex items-center gap-2 transition-all active:scale-95 border border-indigo-400/30 shadow-[0_0_20px_rgba(99,102,241,0.4)]"
             onClick={onNavigateToAutoMatch}
           >
             <Zap className="text-yellow-400" size={20} />
@@ -383,7 +383,7 @@ export function LobbyPage({
           <span className="text-[10px] font-black uppercase tracking-widest text-gray-500">Filters</span>
           <select
             value={modeFilter}
-            className="lobby-native-select cursor-pointer rounded-md border border-white/10 bg-[#1e1e1e] px-3 py-1.5 text-xs font-bold text-white outline-none transition-colors focus:border-cyan-500/50"
+            className="lobby-native-select cursor-pointer rounded-md border border-white/10 bg-[#1e1e1e] px-3 py-1.5 text-xs font-bold text-white outline-hidden transition-colors focus:border-cyan-500/50"
             onChange={(event) => updateSelectFilter("mode", event.currentTarget.value)}
           >
             <option value="">モード: すべて</option>
@@ -395,7 +395,7 @@ export function LobbyPage({
           </select>
           <select
             value={playStyleFilter}
-            className="lobby-native-select cursor-pointer rounded-md border border-white/10 bg-[#1e1e1e] px-3 py-1.5 text-xs font-bold text-white outline-none transition-colors focus:border-cyan-500/50"
+            className="lobby-native-select cursor-pointer rounded-md border border-white/10 bg-[#1e1e1e] px-3 py-1.5 text-xs font-bold text-white outline-hidden transition-colors focus:border-cyan-500/50"
             onChange={(event) => updateSelectFilter("playStyle", event.currentTarget.value)}
           >
             <option value="">プレイスタイル: すべて</option>
@@ -407,7 +407,7 @@ export function LobbyPage({
           </select>
           <select
             value={levelFilter}
-            className="lobby-native-select cursor-pointer rounded-md border border-white/10 bg-[#1e1e1e] px-3 py-1.5 text-xs font-bold text-white outline-none transition-colors focus:border-cyan-500/50"
+            className="lobby-native-select cursor-pointer rounded-md border border-white/10 bg-[#1e1e1e] px-3 py-1.5 text-xs font-bold text-white outline-hidden transition-colors focus:border-cyan-500/50"
             onChange={(event) => updateSelectFilter("levelFilter", event.currentTarget.value)}
           >
             <option value="">難易度: すべて</option>
@@ -424,7 +424,7 @@ export function LobbyPage({
             type="text"
             value={searchDraft}
             placeholder="ルーム名・ホスト名・Room ID で検索..."
-            className="w-full rounded-lg border border-white/10 bg-[#1e1e1e] py-2 pl-10 pr-4 text-sm outline-none transition-all placeholder:text-gray-700 focus:border-cyan-500/50"
+            className="w-full rounded-lg border border-white/10 bg-[#1e1e1e] py-2 pl-10 pr-4 text-sm outline-hidden transition-all placeholder:text-gray-700 focus:border-cyan-500/50"
             onChange={(event) => setSearchDraft(event.currentTarget.value)}
           />
         </div>
@@ -478,7 +478,7 @@ export function LobbyPage({
                 <div className="relative z-10 flex flex-col gap-2">
                   <div className="flex items-center gap-3">
                     <h3 className="text-lg font-bold transition-colors group-hover:text-cyan-400">{roomTitle(room)}</h3>
-                    <span className="rounded border border-cyan-500/20 bg-cyan-500/10 px-2 py-0.5 text-[10px] font-black text-cyan-400">
+                    <span className="rounded-sm border border-cyan-500/20 bg-cyan-500/10 px-2 py-0.5 text-[10px] font-black text-cyan-400">
                       {room.mode === "ARENA" ? "ARENA" : room.mode === "BPL4" ? "BPL(4 STAGE)" : "BPL(3)"}
                     </span>
                     {room.hasJoinCode ? <Lock size={14} className="text-amber-500/70" /> : null}
@@ -557,7 +557,7 @@ export function LobbyPage({
                       type="text"
                       value={manualRoomId}
                       placeholder="00000000-0000-0000-0000-000000000000"
-                      className="w-full rounded-xl border border-white/10 bg-[#1e1e1e] p-4 font-mono text-sm text-white outline-none transition-all placeholder:text-gray-600 focus:border-cyan-500"
+                      className="w-full rounded-xl border border-white/10 bg-[#1e1e1e] p-4 font-mono text-sm text-white outline-hidden transition-all placeholder:text-gray-600 focus:border-cyan-500"
                       onChange={(event) => {
                         setManualRoomId(event.currentTarget.value);
                       }}
@@ -574,7 +574,7 @@ export function LobbyPage({
                         value={manualJoinCode}
                         maxLength={JOIN_CODE_LENGTH}
                         placeholder="例: A2B3C4D5"
-                        className={`w-full rounded-xl border bg-[#1e1e1e] p-4 pr-12 text-center font-mono text-lg tracking-[0.3em] uppercase text-white outline-none transition-all placeholder:text-gray-700 ${
+                        className={`w-full rounded-xl border bg-[#1e1e1e] p-4 pr-12 text-center font-mono text-lg tracking-[0.3em] uppercase text-white outline-hidden transition-all placeholder:text-gray-700 ${
                           manualJoinCodeError ? "border-red-500" : "border-white/10 focus:border-cyan-500"
                         }`}
                         onChange={(event) => {
@@ -664,11 +664,11 @@ export function LobbyPage({
                   Rule Settings
                 </h3>
                 <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-                  <div className="space-y-2">
+                  <div>
                     <label className="text-xs font-bold text-gray-400">対戦モード</label>
                     <select
                       value={createDraft.mode}
-                      className="lobby-native-select w-full rounded-xl border border-white/10 bg-[#1e1e1e] p-3 text-sm text-white outline-none transition-all focus:border-cyan-500"
+                      className="lobby-native-select mt-2 w-full rounded-xl border border-white/10 bg-[#1e1e1e] p-3 text-sm text-white outline-hidden transition-all focus:border-cyan-500"
                       onChange={(event) => {
                         const nextMode = event.currentTarget.value as (typeof MODES)[number];
                         setCreateDraft((current) => ({
@@ -685,11 +685,11 @@ export function LobbyPage({
                       ))}
                     </select>
                   </div>
-                  <div className="space-y-2">
+                  <div>
                     <label className="text-xs font-bold text-gray-400">勝敗基準</label>
                     <select
                       value={createDraft.win_metric}
-                      className="lobby-native-select w-full rounded-xl border border-white/10 bg-[#1e1e1e] p-3 text-sm text-white outline-none transition-all focus:border-cyan-500"
+                      className="lobby-native-select mt-2 w-full rounded-xl border border-white/10 bg-[#1e1e1e] p-3 text-sm text-white outline-hidden transition-all focus:border-cyan-500"
                       onChange={(event) => {
                         const nextWinMetric = event.currentTarget.value as (typeof WIN_METRICS)[number];
                         setCreateDraft((current) => ({
@@ -706,9 +706,9 @@ export function LobbyPage({
                     </select>
                   </div>
                 </div>
-                <div className="space-y-2">
+                <div>
                   <label className="text-xs font-bold text-gray-400">プレイスタイル</label>
-                  <div className="flex gap-2">
+                  <div className="mt-2 flex gap-2">
                     {PLAY_STYLES.map((playStyle) => (
                       <button
                         key={playStyle}
@@ -730,9 +730,9 @@ export function LobbyPage({
                     ))}
                   </div>
                 </div>
-                <div className="space-y-2">
+                <div>
                   <label className="text-xs font-bold text-gray-400">難易度帯 (目安)</label>
-                  <div className="grid grid-cols-3 gap-2 sm:grid-cols-5">
+                  <div className="mt-2 grid grid-cols-3 gap-2 sm:grid-cols-5">
                     {LEVEL_FILTERS.map((levelFilter) => (
                       <button
                         key={levelFilter}
@@ -849,11 +849,11 @@ export function LobbyPage({
                     </p>
                   </div>
                 ) : null}
-                <div className="space-y-2">
+                <div>
                   <label htmlFor="create-room-join-code" className="text-xs font-bold text-gray-400">
                     合言葉
                   </label>
-                  <div className="relative">
+                  <div className="relative mt-2">
                     <input
                       id="create-room-join-code"
                       ref={createJoinCodeInputRef}
@@ -863,7 +863,7 @@ export function LobbyPage({
                       aria-invalid={createJoinCodeError !== null}
                       aria-describedby={createJoinCodeError ? "create-room-join-code-error" : undefined}
                       placeholder={createDraft.visibility === "PUBLIC" ? "任意（空欄なら合言葉なし）" : "空欄なら自動生成"}
-                      className={`w-full rounded-xl border bg-[#1e1e1e] p-3 pr-12 font-mono text-sm uppercase text-white outline-none transition-all placeholder:text-gray-700 ${
+                      className={`w-full rounded-xl border bg-[#1e1e1e] p-3 pr-12 font-mono text-sm uppercase text-white outline-hidden transition-all placeholder:text-gray-700 ${
                         createJoinCodeError
                           ? createValidationFocusField === "join_code"
                             ? "border-red-500 ring-2 ring-red-500/50"
@@ -892,7 +892,7 @@ export function LobbyPage({
                     </button>
                   </div>
                   {createJoinCodeError ? (
-                    <p id="create-room-join-code-error" className="text-[11px] font-bold text-red-400">
+                    <p id="create-room-join-code-error" className="mt-2 text-[11px] font-bold text-red-400">
                       {createJoinCodeError}
                     </p>
                   ) : null}
@@ -908,7 +908,7 @@ export function LobbyPage({
                     maxLength={ROOM_COMMENT_MAX_LENGTH}
                     value={createDraft.room_comment}
                     placeholder="例：☆12地力S+ 練習中 / 武器曲投げ合い"
-                    className="w-full rounded-xl border border-white/10 bg-[#1e1e1e] p-3 text-sm text-white outline-none transition-all placeholder:text-gray-700 focus:border-cyan-500"
+                    className="w-full rounded-xl border border-white/10 bg-[#1e1e1e] p-3 text-sm text-white outline-hidden transition-all placeholder:text-gray-700 focus:border-cyan-500"
                     onChange={(event) => {
                       const nextRoomComment = event.currentTarget.value;
                       setCreateDraft((current) => ({
@@ -1044,7 +1044,7 @@ export function LobbyPage({
                     maxLength={JOIN_CODE_LENGTH}
                     autoFocus
                     placeholder="••••••••"
-                    className={`w-full rounded-2xl border-2 bg-white/[0.03] p-6 pr-14 text-center font-mono text-3xl tracking-[0.5em] text-white outline-none transition-all placeholder:text-white/5 ${
+                    className={`w-full rounded-2xl border-2 bg-white/[0.03] p-6 pr-14 text-center font-mono text-3xl tracking-[0.5em] text-white outline-hidden transition-all placeholder:text-white/5 ${
                       joinModalError ? "border-red-500/50" : "border-white/5 group-hover:border-white/10 focus:border-cyan-500/50"
                     }`}
                     onChange={(event) => {

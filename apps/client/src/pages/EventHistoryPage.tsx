@@ -27,7 +27,7 @@ export function EventHistoryDetail({ history, onBack }: { history: EventHistoryD
         <ArrowLeft size={17} aria-hidden="true" /> 開催履歴一覧へ
       </button>
       <header className={historyCardClass}>
-        <h1 className="break-words text-2xl font-black sm:text-3xl">{displayEventName(history.settings)}</h1>
+        <h1 className="wrap-break-word text-2xl font-black sm:text-3xl">{displayEventName(history.settings)}</h1>
         <p className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-sm text-gray-300">
           <span>{eventSummary(history)}</span>
           <span>{history.started_at ? <HistoryTime value={history.started_at} /> : "開始前"}</span>
@@ -95,7 +95,7 @@ export function EventHistoryPage({ onNavigateToEntry }: { onNavigateToEntry: () 
                 className={`${historyCardClass} group flex w-full items-center gap-3 text-left transition-colors hover:border-cyan-400/50`}
               >
                 <div className="min-w-0 flex-1">
-                  <span className="block break-words font-black">{displayEventName(history.settings)}</span>
+                  <span className="block wrap-break-word font-black">{displayEventName(history.settings)}</span>
                   <span className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-gray-400">
                     <span>{eventSummary(history)}</span>
                     <span>{history.started_at ? <HistoryTime value={history.started_at} /> : "開始前"}</span>

@@ -3,7 +3,7 @@ import { ArrowLeft, Eye, EyeOff, TriangleAlert } from "lucide-react";
 import { JOIN_CODE_LENGTH } from "@infinitas/shared";
 
 export const eventFieldLabelClass = "grid min-w-0 gap-2 text-sm font-bold text-gray-200";
-export const eventInputClass = "min-h-11 w-full min-w-0 rounded-lg border border-white/10 bg-[#1a1a1e] px-3 py-2 text-sm font-medium text-white outline-none [color-scheme:dark] placeholder:text-gray-500 focus:border-cyan-400 disabled:opacity-50";
+export const eventInputClass = "min-h-11 w-full min-w-0 rounded-lg border border-white/10 bg-[#1a1a1e] px-3 py-2 text-sm font-medium text-white outline-hidden [color-scheme:dark] placeholder:text-gray-500 focus:border-cyan-400 disabled:opacity-50";
 
 export interface EventFormError {
   message: string;
@@ -100,7 +100,7 @@ export function EventFormNotice({ message, detail, urgent = false }: EventFormEr
         {detail ? (
           <details key={detail} className="mt-2 text-xs">
             <summary className="cursor-pointer underline decoration-amber-200/50 underline-offset-4">トラブルの詳細</summary>
-            <p className="mt-2 whitespace-pre-wrap break-words">{detail}</p>
+            <p className="mt-2 whitespace-pre-wrap wrap-break-word">{detail}</p>
           </details>
         ) : null}
       </div>

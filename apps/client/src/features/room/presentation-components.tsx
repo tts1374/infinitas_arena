@@ -32,14 +32,14 @@ export function RoomPickDecisionCutIn({
           </span>
         </div>
         <div className="relative flex items-center gap-8 px-12 w-full max-w-5xl">
-          <div className="w-32 h-32 bg-[#252526] border-4 border-cyan-500 rounded-2xl flex-shrink-0 flex items-center justify-center shadow-[0_0_50px_rgba(6,182,212,0.4)]">
+          <div className="w-32 h-32 bg-[#252526] border-4 border-cyan-500 rounded-2xl shrink-0 flex items-center justify-center shadow-[0_0_50px_rgba(6,182,212,0.4)]">
             <Music size={48} className="text-cyan-500" />
           </div>
           <div className="flex-1 min-w-0">
             <p className="text-cyan-500 font-black italic tracking-[0.5em] text-lg mb-1 animate-bounce">
               TRACK DECIDED
             </p>
-            <h2 className="text-xl lg:text-2xl font-black italic tracking-tighter text-white drop-shadow-lg leading-tight line-clamp-2 break-words whitespace-normal">
+            <h2 className="text-xl/tight lg:text-2xl font-black italic tracking-tighter text-white drop-shadow-lg line-clamp-2 wrap-break-word whitespace-normal">
               {song.title}
             </h2>
             <p className="text-xl font-bold text-gray-400 mt-1 truncate">

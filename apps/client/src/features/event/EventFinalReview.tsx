@@ -25,8 +25,8 @@ function ResultName({ entry, selfPlayerId, highlight = false }: { entry: Standin
   return (
     <span className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1">
       <b className={`min-w-0 [overflow-wrap:anywhere] ${highlight ? "basis-full text-sm font-black italic" : "font-extrabold"}`}>{entry.name}</b>
-      {entry.playerId === selfPlayerId ? <span className="rounded bg-cyan-400/[0.16] px-1.5 py-px text-[10px] font-black text-cyan-300">あなた</span> : null}
-      {entry.absence ? <span className="rounded bg-amber-400/[0.16] px-1.5 py-px text-[10px] font-bold text-amber-200">{entry.absence}</span> : null}
+      {entry.playerId === selfPlayerId ? <span className="rounded-sm bg-cyan-400/[0.16] px-1.5 py-px text-[10px] font-black text-cyan-300">あなた</span> : null}
+      {entry.absence ? <span className="rounded-sm bg-amber-400/[0.16] px-1.5 py-px text-[10px] font-bold text-amber-200">{entry.absence}</span> : null}
     </span>
   );
 }
@@ -48,7 +48,7 @@ function ResultHighlights({ entries, selfPlayerId }: { entries: Standing[]; self
         return (
           <article key={entry.playerId} className={`flex min-w-0 flex-col gap-1.5 rounded-[13px] border px-2.5 py-3 sm:px-3.5 ${surface}`}>
             <div className="flex flex-wrap items-center justify-between gap-1.5 font-mono tabular-nums">
-              <strong className={`flex items-center gap-1 text-lg font-black italic leading-none sm:text-xl ${rankColor(entry.rank)}`}>
+              <strong className={`flex items-center gap-1 text-lg/none font-black italic sm:text-xl ${rankColor(entry.rank)}`}>
                 {entry.rank === 1 ? <Trophy size={14} aria-hidden="true" className="hidden sm:block" /> : null}{rankLabel(entry.rank)}
               </strong>
               {entry.points !== undefined ? <span className={`rounded-[5px] px-1.5 py-0.5 text-[11px] font-black leading-tight ${entry.rank === 1 ? "bg-amber-400/20 text-amber-200" : "bg-cyan-400/[0.14] text-cyan-300"}`}>{entry.metric !== undefined && entry.points > 0 ? "+" : ""}{entry.points}pt</span> : null}
@@ -137,7 +137,7 @@ export function EventRoundsReview({ rounds, metricLabel, isTournament, selfPlaye
         <section key={round.round_id} className="min-w-0 rounded-xl border border-white/[0.07] bg-[#1c1f26] p-3">
           <h3 className="mb-3 font-black [overflow-wrap:anywhere]">
             第{index + 1}曲 {eventChartLabel(round.chart)}
-            {round.invalidated_at ? <span className="ml-2 inline-block rounded bg-amber-400/10 px-1.5 py-0.5 text-xs text-amber-200">無効</span> : null}
+            {round.invalidated_at ? <span className="ml-2 inline-block rounded-sm bg-amber-400/10 px-1.5 py-0.5 text-xs text-amber-200">無効</span> : null}
           </h3>
           <EventRoundResults entries={round.results} metricLabel={metricLabel} isTournament={isTournament} selfPlayerId={selfPlayerId} showAllInitially={showAllInitially} showHighlights={showHighlights} />
         </section>

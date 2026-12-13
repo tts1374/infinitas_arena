@@ -53,7 +53,7 @@ export function AutoMatchFailureNotice({ failure }: { failure: QueueFailure }) {
       {failure.detail.trim() ? (
         <details className="mt-2 text-xs text-gray-300">
           <summary className="cursor-pointer">トラブルの詳細</summary>
-          <p className="mt-2 whitespace-pre-wrap break-words">{failure.detail}</p>
+          <p className="mt-2 whitespace-pre-wrap wrap-break-word">{failure.detail}</p>
         </details>
       ) : null}
     </div>
@@ -403,8 +403,8 @@ export function AutoMatchPage({ onNavigate }: AutoMatchProps) {
   return (
     <div className="flex h-full w-full overflow-hidden rounded-2xl border border-white/5 bg-[#0a0a0f] font-sans text-white">
       <main className="relative flex min-w-0 flex-1 flex-col overflow-y-auto">
-        <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_top_right,_var(--tw-gradient-stops))] from-indigo-900/20 via-[#0a0a0f] to-[#0a0a0f]" />
-        <div className="absolute left-0 top-0 h-[1px] w-full bg-gradient-to-r from-transparent via-cyan-500/50 to-transparent opacity-50" />
+        <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_top_right,#312e8133,#0a0a0f,#0a0a0f)]" />
+        <div className="absolute left-0 top-0 h-[1px] w-full bg-linear-to-r/srgb from-transparent via-cyan-500/50 to-transparent opacity-50" />
 
         <header className="relative z-10 flex shrink-0 items-center justify-between gap-2 px-4 pb-6 pt-6 sm:px-12 sm:pt-12">
           <div>
@@ -447,7 +447,7 @@ export function AutoMatchPage({ onNavigate }: AutoMatchProps) {
                           onClick={() => setMode(candidateMode)}
                           className={`rounded-2xl border p-4 text-left transition-all ${
                             mode === candidateMode
-                              ? "border-indigo-500 bg-gradient-to-br from-indigo-600/20 to-purple-600/20 text-white shadow-[0_0_20px_rgba(99,102,241,0.2)]"
+                              ? "border-indigo-500 bg-linear-to-br/srgb from-indigo-600/20 to-purple-600/20 text-white shadow-[0_0_20px_rgba(99,102,241,0.2)]"
                               : "border-white/5 bg-white/[0.02] text-gray-400 hover:bg-white/[0.05]"
                           }`}
                         >
@@ -516,13 +516,13 @@ export function AutoMatchPage({ onNavigate }: AutoMatchProps) {
                     <div className="grid grid-cols-2 gap-4">
                       <div>
                         <div className="text-[10px] text-gray-500 font-black uppercase mb-1">Current Rating</div>
-                        <div className="text-4xl font-black text-transparent bg-clip-text bg-gradient-to-r from-cyan-400 to-blue-500">
+                        <div className="text-4xl font-black text-transparent bg-clip-text bg-linear-to-r/srgb from-cyan-400 to-blue-500">
                           {formatCurrentRating(currentRating)}
                         </div>
                       </div>
                       <div>
                         <div className="text-[10px] text-gray-500 font-black uppercase mb-1">Waiting Players</div>
-                        <div className="text-4xl font-black text-transparent bg-clip-text bg-gradient-to-r from-yellow-400 to-orange-500">
+                        <div className="text-4xl font-black text-transparent bg-clip-text bg-linear-to-r/srgb from-yellow-400 to-orange-500">
                           {waitingCount === null ? "—" : waitingCount}<span className="text-xl text-yellow-500/50 font-bold ml-1">人</span>
                         </div>
                       </div>
@@ -561,7 +561,7 @@ export function AutoMatchPage({ onNavigate }: AutoMatchProps) {
                   className={`w-full h-14 sm:h-[84px] text-black font-black text-xl rounded-3xl shadow-[0_15px_40px_rgba(6,182,212,0.3)] transition-all flex items-center justify-center ${
                     busy || !roomEntryReady
                       ? "cursor-not-allowed bg-gray-800 text-gray-500 shadow-none"
-                      : "bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 hover:shadow-[0_20px_50px_rgba(6,182,212,0.5)] active:scale-95"
+                      : "bg-linear-to-r/srgb from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 hover:shadow-[0_20px_50px_rgba(6,182,212,0.5)] active:scale-95"
                   }`}
                 >
                   マッチングを開始
@@ -576,8 +576,8 @@ export function AutoMatchPage({ onNavigate }: AutoMatchProps) {
                 <div className="absolute inset-0 animate-[spin_20s_linear_infinite] rounded-full border border-cyan-500/20 border-dashed" />
                 <div className="absolute inset-4 rounded-full border border-cyan-500/40 opacity-50" />
                 <div className="absolute inset-12 rounded-full border border-purple-500/40 opacity-30" />
-                <div className="absolute left-0 top-1/2 h-[2px] w-1/2 -translate-y-1/2 origin-right animate-[spin_3s_linear_infinite] bg-gradient-to-r from-transparent to-cyan-400" />
-                <div className="relative z-10 flex h-24 w-24 items-center justify-center rounded-full border border-cyan-500/50 bg-black/50 shadow-[0_0_30px_rgba(6,182,212,0.5)] backdrop-blur">
+                <div className="absolute left-0 top-1/2 h-[2px] w-1/2 -translate-y-1/2 origin-right animate-[spin_3s_linear_infinite] bg-linear-to-r/srgb from-transparent to-cyan-400" />
+                <div className="relative z-10 flex h-24 w-24 items-center justify-center rounded-full border border-cyan-500/50 bg-black/50 shadow-[0_0_30px_rgba(6,182,212,0.5)] backdrop-blur-sm">
                   <Radar className="h-10 w-10 text-cyan-400" />
                 </div>
                 {[
@@ -644,7 +644,7 @@ export function AutoMatchPage({ onNavigate }: AutoMatchProps) {
 
           {matchState === "MATCH_FOUND" ? (
             <div className="flex animate-in zoom-in-110 flex-col items-center justify-center duration-700">
-              <div className="mb-8 flex h-40 w-40 animate-bounce items-center justify-center rounded-full bg-gradient-to-br from-green-400 to-emerald-600 shadow-[0_0_80px_rgba(52,211,153,0.6)] transition-all">
+              <div className="mb-8 flex h-40 w-40 animate-bounce items-center justify-center rounded-full bg-linear-to-br/srgb from-green-400 to-emerald-600 shadow-[0_0_80px_rgba(52,211,153,0.6)] transition-all">
                 <CheckCircle2 className="h-20 w-20 text-white" />
               </div>
               <h2 className="mb-4 text-5xl font-black italic tracking-tighter text-white drop-shadow-[0_0_10px_rgba(255,255,255,0.5)]">
@@ -665,7 +665,7 @@ export function AutoMatchPage({ onNavigate }: AutoMatchProps) {
           ) : null}
           {typeof statusMessage === "string" ? (
             <div className="absolute bottom-8 left-1/2 w-full max-w-3xl -translate-x-1/2 px-4">
-              <div className="rounded-xl border border-white/10 bg-black/70 px-4 py-3 text-sm font-semibold text-gray-100 backdrop-blur">
+              <div className="rounded-xl border border-white/10 bg-black/70 px-4 py-3 text-sm font-semibold text-gray-100 backdrop-blur-sm">
                 {statusMessage}
               </div>
             </div>

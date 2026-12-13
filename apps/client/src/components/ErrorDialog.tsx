@@ -183,9 +183,9 @@ export function ErrorDialog({ dialog, onClose, onRetryReconnect, onReturnToLobby
           {dialog.code || dialog.technicalDetail ? (
             <details>
               <summary className="cursor-pointer">トラブルの詳細</summary>
-              {dialog.code ? <p className="mt-2 break-words">エラーコード: {dialog.code}</p> : null}
+              {dialog.code ? <p className="mt-2 wrap-break-word">エラーコード: {dialog.code}</p> : null}
               {dialog.technicalDetail ? (
-                <p className="mt-2 whitespace-pre-wrap break-words text-left">{dialog.technicalDetail}</p>
+                <p className="mt-2 whitespace-pre-wrap wrap-break-word text-left">{dialog.technicalDetail}</p>
               ) : null}
             </details>
           ) : null}

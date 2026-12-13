@@ -159,7 +159,7 @@ export const JoinPage: FC = () => {
         <header className="rounded-3xl border border-white/10 bg-[#15151A] p-8 shadow-[0_20px_40px_rgba(0,0,0,0.35)]">
           <p className="mb-3 text-sm uppercase tracking-widest text-cyan-300">INFINITAS Arena Join</p>
           <h1 className="mb-4 text-3xl font-black md:text-4xl">参加ページ</h1>
-          <p className="text-sm leading-relaxed text-gray-300 md:text-base">ルームへの参加はアプリで行います。</p>
+          <p className="text-sm/relaxed text-gray-300 md:text-base">ルームへの参加はアプリで行います。</p>
         </header>
 
         <section className="rounded-3xl border border-cyan-500/20 bg-[#101018] p-8 shadow-[0_0_35px_rgba(6,182,212,0.12)]">
@@ -186,7 +186,7 @@ export const JoinPage: FC = () => {
             <div className="space-y-3">
               <div>
                 <p className="text-xs uppercase tracking-wide text-gray-400">ルーム名</p>
-                <p className="break-words text-xl font-bold">{summary.roomName}</p>
+                <p className="wrap-break-word text-xl font-bold">{summary.roomName}</p>
               </div>
               {statusMeta.description ? <p className="text-sm text-gray-300">{statusMeta.description}</p> : null}
               {formattedUpdatedAt ? <p className="text-xs text-gray-500">更新時刻: {formattedUpdatedAt}</p> : null}
