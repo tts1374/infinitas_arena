@@ -1,5 +1,5 @@
 @import "tailwindcss";
-@import "../../tailwind-compat.css";
+@import "./tailwind-compat.css";
 
 @layer base {
   body {
