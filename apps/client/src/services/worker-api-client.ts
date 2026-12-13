@@ -172,12 +172,20 @@ function normalizeBaseUrl(baseUrl: string): string {
 }
 
 async function requestJson<TResponse>(path: string, init?: RequestInit): Promise<TResponse> {
+  const { headers: initHeaders, ...restInit } = init ?? {};
+  const headers = new Headers(initHeaders);
+  const hasBody = restInit.body !== undefined && restInit.body !== null;
+  if (hasBody && !headers.has("content-type")) {
+    headers.set("content-type", "application/json; charset=utf-8");
+  }
+  let hasHeaders = false;
+  headers.forEach(() => {
+    hasHeaders = true;
+  });
+
   const response = await fetch(path, {
-    headers: {
-      "content-type": "application/json; charset=utf-8",
-      ...(init?.headers ?? {}),
-    },
-    ...init,
+    ...restInit,
+    ...(hasHeaders ? { headers } : {}),
   });
 
   if (!response.ok) {
