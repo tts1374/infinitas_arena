@@ -10,7 +10,7 @@
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "devDependencies": {
-    "tsx": "^4.21.0"
+    "tsx": "^4.23.15"
   },
   "volta": {
     "extends": "../../package.json"
