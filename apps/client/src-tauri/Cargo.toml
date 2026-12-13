@@ -9,7 +9,7 @@ name = "infinitas_arena_client_lib"
 crate-type = ["rlib"]
 
 [dependencies]
-notify = "6.1.1"
+notify = "9.0.0"
 rfd = "0.15.4"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
