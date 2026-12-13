@@ -47,164 +47,161 @@ export default {
       return handleRoomWebSocket(request, env, webSocketRoomId);
     }
 
+    const cors = (response: Response, allowedMethods: string[]) =>
+      withCors(response, request, allowedMethods, env.CORS_ADDITIONAL_ORIGINS);
+
     if (chartRoomId !== null) {
       if (request.method === "OPTIONS") {
-        return withCors(noContent(), request, ROOM_CHARTS_ALLOWED_METHODS);
+        return cors(noContent(), ROOM_CHARTS_ALLOWED_METHODS);
       }
       if (request.method === "GET") {
-        return withCors(await handleGetRoomCharts(request, env, chartRoomId), request, ROOM_CHARTS_ALLOWED_METHODS);
+        return cors(await handleGetRoomCharts(request, env, chartRoomId), ROOM_CHARTS_ALLOWED_METHODS);
       }
 
-      return withCors(methodNotAllowed([...ROOM_CHARTS_ALLOWED_METHODS, "OPTIONS"]), request, ROOM_CHARTS_ALLOWED_METHODS);
+      return cors(methodNotAllowed([...ROOM_CHARTS_ALLOWED_METHODS, "OPTIONS"]), ROOM_CHARTS_ALLOWED_METHODS);
     }
 
     if (url.pathname === "/api/matchmaking/queue") {
       if (request.method === "OPTIONS") {
-        return withCors(noContent(), request, MATCHMAKING_QUEUE_ALLOWED_METHODS);
+        return cors(noContent(), MATCHMAKING_QUEUE_ALLOWED_METHODS);
       }
       if (request.method === "POST") {
-        return withCors(await handlePostMatchmakingQueue(request, env), request, MATCHMAKING_QUEUE_ALLOWED_METHODS);
+        return cors(await handlePostMatchmakingQueue(request, env), MATCHMAKING_QUEUE_ALLOWED_METHODS);
       }
 
-      return withCors(
+      return cors(
         methodNotAllowed([...MATCHMAKING_QUEUE_ALLOWED_METHODS, "OPTIONS"]),
-        request,
         MATCHMAKING_QUEUE_ALLOWED_METHODS,
       );
     }
 
     if (url.pathname === "/api/matchmaking/waiting-count") {
       if (request.method === "OPTIONS") {
-        return withCors(noContent(), request, MATCHMAKING_WAITING_COUNT_ALLOWED_METHODS);
+        return cors(noContent(), MATCHMAKING_WAITING_COUNT_ALLOWED_METHODS);
       }
       if (request.method === "GET") {
-        return withCors(await handleGetMatchmakingWaitingCount(request, env), request, MATCHMAKING_WAITING_COUNT_ALLOWED_METHODS);
+        return cors(await handleGetMatchmakingWaitingCount(request, env), MATCHMAKING_WAITING_COUNT_ALLOWED_METHODS);
       }
 
-      return withCors(
+      return cors(
         methodNotAllowed([...MATCHMAKING_WAITING_COUNT_ALLOWED_METHODS, "OPTIONS"]),
-        request,
         MATCHMAKING_WAITING_COUNT_ALLOWED_METHODS,
       );
     }
 
     if (matchmakingQueueTicketId !== null) {
       if (request.method === "OPTIONS") {
-        return withCors(noContent(), request, MATCHMAKING_QUEUE_TICKET_ALLOWED_METHODS);
+        return cors(noContent(), MATCHMAKING_QUEUE_TICKET_ALLOWED_METHODS);
       }
       if (request.method === "GET") {
-        return withCors(
+        return cors(
           await handleGetMatchmakingQueueTicket(request, env, matchmakingQueueTicketId),
-          request,
           MATCHMAKING_QUEUE_TICKET_ALLOWED_METHODS,
         );
       }
       if (request.method === "DELETE") {
-        return withCors(
+        return cors(
           await handleDeleteMatchmakingQueueTicket(request, env, matchmakingQueueTicketId),
-          request,
           MATCHMAKING_QUEUE_TICKET_ALLOWED_METHODS,
         );
       }
 
-      return withCors(
+      return cors(
         methodNotAllowed([...MATCHMAKING_QUEUE_TICKET_ALLOWED_METHODS, "OPTIONS"]),
-        request,
         MATCHMAKING_QUEUE_TICKET_ALLOWED_METHODS,
       );
     }
 
     if (url.pathname === "/api/rooms") {
       if (request.method === "OPTIONS") {
-        return withCors(noContent(), request, ROOMS_ALLOWED_METHODS);
+        return cors(noContent(), ROOMS_ALLOWED_METHODS);
       }
       if (request.method === "POST") {
-        return withCors(await handlePostRooms(request, env), request, ROOMS_ALLOWED_METHODS);
+        return cors(await handlePostRooms(request, env), ROOMS_ALLOWED_METHODS);
       }
 
-      return withCors(methodNotAllowed([...ROOMS_ALLOWED_METHODS, "OPTIONS"]), request, ROOMS_ALLOWED_METHODS);
+      return cors(methodNotAllowed([...ROOMS_ALLOWED_METHODS, "OPTIONS"]), ROOMS_ALLOWED_METHODS);
     }
 
     if (url.pathname === "/api/event-rooms") {
-      if (request.method === "OPTIONS") return withCors(noContent(), request, EVENT_ROOMS_ALLOWED_METHODS);
-      if (request.method === "POST") return withCors(await handlePostEventRooms(request, env), request, EVENT_ROOMS_ALLOWED_METHODS);
-      return withCors(methodNotAllowed([...EVENT_ROOMS_ALLOWED_METHODS, "OPTIONS"]), request, EVENT_ROOMS_ALLOWED_METHODS);
+      if (request.method === "OPTIONS") return cors(noContent(), EVENT_ROOMS_ALLOWED_METHODS);
+      if (request.method === "POST") return cors(await handlePostEventRooms(request, env), EVENT_ROOMS_ALLOWED_METHODS);
+      return cors(methodNotAllowed([...EVENT_ROOMS_ALLOWED_METHODS, "OPTIONS"]), EVENT_ROOMS_ALLOWED_METHODS);
     }
 
     if (url.pathname === "/api/capabilities") {
-      if (request.method === "OPTIONS") return withCors(noContent(), request, CAPABILITIES_ALLOWED_METHODS);
-      if (request.method === "GET") return withCors(handleGetCapabilities(env), request, CAPABILITIES_ALLOWED_METHODS);
-      return withCors(methodNotAllowed([...CAPABILITIES_ALLOWED_METHODS, "OPTIONS"]), request, CAPABILITIES_ALLOWED_METHODS);
+      if (request.method === "OPTIONS") return cors(noContent(), CAPABILITIES_ALLOWED_METHODS);
+      if (request.method === "GET") return cors(handleGetCapabilities(env), CAPABILITIES_ALLOWED_METHODS);
+      return cors(methodNotAllowed([...CAPABILITIES_ALLOWED_METHODS, "OPTIONS"]), CAPABILITIES_ALLOWED_METHODS);
     }
 
     if (url.pathname === "/api/join") {
       if (request.method === "OPTIONS") {
-        return withCors(noContent(), request, JOIN_ALLOWED_METHODS);
+        return cors(noContent(), JOIN_ALLOWED_METHODS);
       }
       if (request.method === "GET") {
-        return withCors(await handleGetJoin(request, env), request, JOIN_ALLOWED_METHODS);
+        return cors(await handleGetJoin(request, env), JOIN_ALLOWED_METHODS);
       }
 
-      return withCors(methodNotAllowed([...JOIN_ALLOWED_METHODS, "OPTIONS"]), request, JOIN_ALLOWED_METHODS);
+      return cors(methodNotAllowed([...JOIN_ALLOWED_METHODS, "OPTIONS"]), JOIN_ALLOWED_METHODS);
     }
 
     if (url.pathname === "/api/lobby") {
       if (request.method === "OPTIONS") {
-        return withCors(noContent(), request, LOBBY_ALLOWED_METHODS);
+        return cors(noContent(), LOBBY_ALLOWED_METHODS);
       }
       if (request.method === "GET") {
-        return withCors(await handleGetLobby(request, env), request, LOBBY_ALLOWED_METHODS);
+        return cors(await handleGetLobby(request, env), LOBBY_ALLOWED_METHODS);
       }
 
-      return withCors(methodNotAllowed([...LOBBY_ALLOWED_METHODS, "OPTIONS"]), request, LOBBY_ALLOWED_METHODS);
+      return cors(methodNotAllowed([...LOBBY_ALLOWED_METHODS, "OPTIONS"]), LOBBY_ALLOWED_METHODS);
     }
 
     if (url.pathname === "/api/charts") {
       if (request.method === "OPTIONS") {
-        return withCors(noContent(), request, CHARTS_ALLOWED_METHODS);
+        return cors(noContent(), CHARTS_ALLOWED_METHODS);
       }
       if (request.method === "GET") {
-        return withCors(await handleGetCharts(request), request, CHARTS_ALLOWED_METHODS);
+        return cors(await handleGetCharts(request), CHARTS_ALLOWED_METHODS);
       }
 
-      return withCors(methodNotAllowed([...CHARTS_ALLOWED_METHODS, "OPTIONS"]), request, CHARTS_ALLOWED_METHODS);
+      return cors(methodNotAllowed([...CHARTS_ALLOWED_METHODS, "OPTIONS"]), CHARTS_ALLOWED_METHODS);
     }
 
     if (url.pathname === "/api/chart-aliases/resolve") {
       if (request.method === "OPTIONS") {
-        return withCors(noContent(), request, CHART_ALIAS_RESOLVE_ALLOWED_METHODS);
+        return cors(noContent(), CHART_ALIAS_RESOLVE_ALLOWED_METHODS);
       }
       if (request.method === "GET") {
-        return withCors(await handleGetChartAliasResolve(request), request, CHART_ALIAS_RESOLVE_ALLOWED_METHODS);
+        return cors(await handleGetChartAliasResolve(request), CHART_ALIAS_RESOLVE_ALLOWED_METHODS);
       }
 
-      return withCors(
+      return cors(
         methodNotAllowed([...CHART_ALIAS_RESOLVE_ALLOWED_METHODS, "OPTIONS"]),
-        request,
         CHART_ALIAS_RESOLVE_ALLOWED_METHODS,
       );
     }
 
     if (url.pathname === "/api/song-packs") {
       if (request.method === "OPTIONS") {
-        return withCors(noContent(), request, SONG_PACKS_ALLOWED_METHODS);
+        return cors(noContent(), SONG_PACKS_ALLOWED_METHODS);
       }
       if (request.method === "GET") {
-        return withCors(await handleGetSongPacks(request), request, SONG_PACKS_ALLOWED_METHODS);
+        return cors(await handleGetSongPacks(request), SONG_PACKS_ALLOWED_METHODS);
       }
 
-      return withCors(methodNotAllowed([...SONG_PACKS_ALLOWED_METHODS, "OPTIONS"]), request, SONG_PACKS_ALLOWED_METHODS);
+      return cors(methodNotAllowed([...SONG_PACKS_ALLOWED_METHODS, "OPTIONS"]), SONG_PACKS_ALLOWED_METHODS);
     }
 
     if (url.pathname === "/api/feedback") {
       if (request.method === "OPTIONS") {
-        return withCors(noContent(), request, FEEDBACK_ALLOWED_METHODS);
+        return cors(noContent(), FEEDBACK_ALLOWED_METHODS);
       }
       if (request.method === "POST") {
-        return withCors(await handlePostFeedback(request, env), request, FEEDBACK_ALLOWED_METHODS);
+        return cors(await handlePostFeedback(request, env), FEEDBACK_ALLOWED_METHODS);
       }
 
-      return withCors(methodNotAllowed([...FEEDBACK_ALLOWED_METHODS, "OPTIONS"]), request, FEEDBACK_ALLOWED_METHODS);
+      return cors(methodNotAllowed([...FEEDBACK_ALLOWED_METHODS, "OPTIONS"]), FEEDBACK_ALLOWED_METHODS);
     }
 
     return notFound();
