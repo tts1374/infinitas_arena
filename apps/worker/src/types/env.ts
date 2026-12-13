@@ -39,6 +39,8 @@ export interface WorkerEnv {
   REPO_OWNER_GITHUB: string;
   REPO_NAME_GITHUB: string;
   APP_ENV: string;
+  /** Comma-separated HTTP(S) origins to allow in addition to the built-in CORS allowlist. */
+  CORS_ADDITIONAL_ORIGINS?: string;
   MIN_SUPPORTED_CLIENT_VERSION: string;
   /** Rollout gate. Missing and every value other than "true" disable new event rooms/participants. */
   HOST_EVENT_ACCEPT_NEW?: string;

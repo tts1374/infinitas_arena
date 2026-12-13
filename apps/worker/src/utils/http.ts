@@ -1,7 +1,19 @@
 import type { ApiErrorResponse } from "../types/api";
 
 const JSON_CONTENT_TYPE = "application/json; charset=utf-8";
-const DEFAULT_CORS_ALLOWED_HEADERS = "content-type";
+const DEFAULT_CORS_ALLOWED_ORIGINS = [
+  "http://tauri.localhost",
+  "https://tauri.localhost",
+  "tauri://localhost",
+  "http://localhost:1420",
+  "http://127.0.0.1:1420",
+  "http://localhost:1430",
+  "http://127.0.0.1:1430",
+  "http://localhost:4130",
+  "http://127.0.0.1:4130",
+  "https://tts1374.github.io",
+];
+const CORS_ALLOWED_HEADERS = ["content-type", "accept"];
 const DEFAULT_CORS_MAX_AGE_SECONDS = "86400";
 
 function makeJsonResponse(status: number, payload: unknown, headers?: HeadersInit): Response {
@@ -25,7 +37,7 @@ function appendVary(headers: Headers, value: string): void {
     .split(",")
     .map((item) => item.trim().toLowerCase())
     .filter((item) => item.length > 0);
-  if (values.includes(value.toLowerCase())) {
+  if (values.includes("*") || values.includes(value.toLowerCase())) {
     return;
   }
 
@@ -86,21 +98,45 @@ export function noContent(headers?: HeadersInit): Response {
   });
 }
 
-export function withCors(response: Response, request: Request, allowedMethods: string[]): Response {
+function isCorsOriginAllowed(origin: string, additionalOrigins?: string): boolean {
+  if (DEFAULT_CORS_ALLOWED_ORIGINS.includes(origin)) {
+    return true;
+  }
+
+  const isConfigured = additionalOrigins?.split(",").some((entry) => entry.trim() === origin);
+  return isConfigured === true && /^https?:\/\//.test(origin) && !origin.includes("*")
+    && URL.canParse(origin) && new URL(origin).origin === origin;
+}
+
+export function withCors(
+  response: Response,
+  request: Request,
+  allowedMethods: string[],
+  additionalOrigins?: string,
+): Response {
   const headers = new Headers(response.headers);
   const origin = request.headers.get("origin");
-  const requestedHeaders = request.headers.get("access-control-request-headers");
+  const isOptions = request.method === "OPTIONS";
+  const requestedHeaders = isOptions ? request.headers.get("access-control-request-headers") : null;
+  const areHeadersAllowed = requestedHeaders === null || requestedHeaders.split(",").every(
+    (name) => CORS_ALLOWED_HEADERS.includes(name.trim().toLowerCase()),
+  );
 
-  headers.set("access-control-allow-origin", origin ?? "*");
-  headers.set("access-control-allow-methods", [...allowedMethods, "OPTIONS"].join(", "));
-  headers.set("access-control-allow-headers", requestedHeaders ?? DEFAULT_CORS_ALLOWED_HEADERS);
-  headers.set("access-control-max-age", DEFAULT_CORS_MAX_AGE_SECONDS);
-
-  if (origin !== null) {
-    appendVary(headers, "Origin");
-  }
-  if (requestedHeaders !== null) {
+  appendVary(headers, "Origin");
+  if (isOptions) {
     appendVary(headers, "Access-Control-Request-Headers");
+  }
+
+  if (origin !== null && isCorsOriginAllowed(origin, additionalOrigins) && areHeadersAllowed) {
+    headers.set("access-control-allow-origin", origin);
+    headers.set("access-control-allow-methods", [...allowedMethods, "OPTIONS"].join(", "));
+    headers.set("access-control-allow-headers", CORS_ALLOWED_HEADERS.join(", "));
+    headers.set("access-control-max-age", DEFAULT_CORS_MAX_AGE_SECONDS);
+  } else {
+    headers.delete("access-control-allow-origin");
+    headers.delete("access-control-allow-methods");
+    headers.delete("access-control-allow-headers");
+    headers.delete("access-control-max-age");
   }
 
   return new Response(response.body, {
