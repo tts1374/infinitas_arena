@@ -17,7 +17,7 @@ tauri = { version = "2", features = [] }
 tauri-plugin-deep-link = "2"
 tauri-plugin-opener = "2"
 tauri-plugin-single-instance = { version = "2", features = ["deep-link"] }
-tauri-plugin-tts = "0.1.2"
+tauri-plugin-tts = "0.2.1"
 tauri-plugin-updater = "2.5.1"
 unicode-normalization = "0.1"
 reqwest = { version = "0.12", default-features = false, features = ["blocking", "json", "rustls-tls"] }
