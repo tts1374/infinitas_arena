@@ -262,10 +262,10 @@ export function SongSearchModalView({
 
     return (
         <div className="fixed inset-0 z-[200] flex items-center justify-center p-4">
-            <div className="absolute inset-0 bg-black/80 backdrop-blur-sm" />
+            <div className="absolute inset-0 bg-black/80 backdrop-blur-xs" />
 
             <div ref={dialogRef} role={onClose ? "dialog" : undefined} aria-modal={onClose ? true : undefined} aria-label={onClose ? "曲選択" : undefined} className="relative w-full max-w-2xl bg-[#1e1e1f] border border-white/10 rounded-3xl overflow-hidden flex flex-col h-[90vh] shadow-2xl">
-                <header className="p-4 sm:px-6 sm:py-4 border-b border-white/5 bg-gradient-to-r from-cyan-500/20 to-transparent">
+                <header className="p-4 sm:px-6 sm:py-4 border-b border-white/5 bg-linear-to-r/srgb from-cyan-500/20 to-transparent">
                     <div className="flex justify-between items-center mb-4">
                         {onClose ? <button type="button" onClick={onClose} className="absolute right-4 top-2 text-sm text-gray-300" aria-label="曲選択を閉じる">閉じる</button> : null}
                         <div className="flex items-center gap-3">
@@ -304,7 +304,7 @@ export function SongSearchModalView({
                         <input
                             type="text"
                             placeholder={searchPlaceholder}
-                            className="w-full bg-black/60 border border-white/10 rounded-xl py-2.5 pl-12 pr-4 text-sm font-bold text-white placeholder:text-gray-600 focus:outline-none focus:border-cyan-500 focus:bg-black/80 focus:shadow-[0_0_20px_rgba(6,182,212,0.1)] transition-all"
+                            className="w-full bg-black/60 border border-white/10 rounded-xl py-2.5 pl-12 pr-4 text-sm font-bold text-white placeholder:text-gray-600 focus:outline-hidden focus:border-cyan-500 focus:bg-black/80 focus:shadow-[0_0_20px_rgba(6,182,212,0.1)] transition-all"
                             value={search}
                             onChange={(e) => onSearchChange(e.target.value)}
                             autoFocus
@@ -332,7 +332,7 @@ export function SongSearchModalView({
                                     />
                                 </button>
                                 {isVersionMenuOpen ? (
-                                    <div className="absolute left-0 right-0 top-[calc(100%+0.5rem)] z-20 rounded-xl border border-white/10 bg-[#0f0f10]/95 p-1 shadow-[0_14px_30px_rgba(0,0,0,0.45)] backdrop-blur-sm">
+                                    <div className="absolute left-0 right-0 top-[calc(100%+0.5rem)] z-20 rounded-xl border border-white/10 bg-[#0f0f10]/95 p-1 shadow-[0_14px_30px_rgba(0,0,0,0.45)] backdrop-blur-xs">
                                         <div className="max-h-44 overflow-y-auto custom-scrollbar pr-1">
                                             {['', ...VERSIONS].map((version) => {
                                                 const label = version || 'すべて';
@@ -410,7 +410,7 @@ export function SongSearchModalView({
                                         onClick={() => onSelect(song)}
                                         className="w-full group bg-white/5 hover:bg-white/10 border border-white/5 hover:border-cyan-500/50 rounded-xl p-4 flex items-center gap-4 transition-all text-left"
                                     >
-                                        <div className="w-16 h-16 bg-[#252526] rounded-lg flex-shrink-0 relative overflow-hidden flex items-center justify-center border border-white/5">
+                                        <div className="w-16 h-16 bg-[#252526] rounded-lg shrink-0 relative overflow-hidden flex items-center justify-center border border-white/5">
                                             <Music size={24} className="text-gray-700" />
                                             <div className={`absolute bottom-0 right-0 left-0 h-1 ${difficultyPresentation?.colorClass ?? 'bg-slate-500'
                                                 }`} />
@@ -418,7 +418,7 @@ export function SongSearchModalView({
 
                                         <div className="flex-1 overflow-hidden">
                                             <div className="flex items-center gap-2 mb-1">
-                                                <span className={`text-[10px] font-black px-1.5 py-0.5 rounded text-white ${difficultyPresentation?.colorClass ?? 'bg-slate-500'
+                                                <span className={`text-[10px] font-black px-1.5 py-0.5 rounded-sm text-white ${difficultyPresentation?.colorClass ?? 'bg-slate-500'
                                                     }`}>
                                                     {difficultyPresentation?.shortLabel ?? song.difficulty}
                                                 </span>

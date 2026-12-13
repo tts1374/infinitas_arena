@@ -17,7 +17,7 @@ import { canUseEventUiAction, type EventUiAction } from "../services/event-actio
 
 const buttonOutline = "inline-flex min-h-9 items-center justify-center gap-1.5 rounded-[9px] border px-[13px] text-xs font-extrabold disabled:cursor-not-allowed disabled:opacity-40";
 const secondaryButton = `${buttonOutline} border-white/[0.12] bg-white/[0.045] text-zinc-200 hover:bg-white/10`;
-const primaryButton = "event-dock-primary inline-flex min-h-11 items-center justify-center gap-2 rounded-[10px] bg-gradient-to-br from-cyan-400 to-cyan-500 px-[22px] text-[13.5px] font-black tracking-wide text-[#051318] hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-[0.38]";
+const primaryButton = "event-dock-primary inline-flex min-h-11 items-center justify-center gap-2 rounded-[10px] bg-linear-to-br/srgb from-cyan-400 to-cyan-500 px-[22px] text-[13.5px] font-black tracking-wide text-[#051318] hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-[0.38]";
 const railPanel = "min-w-0 rounded-xl border border-white/[0.07] bg-[#1c1f26] px-[13px] py-3";
 const railHeading = "mb-2.5 flex items-center gap-[7px] text-[11px] font-black tracking-[0.07em] text-[#a1a9b8]";
 const manageButton = `${buttonOutline} w-full`;
@@ -53,14 +53,14 @@ function Troubleshooting({ details }: { details: string }) {
   return (
     <details className="mt-1.5">
       <summary className="w-fit cursor-pointer text-[11.5px] font-bold underline-offset-2 hover:underline">トラブルの詳細</summary>
-      <p className="mt-1.5 whitespace-pre-wrap break-words rounded-lg border border-white/[0.08] bg-black/35 px-2.5 py-2 font-mono text-[11px] [overflow-wrap:anywhere]">{details}</p>
+      <p className="mt-1.5 whitespace-pre-wrap wrap-break-word rounded-lg border border-white/[0.08] bg-black/35 px-2.5 py-2 font-mono text-[11px] [overflow-wrap:anywhere]">{details}</p>
     </details>
   );
 }
 
 function RoomError({ guidance, details, onClose }: { guidance: string; details: string; onClose?: () => void }) {
   return (
-    <section className="flex shrink-0 items-start gap-[11px] rounded-xl border border-red-400/[0.36] bg-gradient-to-r from-red-900/[0.52] to-red-950/[0.42] px-3.5 py-[11px] text-red-200">
+    <section className="flex shrink-0 items-start gap-[11px] rounded-xl border border-red-400/[0.36] bg-linear-to-r/srgb from-red-900/[0.52] to-red-950/[0.42] px-3.5 py-[11px] text-red-200">
       <CircleAlert size={17} aria-hidden="true" className="mt-0.5 shrink-0 text-red-300" />
       <div className="min-w-0 flex-1">
         <p role="alert" className="text-[13px] font-extrabold leading-snug text-red-100">{guidance}</p>
@@ -89,11 +89,11 @@ function SongHero({ title, chart, phase, roundHeading, caption, invalidated, gol
           <span className={`rounded-[5px] border px-2 py-0.5 text-[10.5px] font-black leading-tight tracking-[0.08em] ${gold ? "border-amber-400/40 bg-amber-400/[0.16] text-amber-200" : active ? "border-emerald-400/40 bg-emerald-400/[0.16] text-emerald-300" : "border-cyan-400/[0.36] bg-cyan-400/[0.16] text-cyan-300"}`}>{phase}</span>
           <span className="font-mono text-[11.5px] font-extrabold tracking-wide text-[#a1a9b8]">{roundHeading}</span>
         </div>
-        <h2 className="event-hero-title text-[19px] font-black italic leading-[1.15] tracking-[-0.02em] [overflow-wrap:anywhere] sm:text-2xl">{title}</h2>
+        <h2 className="event-hero-title text-[19px]/[1.15] font-black italic tracking-[-0.02em] [overflow-wrap:anywhere] sm:text-2xl">{title}</h2>
         <div className="mt-[7px] flex flex-wrap items-center gap-2 text-xs font-bold text-[#a1a9b8]">
           {chart ? <span data-difficulty={chart.difficulty} className={`event-hero-difficulty rounded-[5px] px-2 py-0.5 font-mono text-[11px] font-black leading-tight tracking-wide tabular-nums ${getDifficultyBadgeClass(chart.difficulty)}`}>{chart.playStyle} {getDifficultyBadgeLabel(chart.difficulty)} Lv.{chart.level ?? "-"}</span> : null}
           <span>{caption}</span>
-          {invalidated ? <span className="rounded bg-amber-400/10 px-1.5 py-0.5 text-amber-200">無効</span> : null}
+          {invalidated ? <span className="rounded-sm bg-amber-400/10 px-1.5 py-0.5 text-amber-200">無効</span> : null}
         </div>
       </div>
       {children}
@@ -116,7 +116,7 @@ function HeroGauge({ label, value, total, connected, remainder }: {
       </div>
       <span className="sr-only">{label} {value}/{total}人</span>
       <div role="progressbar" aria-label={label} aria-valuemin={0} aria-valuemax={total || 1} aria-valuenow={value} className="h-1.5 overflow-hidden rounded-full bg-white/[0.08]">
-        <div className="h-full rounded-full bg-gradient-to-r from-cyan-500 to-emerald-400" style={{ width: `${total ? 100 * value / total : 0}%` }} />
+        <div className="h-full rounded-full bg-linear-to-r/srgb from-cyan-500 to-emerald-400" style={{ width: `${total ? 100 * value / total : 0}%` }} />
       </div>
       <p className="flex flex-wrap justify-between gap-x-2 text-[11px] font-bold tabular-nums text-[#8490a1]"><span>接続中 {connected}人</span><strong className="text-amber-400">{remainder}</strong></p>
     </div>
@@ -311,17 +311,17 @@ export function EventRoomPage({ onReturnToEntry }: { onReturnToEntry: () => void
   return (
     <div id="visual-capture-root" className="event-room-shell flex h-full min-w-0 flex-col overflow-hidden text-white">
       {disconnectSeconds !== null ? (
-        <div className="flex shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-1 border-b border-amber-400/[0.55] bg-gradient-to-r from-amber-500/[0.24] to-amber-600/[0.14] px-3 py-2 text-xs text-amber-100 sm:px-5">
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-1 border-b border-amber-400/[0.55] bg-linear-to-r/srgb from-amber-500/[0.24] to-amber-600/[0.14] px-3 py-2 text-xs text-amber-100 sm:px-5">
           <strong className="inline-flex flex-wrap items-center gap-2 text-[13px] font-extrabold"><WifiOff size={16} aria-hidden="true" /><span className="sr-only">Host再接続待ち・残り {disconnectSeconds}秒</span><span aria-hidden="true">Host再接続待ち</span><span aria-hidden="true" className="rounded-md bg-amber-500 px-[9px] py-0.5 font-mono font-black tabular-nums text-[#1c1104]">残り {disconnectSeconds}秒</span></strong>
           <span className="font-semibold text-amber-200">結果は引き続き提出できます。進行・スキップは一時停止中です。</span>
         </div>
       ) : null}
       <header className="flex shrink-0 flex-col items-start justify-between gap-1.5 border-b border-white/[0.07] bg-[#16181e]/95 px-3 py-2.5 sm:flex-row sm:flex-wrap sm:items-center sm:gap-3 sm:px-5">
         <div className="flex min-w-0 flex-wrap items-center gap-x-[11px] gap-y-2">
-          <span className={`inline-flex shrink-0 items-center gap-[5px] rounded-[7px] border bg-gradient-to-br px-2.5 py-1 text-[11px] font-black leading-tight tracking-wide ${tournament ? "border-amber-400/[0.42] from-amber-400/[0.22] to-amber-500/[0.08] text-amber-200 shadow-[0_0_16px_#f59e0b1f]" : "border-cyan-400/[0.38] from-cyan-400/20 to-cyan-500/[0.08] text-cyan-100"}`}>
+          <span className={`inline-flex shrink-0 items-center gap-[5px] rounded-[7px] border bg-linear-to-br/srgb px-2.5 py-1 text-[11px] font-black leading-tight tracking-wide ${tournament ? "border-amber-400/[0.42] from-amber-400/[0.22] to-amber-500/[0.08] text-amber-200 shadow-[0_0_16px_#f59e0b1f]" : "border-cyan-400/[0.38] from-cyan-400/20 to-cyan-500/[0.08] text-cyan-100"}`}>
             {tournament ? <Trophy size={13} aria-hidden="true" /> : <Users size={13} aria-hidden="true" />}{mode}
           </span>
-          <h1 className="min-w-0 text-[15px] font-black leading-[1.2] tracking-tight [overflow-wrap:anywhere] sm:text-lg">{eventName}</h1>
+          <h1 className="min-w-0 text-[15px]/[1.2] font-black tracking-tight [overflow-wrap:anywhere] sm:text-lg">{eventName}</h1>
         </div>
         <div className="flex min-w-0 flex-wrap items-center gap-2">
           <span className={isHost ? `${metaPill} border-sky-400/[0.28] bg-sky-400/10 text-sky-100` : neutralMetaPill}>{isHost ? <Shield size={12} aria-hidden="true" /> : null}{role}</span>
@@ -419,7 +419,7 @@ export function EventRoomPage({ onReturnToEntry }: { onReturnToEntry: () => void
                     {summary.pendingNext > 0 ? <span className="text-amber-200">次曲から参加 {summary.pendingNext}人</span> : null}
                   </div>
                 </div>
-                <div className="event-player-grid custom-scrollbar grid max-h-96 min-h-16 auto-rows-max grid-cols-2 content-start gap-2 overflow-y-auto pr-1 focus-visible:outline focus-visible:-outline-offset-2 focus-visible:outline-cyan-400 lg:min-h-28 lg:max-h-none lg:flex-1 lg:grid-cols-4" tabIndex={0} aria-label="参加対象・接続・提出状況">
+                <div className="event-player-grid custom-scrollbar grid max-h-96 min-h-16 auto-rows-max grid-cols-2 content-start gap-2 overflow-y-auto pr-1 focus-visible:outline-3 focus-visible:-outline-offset-2 focus-visible:outline-cyan-400 lg:min-h-28 lg:max-h-none lg:flex-1 lg:grid-cols-4" tabIndex={0} aria-label="参加対象・接続・提出状況">
                   {participants.length === 0 ? (
                     <p className="col-span-full rounded-xl border border-dashed border-white/15 px-3 py-5 text-sm text-zinc-400">参加者はいません。{isHost ? "Hostは待機または終了できます。" : ""}</p>
                   ) : participants.map((player) => (
@@ -454,9 +454,9 @@ export function EventRoomPage({ onReturnToEntry }: { onReturnToEntry: () => void
                   {state.resultRounds.map((round, index) => (
                     <li key={round.round_id}>
                     <button type="button" aria-pressed={viewedRoundId === round.round_id} data-current={!viewedRound && roundResult && !showOverall && snapshot.latest_result?.round_id === round.round_id} onClick={() => viewRound(round.round_id)} className="flex w-full items-center gap-2 rounded-[9px] border border-white/[0.07] bg-[#13151a] px-2.5 py-2 text-left hover:border-cyan-400/40 aria-pressed:border-cyan-400/40 aria-pressed:bg-cyan-400/[0.12] data-[current=true]:border-cyan-400/40 data-[current=true]:bg-cyan-400/[0.12]">
-                        <span aria-label={`第${index + 1}曲`} className="shrink-0 rounded bg-cyan-400/[0.12] px-1.5 py-0.5 font-mono text-[10.5px] font-black tabular-nums text-cyan-300">R{String(index + 1).padStart(2, "0")}</span>
+                        <span aria-label={`第${index + 1}曲`} className="shrink-0 rounded-sm bg-cyan-400/[0.12] px-1.5 py-0.5 font-mono text-[10.5px] font-black tabular-nums text-cyan-300">R{String(index + 1).padStart(2, "0")}</span>
                         <span className="min-w-0 flex-1 text-xs font-bold [overflow-wrap:anywhere]">{eventChartLabel(round.chart)}</span>
-                        {round.invalidated_at ? <span className="shrink-0 rounded bg-amber-400/10 px-1.5 py-0.5 text-xs text-amber-200">無効</span> : <ChevronRight size={14} aria-hidden="true" className="shrink-0 text-zinc-400" />}
+                        {round.invalidated_at ? <span className="shrink-0 rounded-sm bg-amber-400/10 px-1.5 py-0.5 text-xs text-amber-200">無効</span> : <ChevronRight size={14} aria-hidden="true" className="shrink-0 text-zinc-400" />}
                       </button>
                     </li>
                   ))}
@@ -485,7 +485,7 @@ export function EventRoomPage({ onReturnToEntry }: { onReturnToEntry: () => void
           </aside>
         </div>
 
-        <footer className="event-main-action flex shrink-0 flex-wrap items-center justify-between gap-x-3.5 gap-y-2 border-t border-white/[0.12] bg-gradient-to-b from-[#1a1d24] to-[#15171d] px-3 py-2.5 shadow-[0_-8px_24px_#0006] lg:col-start-1 lg:row-start-2 lg:px-[18px] lg:py-[11px]">
+        <footer className="event-main-action flex shrink-0 flex-wrap items-center justify-between gap-x-3.5 gap-y-2 border-t border-white/[0.12] bg-linear-to-b/srgb from-[#1a1d24] to-[#15171d] px-3 py-2.5 shadow-[0_-8px_24px_#0006] lg:col-start-1 lg:row-start-2 lg:px-[18px] lg:py-[11px]">
           <div className="min-w-0 flex-1 basis-full text-[12.5px] font-semibold leading-snug text-[#a1a9b8] sm:basis-0">
             <p>{guide}</p>
             {blocker ? <p className="font-bold text-amber-200">{blocker}</p> : null}

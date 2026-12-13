@@ -99,7 +99,7 @@ export function EventCreateModal({
                   setValidationMessage(null);
                   setSettings((current) => ({ ...current, event_name: eventName }));
                 }}
-                className="w-full rounded-xl border border-white/10 bg-[#1e1e1e] p-3 text-white outline-none focus:border-amber-400"
+                className="w-full rounded-xl border border-white/10 bg-[#1e1e1e] p-3 text-white outline-hidden focus:border-amber-400"
               />
               <p className="text-right text-[11px] text-gray-500">{settings.event_name.length}/{HOST_EVENT_NAME_MAX_LENGTH}</p>
             </section>
@@ -161,7 +161,7 @@ export function EventCreateModal({
                     setValidationMessage(null);
                     setSettings((current) => ({ ...current, join_code: joinCode }));
                   }}
-                  className="w-full rounded-xl border border-white/10 bg-[#1e1e1e] p-3 pr-12 font-mono uppercase text-white outline-none focus:border-amber-400"
+                  className="w-full rounded-xl border border-white/10 bg-[#1e1e1e] p-3 pr-12 font-mono uppercase text-white outline-hidden focus:border-amber-400"
                 />
                 <button type="button" onClick={() => setShowJoinCode((current) => !current)} aria-label={showJoinCode ? "参加コードを隠す" : "参加コードを表示"} className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-500 hover:text-white">
                   {showJoinCode ? <EyeOff size={18} /> : <Eye size={18} />}

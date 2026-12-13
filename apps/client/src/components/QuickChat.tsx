@@ -142,7 +142,7 @@ export function QuickChat({ available, disabledReason, messages, onSubmit }: Qui
                   return phrase ? (
                     <span
                       key={`${phraseId}-${index}`}
-                      className="whitespace-nowrap rounded bg-cyan-500/20 px-1.5 py-0.5 text-[11px] text-cyan-400"
+                      className="whitespace-nowrap rounded-sm bg-cyan-500/20 px-1.5 py-0.5 text-[11px] text-cyan-400"
                     >
                       {phrase.text}
                     </span>

@@ -229,7 +229,7 @@ export default function RoomBPL({
                             <span className="font-mono font-bold text-cyan-500 text-xs truncate max-w-[120px]">{roomId || '-'}</span>
                             <button
                                 onClick={handleCopyRoomId}
-                                className="text-gray-500 hover:text-cyan-400 transition-colors flex-shrink-0"
+                                className="text-gray-500 hover:text-cyan-400 transition-colors shrink-0"
                             >
                                 {copiedId ? <Check size={12} /> : <Copy size={12} />}
                             </button>
@@ -242,7 +242,7 @@ export default function RoomBPL({
                                 <span className="font-mono font-bold text-amber-500/50 text-sm tracking-[0.2em] truncate">{maskedJoinCode}</span>
                                 <button
                                     onClick={handleCopyJoinCode}
-                                    className="text-gray-500 hover:text-amber-400 transition-colors flex-shrink-0"
+                                    className="text-gray-500 hover:text-amber-400 transition-colors shrink-0"
                                 >
                                     {copiedCode ? <Check size={12} /> : <Copy size={12} />}
                                 </button>
@@ -267,7 +267,7 @@ export default function RoomBPL({
 
                 {/* 上部：BPLシリーズ ロゴ風ヘッダー */}
                 <header className="flex justify-center mb-6">
-                    <div className="flex items-center gap-6 bg-gradient-to-b from-[#252526] to-transparent px-12 py-4 rounded-b-3xl border-x border-b border-white/5">
+                    <div className="flex items-center gap-6 bg-linear-to-b/srgb from-[#252526] to-transparent px-12 py-4 rounded-b-3xl border-x border-b border-white/5">
                         <div className="text-right">
                             <p className="text-[10px] font-black text-cyan-500 uppercase tracking-[0.3em]">Battle Mode</p>
                             <h2 className="text-2xl font-black italic tracking-tighter whitespace-nowrap">{battleModeLabel || '-'}</h2>
@@ -296,7 +296,7 @@ export default function RoomBPL({
                             </div>
                         ) : null}
                         <div className={`h-[320px] rounded-3xl border-4 relative overflow-hidden flex flex-col items-center justify-center transition-all ${leftPlayer.isReady
-                            ? (roomStatus === 'SELECTING' && currentTurn % 2 === 0 ? 'bg-cyan-500/20 border-white shadow-[0_0_80px_rgba(6,182,212,0.4)] ring-4 ring-cyan-500 ring-opacity-50' : 'bg-cyan-500/10 border-cyan-500 shadow-[0_0_50px_rgba(6,182,212,0.2)]')
+                            ? (roomStatus === 'SELECTING' && currentTurn % 2 === 0 ? 'bg-cyan-500/20 border-white shadow-[0_0_80px_rgba(6,182,212,0.4)] ring-4 ring-cyan-500/50' : 'bg-cyan-500/10 border-cyan-500 shadow-[0_0_50px_rgba(6,182,212,0.2)]')
                             : 'bg-[#252526] border-white/10'
                             }`}>
                             {roomStatus === 'SELECTING' && currentTurn % 2 === 0 && (
@@ -344,7 +344,7 @@ export default function RoomBPL({
                             </div>
                         ) : null}
                         <div className={`h-[320px] rounded-3xl border-4 relative overflow-hidden flex flex-col items-center justify-center transition-all ${rightPlayer.isReady
-                            ? (roomStatus === 'SELECTING' && currentTurn % 2 === 1 ? 'bg-amber-500/20 border-white shadow-[0_0_80px_rgba(245,158,11,0.4)] ring-4 ring-amber-500 ring-opacity-50' : 'bg-amber-500/10 border-amber-500 shadow-[0_0_50px_rgba(245,158,11,0.2)]')
+                            ? (roomStatus === 'SELECTING' && currentTurn % 2 === 1 ? 'bg-amber-500/20 border-white shadow-[0_0_80px_rgba(245,158,11,0.4)] ring-4 ring-amber-500/50' : 'bg-amber-500/10 border-amber-500 shadow-[0_0_50px_rgba(245,158,11,0.2)]')
                             : 'bg-[#252526] border-white/10'
                             }`}>
                             {roomStatus === 'SELECTING' && currentTurn % 2 === 1 && (
@@ -459,7 +459,7 @@ export default function RoomBPL({
                                 {roomStatus === 'SELECTING' ? 'SELECTING...' : (isHost ? 'START MATCH' : (isReady ? 'CANCEL READY' : 'READY UP'))}
                             </button>
                             {showStartBlockedReason ? (
-                                <p id="bpl-start-blocked-reason" className="break-words text-xs font-bold text-amber-200">
+                                <p id="bpl-start-blocked-reason" className="wrap-break-word text-xs font-bold text-amber-200">
                                     {startBlockedReason}
                                 </p>
                             ) : null}
@@ -733,7 +733,7 @@ export default function RoomBPL({
                 {
                     roomStatus === 'CLOSED' && (
                         <div className="fixed inset-0 z-[120] bg-[#050505] flex flex-col p-10 animate-in fade-in duration-1000 overflow-hidden">
-                            <div className="absolute inset-0 bg-gradient-to-t from-cyan-950/20 to-transparent pointer-events-none" />
+                            <div className="absolute inset-0 bg-linear-to-t/srgb from-cyan-950/20 to-transparent pointer-events-none" />
 
                             <header className="flex justify-between items-start mb-12 relative">
                                 <div className="flex flex-col gap-6">
@@ -742,7 +742,7 @@ export default function RoomBPL({
                                         <div className="h-10 w-[2px] bg-white/20" />
                                         <span className="text-xl font-bold text-gray-500 tracking-[0.4em] uppercase">{closeReason}</span>
                                     </div>
-                                    <h2 className="text-5xl font-black italic tracking-tighter text-transparent bg-clip-text bg-gradient-to-b from-white to-gray-600 leading-tight uppercase">FINAL RESULT</h2>
+                                    <h2 className="text-5xl font-black italic tracking-tighter text-transparent bg-clip-text bg-linear-to-b/srgb from-white to-gray-600 leading-tight uppercase">FINAL RESULT</h2>
                                 </div>
                                 <div className="text-right">
                                     <p className="text-[10px] font-black text-cyan-500 uppercase tracking-[0.5em] mb-2">Official League Record</p>
@@ -827,10 +827,10 @@ export default function RoomBPL({
                                             </div>
                                             <div className="space-y-1">
                                                 {['1', '2'].map(pid => (
-                                                    <div key={pid} className={`flex justify-between items-center px-2 py-1 rounded ${item.winnerId === pid ? 'bg-cyan-500/10 border border-cyan-500/30' : 'bg-white/5 border border-transparent'}`}>
+                                                    <div key={pid} className={`flex justify-between items-center px-2 py-1 rounded-sm ${item.winnerId === pid ? 'bg-cyan-500/10 border border-cyan-500/30' : 'bg-white/5 border border-transparent'}`}>
                                                         <div className="flex items-center gap-2">
                                                             <span className={`text-[9px] font-black ${item.winnerId === pid ? 'text-cyan-400' : 'text-gray-500'}`}>P{pid}</span>
-                                                            {item.winnerId === pid && <span className="bg-cyan-500 text-black px-1 rounded text-[7px] font-black italic">WIN</span>}
+                                                            {item.winnerId === pid && <span className="bg-cyan-500 text-black px-1 rounded-sm text-[7px] font-black italic">WIN</span>}
                                                         </div>
                                                         <span className={`font-mono font-bold text-[11px] ${item.winnerId === pid ? 'text-cyan-400' : 'text-gray-400'}`}>{item.scores[pid]}</span>
                                                     </div>

@@ -671,7 +671,7 @@ export function SettingsPage({ roomJoined, onNavigateToLobby }: SettingsPageProp
             <h2 className="text-sm font-black uppercase tracking-widest text-gray-400">プレイヤー情報</h2>
           </div>
 
-          <div className="max-w-md space-y-2">
+          <div className="max-w-md">
             <label htmlFor="settings-dj-name" className="text-[10px] font-black uppercase text-gray-500">DJ NAME</label>
             <input
               id="settings-dj-name"
@@ -689,7 +689,7 @@ export function SettingsPage({ roomJoined, onNavigateToLobby }: SettingsPageProp
               aria-invalid={displayNameError !== null}
               aria-describedby={displayNameError ? "settings-dj-name-hint settings-dj-name-error" : "settings-dj-name-hint"}
               placeholder="DJNAME"
-              className={`w-full scroll-mt-20 rounded-xl border bg-[#252526] p-4 font-bold text-white outline-none transition-all placeholder:text-gray-600 ${
+              className={`mt-2 w-full scroll-mt-20 rounded-xl border bg-[#252526] p-4 font-bold text-white outline-hidden transition-all placeholder:text-gray-600 ${
                 displayNameError
                   ? focusedErrorField === "display_name"
                     ? "border-red-500 ring-2 ring-red-500/30"
@@ -697,11 +697,11 @@ export function SettingsPage({ roomJoined, onNavigateToLobby }: SettingsPageProp
                   : "border-white/10 focus:border-cyan-500"
               }`}
             />
-            <p id="settings-dj-name-hint" className="text-xs text-gray-400">
+            <p id="settings-dj-name-hint" className="mt-2 text-xs text-gray-400">
               半角6文字以内で、英数字と . - * &amp; ! ? # $ が使えます。
             </p>
             {displayNameError ? (
-              <p id="settings-dj-name-error" className="text-sm font-semibold text-red-400">{displayNameError}</p>
+              <p id="settings-dj-name-error" className="mt-2 text-sm font-semibold text-red-400">{displayNameError}</p>
             ) : null}
           </div>
         </section>
@@ -740,7 +740,7 @@ export function SettingsPage({ roomJoined, onNavigateToLobby }: SettingsPageProp
             ))}
           </div>
 
-          <div className="space-y-3">
+          <div className="[&>*+*]:mt-3">
             <label htmlFor="settings-source-input" className="text-xs font-bold text-gray-300">
               {activeOption.usesDirectory ? activeOption.directoryLabel : activeOption.portLabel}
             </label>
@@ -762,7 +762,7 @@ export function SettingsPage({ roomJoined, onNavigateToLobby }: SettingsPageProp
                   aria-invalid={validationProblem !== null}
                   aria-describedby={validationProblem ? "settings-source-hint settings-source-error" : "settings-source-hint"}
                   placeholder={activeOption.directoryPlaceholder}
-                  className={`min-w-0 flex-1 scroll-mt-20 rounded-xl border bg-[#151515] px-4 py-3 text-sm font-mono text-gray-300 outline-none placeholder:text-gray-600 disabled:cursor-not-allowed disabled:opacity-70 ${
+                  className={`min-w-0 flex-1 scroll-mt-20 rounded-xl border bg-[#151515] px-4 py-3 text-sm font-mono text-gray-300 outline-hidden placeholder:text-gray-600 disabled:cursor-not-allowed disabled:opacity-70 ${
                     validationProblem
                       ? focusedErrorField === "source_directory"
                         ? "border-red-500 ring-2 ring-red-500/30"
@@ -806,7 +806,7 @@ export function SettingsPage({ roomJoined, onNavigateToLobby }: SettingsPageProp
                   aria-invalid={validationProblem !== null}
                   aria-describedby={validationProblem ? "settings-source-hint settings-source-error" : "settings-source-hint"}
                   placeholder={String(DAKEN_COUNTER_V3_DEFAULT_PORT)}
-                  className={`w-full scroll-mt-20 rounded-xl border bg-[#151515] px-4 py-3 text-sm font-mono text-gray-300 outline-none placeholder:text-gray-600 disabled:cursor-not-allowed disabled:opacity-70 ${
+                  className={`w-full scroll-mt-20 rounded-xl border bg-[#151515] px-4 py-3 text-sm font-mono text-gray-300 outline-hidden placeholder:text-gray-600 disabled:cursor-not-allowed disabled:opacity-70 ${
                     validationProblem
                       ? focusedErrorField === "source_port"
                         ? "border-red-500 ring-2 ring-red-500/30"
@@ -967,7 +967,7 @@ export function SettingsPage({ roomJoined, onNavigateToLobby }: SettingsPageProp
                       } ${roomJoined ? "cursor-not-allowed opacity-70" : ""}`}
                     >
                       <div
-                        className={`h-5 w-5 shrink-0 rounded border flex items-center justify-center transition-colors ${
+                        className={`h-5 w-5 shrink-0 rounded-sm border flex items-center justify-center transition-colors ${
                           isOwned
                             ? "border-cyan-500 bg-cyan-500 text-black"
                             : "border-white/20 bg-black/50"
@@ -1154,7 +1154,7 @@ export function SettingsPage({ roomJoined, onNavigateToLobby }: SettingsPageProp
                       setFeedbackDraft((current) => ({ ...current, category: nextCategory }));
                       setFeedbackProblem(null);
                     }}
-                    className="w-full rounded-xl border border-white/10 bg-[#1e1e1e] p-3 text-sm font-bold text-white outline-none transition-all focus:border-cyan-500"
+                    className="w-full rounded-xl border border-white/10 bg-[#1e1e1e] p-3 text-sm font-bold text-white outline-hidden transition-all focus:border-cyan-500"
                   >
                     <option value="bug">不具合報告</option>
                     <option value="feature">改善要望</option>
@@ -1174,7 +1174,7 @@ export function SettingsPage({ roomJoined, onNavigateToLobby }: SettingsPageProp
                       setFeedbackDraft((current) => ({ ...current, title: nextTitle }));
                       setFeedbackProblem(null);
                     }}
-                    className="w-full rounded-xl border border-white/10 bg-[#1e1e1e] p-4 text-sm font-bold text-white outline-none transition-all placeholder:text-gray-600 focus:border-cyan-500"
+                    className="w-full rounded-xl border border-white/10 bg-[#1e1e1e] p-4 text-sm font-bold text-white outline-hidden transition-all placeholder:text-gray-600 focus:border-cyan-500"
                   />
                 </div>
 
@@ -1459,7 +1459,7 @@ function FeedbackTextarea({
         onChange={(event) => {
           onChange(event.currentTarget.value);
         }}
-        className="w-full rounded-xl border border-white/10 bg-[#1e1e1e] p-4 text-sm text-white outline-none transition-all placeholder:text-gray-600 focus:border-cyan-500"
+        className="w-full rounded-xl border border-white/10 bg-[#1e1e1e] p-4 text-sm text-white outline-hidden transition-all placeholder:text-gray-600 focus:border-cyan-500"
       />
     </div>
   );

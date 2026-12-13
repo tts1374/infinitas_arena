@@ -1,5 +1,6 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
+import tailwindcss from "@tailwindcss/vite";
 
 const repoRoot = new URL("../..", import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1");
 const landingEntry = new URL("./index.html", import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1");
@@ -7,7 +8,7 @@ const joinEntry = new URL("./join/index.html", import.meta.url).pathname.replace
 
 export default defineConfig({
   base: process.env.VITE_WEB_BASE ?? "/",
-  plugins: [react()],
+  plugins: [react(), tailwindcss()],
   server: {
     fs: {
       allow: [repoRoot],

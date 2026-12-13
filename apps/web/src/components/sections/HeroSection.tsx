@@ -12,19 +12,19 @@ const heroBplFallback = `<svg xmlns="http://www.w3.org/2000/svg" width="600" hei
 
 export const HeroSection: FC<HeroSectionProps> = ({ onHowToClick }) => (
   <section className="relative mx-auto flex max-w-7xl flex-col items-center justify-between gap-12 overflow-hidden px-6 pb-32 pt-24 lg:flex-row">
-    <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_top_right,_var(--tw-gradient-stops))] from-cyan-900/20 via-[#111116] to-[#111116]"></div>
+    <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_top_right,#164e6333,#111116,#111116)]"></div>
     <div className="pointer-events-none absolute left-1/2 top-1/2 h-[800px] w-[800px] -translate-x-1/2 -translate-y-1/2 rounded-full bg-cyan-500/5 blur-[120px]"></div>
 
     <div className="relative z-10 flex w-full flex-1 flex-col items-start text-left lg:w-1/2">
-      <div className="mb-8 inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/5 px-3 py-1 text-sm font-bold uppercase tracking-widest text-cyan-400 backdrop-blur">
+      <div className="mb-8 inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/5 px-3 py-1 text-sm font-bold uppercase tracking-widest text-cyan-400 backdrop-blur-sm">
         <Activity size={16} className="text-cyan-400" />
         <span className="text-xs">INFINITAS専用非公式オンライン対戦プラットフォーム</span>
       </div>
 
-      <h1 className="mb-6 text-5xl font-black leading-tight tracking-tighter drop-shadow-[0_0_15px_rgba(6,182,212,0.5)] md:text-7xl">
+      <h1 className="mb-6 text-5xl/tight font-black tracking-tighter drop-shadow-[0_0_15px_rgba(6,182,212,0.5)] md:text-7xl">
         INFINITASに、
         <br />
-        <span className="bg-gradient-to-r from-cyan-300 to-blue-400 bg-clip-text text-transparent drop-shadow-sm">
+        <span className="bg-linear-to-r/srgb from-cyan-300 to-blue-400 bg-clip-text text-transparent drop-shadow-xs">
           熱狂のオンライン対戦
         </span>
         を。

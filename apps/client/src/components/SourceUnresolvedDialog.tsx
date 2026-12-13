@@ -45,7 +45,7 @@ function renderChartInfoBlock(
       <p className="mb-3 text-[10px] font-black uppercase tracking-[0.3em] text-cyan-300">{label}</p>
       <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-2 text-sm text-gray-200">
         <dt className="text-gray-400">曲名</dt>
-        <dd className="break-words font-semibold">{chart.title}</dd>
+        <dd className="wrap-break-word font-semibold">{chart.title}</dd>
         <dt className="text-gray-400">プレイスタイル</dt>
         <dd className="font-semibold">{chart.playStyle}</dd>
         <dt className="text-gray-400">難易度</dt>

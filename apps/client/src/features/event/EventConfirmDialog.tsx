@@ -68,7 +68,7 @@ export function EventConfirmDialog({ title, description, impact, confirmLabel, t
         onCancel();
       }}
     >
-      <div aria-hidden="true" className={`h-[3px] bg-gradient-to-r ${colors.line}`} />
+      <div aria-hidden="true" className={`h-[3px] bg-linear-to-r/srgb ${colors.line}`} />
       <div className="flex items-start gap-3.5 px-4 pb-[18px] pt-4 sm:px-[22px] sm:pt-[17px]">
         <span className={`grid size-[42px] shrink-0 place-items-center rounded-[11px] border ${colors.icon}`}><Icon size={21} aria-hidden="true" /></span>
         <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">
@@ -81,11 +81,11 @@ export function EventConfirmDialog({ title, description, impact, confirmLabel, t
         </div>
       </div>
       <div className="flex flex-wrap justify-end gap-2 border-t border-white/[0.07] bg-[#16181f] px-4 py-3 sm:px-5">
-        <button ref={cancelRef} type="button" className="min-h-10 rounded-[9px] border border-white/[0.16] bg-white/[0.04] px-4 text-xs font-bold hover:bg-white/10 focus-visible:outline focus-visible:outline-offset-2 focus-visible:outline-cyan-300" onClick={onCancel}>キャンセル</button>
+        <button ref={cancelRef} type="button" className="min-h-10 rounded-[9px] border border-white/[0.16] bg-white/[0.04] px-4 text-xs font-bold hover:bg-white/10 focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-cyan-300" onClick={onCancel}>キャンセル</button>
         <button
           type="button"
           disabled={disabled}
-          className={`min-h-10 rounded-[9px] bg-gradient-to-br px-[18px] text-xs font-black hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40 ${colors.confirm}`}
+          className={`min-h-10 rounded-[9px] bg-linear-to-br/srgb px-[18px] text-xs font-black hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40 ${colors.confirm}`}
           onClick={() => {
             if (disabled || committedRef.current) return;
             committedRef.current = true;

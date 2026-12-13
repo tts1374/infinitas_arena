@@ -1,15 +1,16 @@
-@tailwind base;
-@tailwind components;
-@tailwind utilities;
+@import "tailwindcss";
+@import "./tailwind-compat.css";
 
-:root {
-  color-scheme: dark;
-}
+@layer base {
+  :root {
+    color-scheme: dark;
+  }
 
-body {
-  margin: 0;
-  background-color: #111116;
-  color: #ffffff;
+  body {
+    margin: 0;
+    background-color: #111116;
+    color: #ffffff;
+  }
 }
 
 .hero-perspective {

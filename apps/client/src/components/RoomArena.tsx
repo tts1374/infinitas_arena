@@ -306,7 +306,7 @@ export default function RoomArena({
                                                 <h4 className="font-black italic text-xl tracking-tight text-white">{p.name}</h4>
                                             </div>
                                         </div>
-                                        <div className={`px-4 py-1 rounded font-black italic tracking-widest text-xs ${playerStatus[p.id] === 'PLAYED' ? 'bg-green-500 text-black' :
+                                        <div className={`px-4 py-1 rounded-sm font-black italic tracking-widest text-xs ${playerStatus[p.id] === 'PLAYED' ? 'bg-green-500 text-black' :
                                             playerStatus[p.id] === 'SKIPPED' ? 'bg-gray-700 text-white' :
                                                 playerStatus[p.id] === 'TIMEOUT' ? 'bg-red-900 text-white' :
                                                     'bg-white/10 text-gray-600'
@@ -478,7 +478,7 @@ export default function RoomArena({
                                         </div>
                                         <div className="text-center">
                                             <p className="text-5xl font-black italic tracking-tighter leading-none mb-1">{formatRankLabel(rank)}</p>
-                                            <p className="max-w-[180px] text-xl font-black italic text-white uppercase leading-tight whitespace-normal break-words line-clamp-2">{p.name}</p>
+                                            <p className="max-w-[180px] text-xl font-black italic text-white uppercase leading-tight whitespace-normal wrap-break-word line-clamp-2">{p.name}</p>
                                         </div>
                                         <div className="w-full h-[1px] bg-white/10 mt-2" />
                                         <div className="flex flex-col items-center">
@@ -528,7 +528,7 @@ export default function RoomArena({
                                         <span className="text-[8px] font-black text-gray-500 uppercase">Room ID</span>
                                         <div className="flex items-center gap-1.5 w-full">
                                             <span className="font-mono font-bold text-cyan-400 text-[10px] truncate">{shortRoomId}</span>
-                                            <button onClick={handleCopyRoomId} className="text-gray-600 hover:text-cyan-400 transition-colors flex-shrink-0">
+                                            <button onClick={handleCopyRoomId} className="text-gray-600 hover:text-cyan-400 transition-colors shrink-0">
                                                 {copiedId ? <Check size={10} /> : <Copy size={10} />}
                                             </button>
                                         </div>
@@ -590,7 +590,7 @@ export default function RoomArena({
                                             <span className="font-mono font-bold text-cyan-500 text-[10px] truncate">{shortRoomId}</span>
                                             <button
                                                 onClick={handleCopyRoomId}
-                                                className="text-gray-600 hover:text-cyan-400 transition-colors flex-shrink-0"
+                                                className="text-gray-600 hover:text-cyan-400 transition-colors shrink-0"
                                                 title="ルームIDをコピー"
                                             >
                                                 {copiedId ? <Check size={12} /> : <Copy size={12} />}
@@ -682,7 +682,7 @@ export default function RoomArena({
                                     ) : null}
                                     {hasPicked && (
                                         <div className="mt-4 p-4 bg-black/40 rounded-xl border border-white/5 flex items-center gap-4">
-                                            <div className="w-12 h-12 bg-white/5 rounded border border-white/10 flex items-center justify-center">
+                                            <div className="w-12 h-12 bg-white/5 rounded-sm border border-white/10 flex items-center justify-center">
                                                 <Music size={24} className="text-gray-600" />
                                             </div>
                                             <div className="flex-1 overflow-hidden">
@@ -811,7 +811,7 @@ export default function RoomArena({
                                     </div>
                                     <div className="grid grid-cols-2 gap-1">
                                         {['1', '2', '3', '4'].map(pid => (
-                                            <div key={pid} className={`flex justify-between items-center px-1.5 py-1 rounded ${item.winnerId === pid ? 'bg-cyan-500/10 border border-cyan-500/30' : 'bg-white/5 border border-transparent'}`}>
+                                            <div key={pid} className={`flex justify-between items-center px-1.5 py-1 rounded-sm ${item.winnerId === pid ? 'bg-cyan-500/10 border border-cyan-500/30' : 'bg-white/5 border border-transparent'}`}>
                                                 <span className={`text-[8px] font-black ${item.winnerId === pid ? 'text-cyan-400' : 'text-gray-600'}`}>P{pid}</span>
                                                 <span className={`font-mono font-bold text-[10px] ${item.winnerId === pid ? 'text-cyan-400' : 'text-gray-500'}`}>{item.scores[pid]}</span>
                                             </div>
@@ -844,7 +844,7 @@ export default function RoomArena({
                 </section>
 
                 {showStartBlockedReason ? (
-                    <p id="arena-start-blocked-reason" className="break-words rounded-xl border border-amber-500/20 bg-amber-500/5 p-4 text-xs font-bold text-amber-200">
+                    <p id="arena-start-blocked-reason" className="wrap-break-word rounded-xl border border-amber-500/20 bg-amber-500/5 p-4 text-xs font-bold text-amber-200">
                         {startBlockedReason}
                     </p>
                 ) : roomStatus === 'WAITING' && !isHost ? (

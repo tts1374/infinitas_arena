@@ -152,7 +152,7 @@ export function UpdaterGateDialog({ snapshot, onStartUpdate }: UpdaterGateDialog
           {failureDetail?.trim() ? (
             <details className="mt-4 rounded-xl border border-white/10 px-4 py-3 text-left text-xs text-gray-300">
               <summary className="cursor-pointer">トラブルの詳細</summary>
-              <p className="mt-2 whitespace-pre-wrap break-words">{failureDetail}</p>
+              <p className="mt-2 whitespace-pre-wrap wrap-break-word">{failureDetail}</p>
             </details>
           ) : null}
         </div>
@@ -191,7 +191,7 @@ export function UpdaterGateDialog({ snapshot, onStartUpdate }: UpdaterGateDialog
 
             <div className="mt-4 h-2 overflow-hidden rounded-full bg-white/10">
               <div
-                className={`h-full rounded-full bg-gradient-to-r from-cyan-400 via-cyan-300 to-white ${progressPercent === null ? "animate-pulse" : ""}`}
+                className={`h-full rounded-full bg-linear-to-r/srgb from-cyan-400 via-cyan-300 to-white ${progressPercent === null ? "animate-pulse" : ""}`}
                 style={{ width: progressWidth }}
               />
             </div>

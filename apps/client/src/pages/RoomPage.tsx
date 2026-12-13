@@ -670,7 +670,7 @@ function DebugRoundPanel(props: {
             min={0}
             value={metricValue}
             onChange={(event) => onMetricValueChange(event.currentTarget.value)}
-            className="w-full rounded-xl border border-white/10 bg-black/30 px-4 py-3 text-white outline-none"
+            className="w-full rounded-xl border border-white/10 bg-black/30 px-4 py-3 text-white outline-hidden"
           />
         </label>
         <button
@@ -1670,7 +1670,7 @@ export function RoomPage() {
     includeJoinCodeInXShare && joinCodeLabel.trim().length > 0 ? joinCodeLabel.trim() : null;
   const xShareText = buildXShareText(shareRoomName, shareJoinPageUrl, shareJoinCode);
   const publicSharePanel: ReactNode = canShowSharePanel ? (
-    <div className="rounded-2xl border border-cyan-400/30 bg-[#10151d]/95 p-4 shadow-[0_14px_36px_rgba(0,0,0,0.55)] backdrop-blur-sm">
+    <div className="rounded-2xl border border-cyan-400/30 bg-[#10151d]/95 p-4 shadow-[0_14px_36px_rgba(0,0,0,0.55)] backdrop-blur-xs">
       <div className="mb-3 flex items-center justify-between">
         <p className="inline-flex items-center gap-2 text-[10px] font-black uppercase tracking-[0.24em] text-cyan-200">
           <Share2 size={12} />
@@ -2813,7 +2813,7 @@ export function RoomPage() {
 
       {autoRematchPanelVisible ? (
         <div className="pointer-events-none fixed bottom-4 left-0 right-0 z-[145] px-4 md:left-auto md:right-4 md:w-[min(460px,calc(100vw-2rem))]">
-          <div className="pointer-events-auto rounded-2xl border border-cyan-500/30 bg-[#0d1820]/95 p-4 shadow-[0_16px_48px_rgba(0,0,0,0.45)] backdrop-blur-sm">
+          <div className="pointer-events-auto rounded-2xl border border-cyan-500/30 bg-[#0d1820]/95 p-4 shadow-[0_16px_48px_rgba(0,0,0,0.45)] backdrop-blur-xs">
             <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
               <div className="space-y-1">
                 <p className="text-[10px] font-black uppercase tracking-[0.25em] text-cyan-300">Auto Rematch</p>
@@ -2870,13 +2870,13 @@ export function RoomPage() {
             <button
               type="button"
               onClick={() => setShowRoomAudioMenu((current) => !current)}
-              className="flex items-center gap-2 rounded-xl border border-white/15 bg-[#111112]/90 px-3 py-2 text-[11px] font-black uppercase tracking-[0.2em] text-gray-200 shadow-[0_12px_24px_rgba(0,0,0,0.45)] backdrop-blur-sm transition-all hover:border-cyan-400/40 hover:text-cyan-200"
+              className="flex items-center gap-2 rounded-xl border border-white/15 bg-[#111112]/90 px-3 py-2 text-[11px] font-black uppercase tracking-[0.2em] text-gray-200 shadow-[0_12px_24px_rgba(0,0,0,0.45)] backdrop-blur-xs transition-all hover:border-cyan-400/40 hover:text-cyan-200"
             >
               <Volume2 size={14} />
               Room Audio
             </button>
             {showRoomAudioMenu ? (
-              <div className="absolute right-0 mt-2 w-[320px] rounded-2xl border border-white/10 bg-[#161618]/95 p-4 shadow-[0_20px_40px_rgba(0,0,0,0.55)] backdrop-blur-sm">
+              <div className="absolute right-0 mt-2 w-[320px] rounded-2xl border border-white/10 bg-[#161618]/95 p-4 shadow-[0_20px_40px_rgba(0,0,0,0.55)] backdrop-blur-xs">
                 <p className="text-[10px] font-black uppercase tracking-[0.3em] text-gray-500">Audio Override</p>
                 <button
                   type="button"
@@ -2978,7 +2978,7 @@ export function RoomPage() {
                   <div className="mt-4 flex flex-col gap-3 md:flex-row md:items-end">
                     <label className="flex-1 space-y-2 text-sm font-bold text-gray-300">
                       <span>Metric value</span>
-                      <input type="number" min={0} value={metricValue} onChange={(event) => setMetricValue(event.currentTarget.value)} className="w-full rounded-xl border border-white/10 bg-white/5 px-4 py-3 text-white outline-none" />
+                      <input type="number" min={0} value={metricValue} onChange={(event) => setMetricValue(event.currentTarget.value)} className="w-full rounded-xl border border-white/10 bg-white/5 px-4 py-3 text-white outline-hidden" />
                     </label>
                     <button type="button" onClick={submitManualResult} className="rounded-2xl bg-cyan-500 px-5 py-3 text-sm font-black uppercase tracking-[0.25em] text-black transition-all hover:bg-cyan-400">Submit</button>
                   </div>
