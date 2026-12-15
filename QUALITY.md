@@ -16,4 +16,4 @@
 
 重要契約変更は独立レビューを受ける。findingには処置・検証証拠・残リスクを対応付ける。
 未解決Blocker/Must fixと必須検証の未完を残したままCOMPLETEとしない。
-`check:agents` は、有効Custom Agent/project Skillが0であることを検査する。
+`check:agents` は、有効Custom Agent/project Skillが0であることを検査する。現状維持と再評価の基準は [運用方針](docs/dev/agent-governance-policy.md) を参照する。
