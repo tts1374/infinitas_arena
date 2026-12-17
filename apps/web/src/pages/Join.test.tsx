@@ -1,4 +1,5 @@
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { StrictMode } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { attemptOpenDeepLink, buildJoinDeepLink } from "../lib/deeplink";
 import { JoinPage } from "./Join";
@@ -112,4 +113,40 @@ it("同じ招待リンクではセッション内で一度だけ自動起動を�
 
   expect(await screen.findByText("テストルーム")).toBeTruthy();
   expect(launch.mock.calls).toEqual([[buildJoinDeepLink(roomRef)]]);
+});
+
+it("中断された初回リクエストが遅れて解決しても最新結果を上書きしない", async () => {
+  let rejectFirstRequest: ((reason?: unknown) => void) | undefined;
+  let firstSignal: AbortSignal | null | undefined;
+  fetchMock
+    .mockImplementationOnce((_input, init) => {
+      firstSignal = init?.signal;
+      return new Promise<Response>((_resolve, reject) => {
+        rejectFirstRequest = reject;
+      });
+    })
+    .mockResolvedValueOnce(new Response(JSON.stringify({
+      room_name: "テストルーム",
+      recruitment_status: "recruiting",
+      shareable: false,
+      download_url: downloadUrl,
+    })));
+
+  render(
+    <StrictMode>
+      <JoinPage />
+    </StrictMode>,
+  );
+
+  expect(await screen.findByText("テストルーム")).toBeTruthy();
+  expect(firstSignal?.aborted).toBe(true);
+  expect(rejectFirstRequest).toBeDefined();
+
+  await act(async () => {
+    rejectFirstRequest?.(new DOMException("Aborted", "AbortError"));
+    await Promise.resolve();
+  });
+
+  expect(screen.getByText("テストルーム")).toBeTruthy();
+  expect(screen.queryByText("接続できません")).toBeNull();
 });
