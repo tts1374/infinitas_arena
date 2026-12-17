@@ -94,6 +94,9 @@ export const JoinPage: FC = () => {
     setIsLoading(true);
 
     void fetchJoinRoomSummary(roomRef, controller.signal).then((nextSummary) => {
+      if (controller.signal.aborted) {
+        return;
+      }
       setSummary(nextSummary);
       setIsLoading(false);
     });
