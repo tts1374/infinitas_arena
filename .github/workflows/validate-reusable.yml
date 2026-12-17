@@ -66,6 +66,9 @@ jobs:
       - name: Typecheck TypeScript
         run: npm run typecheck
 
+      - name: Typecheck web
+        run: npm run typecheck:web
+
       - name: Build client
         if: ${{ inputs.profile == 'full' || inputs.build_client }}
         run: npm run build:client
