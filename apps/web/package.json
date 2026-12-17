@@ -11,7 +11,7 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "lucide-react": "^0.446.0",
+    "lucide-react": "^1.91.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },
