@@ -134,6 +134,7 @@ Rules:
 - do not claim unsupported features
 - do not leave outdated behavioral claims after desktop/runtime changes
 - if feature descriptions depend on implementation changes, update LP copy intentionally
+- follow the user-action-based UI text rules in root `AGENTS.md`: unify score-source naming to 「連携ツール」 (with tool names 打鍵カウンタv3 / リザルト手帳 / Reflux), avoid raw internal IDs (`daken_counter_v3` etc.) or developer terms (`Issues`), and never leave developer placeholder instructions in SVG/image fallbacks
 
 ### 5.2 Asset handling
 Rules:

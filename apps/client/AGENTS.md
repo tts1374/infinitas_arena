@@ -56,6 +56,7 @@ client 変更時は最低限次を確認:
 - submission retry/duplicate 表示整合
 - fallback と authoritative の区別
 - 必要時の audio/notification cleanup
+- UI文言（ルート `AGENTS.md` のユーザー行動ベース原則・4原則：生Enum/内部実装語/生APIエラーの非露出、「連携ツール」・`EX SCORE`/`BP` 呼称統一、技術情報の「トラブルの詳細」隔離、必須警告の非省略）
 
 ### 3.1 Typed Fixture Discipline
 
