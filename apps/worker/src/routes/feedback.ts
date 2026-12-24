@@ -139,13 +139,22 @@ function feedbackSuccessResponse(payload: FeedbackSuccessResponse["result"]): Re
   });
 }
 
+const INTERNAL_SERVER_ERROR_MESSAGE = "Internal server error.";
+
 function toFeedbackApiError(error: unknown): FeedbackApiError {
   if (error instanceof FeedbackApiError) {
     return error;
   }
 
-  const message = error instanceof Error ? error.message : "Unknown error.";
-  return new FeedbackApiError(500, "INTERNAL_ERROR", message);
+  console.error(
+    JSON.stringify({
+      event: "feedback_unexpected_error",
+      error: error instanceof Error
+        ? { name: error.name, message: error.message }
+        : String(error),
+    }),
+  );
+  return new FeedbackApiError(500, "INTERNAL_ERROR", INTERNAL_SERVER_ERROR_MESSAGE);
 }
 
 function ensureRecord(value: unknown, fieldName: string): Record<string, unknown> {
