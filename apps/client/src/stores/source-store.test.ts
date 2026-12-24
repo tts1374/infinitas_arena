@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { emit } from "@tauri-apps/api/event";
+import { mockIPC } from "@tauri-apps/api/mocks";
+import type { SourceWatcherEventPayload } from "../services/tauri-bridge";
 import type { ChartSearchEntry, EventRoomSnapshot, RoomStateSnapshot } from "@infinitas/shared";
 import { sourceStore } from "./source-store";
 import { roomStore } from "./room-store";
@@ -7,6 +10,75 @@ import { eventRoomStore } from "./event-room-store";
 import { settingsStore } from "./settings-store";
 import { getVisualScenario } from "../dev/visual-scenarios";
 import { getEventVisualScenario } from "../dev/event-visual-scenarios";
+
+test("リザルト手帳の未解決イベントからリザルト表示用の指標名を生成する", async (t) => {
+  t.mock.method(console, "info", () => undefined);
+  const previousRoom = roomStore.getState();
+  const previousSource = sourceStore.getState();
+  const previousWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
+  Object.defineProperty(globalThis, "window", { value: { crypto: globalThis.crypto }, configurable: true });
+  const state = {
+    status: "RUNNING", source: "inf-notebook", watchedPaths: [], detail: "", lastEventAtMs: null,
+  } satisfies SourceWatcherEventPayload["state"];
+  mockIPC(() => state, { shouldMockEvents: true });
+  try {
+    const scenario = getVisualScenario("arena-playing");
+    const currentRound = scenario?.room.snapshot.current_round;
+    assert.ok(scenario && currentRound);
+    await sourceStore.attach();
+    const event = {
+      kind: "FILE_CHANGED", state, filePath: null, detail: "", occurredAtMs: Date.now(),
+      parserOutput: {
+        source: "inf-notebook", filePath: "", fileSizeBytes: 0, observations: [],
+        unresolvedCases: [{
+          kind: "ambiguous_recent", timestamp: "20261224-120000", playStyle: "SP", difficulty: "ANOTHER",
+          title: "Fixture", titleSearchKey: "Fixture", score: 1900, misscount: 12, recentCandidateCount: 2,
+        }],
+      },
+    } satisfies SourceWatcherEventPayload;
+    for (const [win_metric, label, value, parserLabel] of [
+      ["SCORE", "EX SCORE", 1900, "EXSCORE"], ["MISSCOUNT", "BP", 12, "MISSCOUNT"],
+    ] as const) {
+      const snapshot = {
+        ...scenario.room.snapshot,
+        current_round: { ...currentRound, confirmed: [] },
+        settings: { ...scenario.room.snapshot.settings, win_metric },
+      } satisfies RoomStateSnapshot;
+      roomStore.setState({ ...previousRoom, ...scenario.room, snapshot });
+      await emit("source-watcher://event", event);
+      const dialog = sourceStore.getState().activeUnresolvedDialog;
+      assert.equal(dialog?.kind, "ambiguous_recent");
+      assert.equal(dialog.originLabel, "リザルト手帳");
+      assert.equal(dialog.chart.metricLabel, label);
+      assert.equal(dialog.chart.metricValue, value);
+      sourceStore.resolveActiveUnresolvedDialog("close");
+
+      await emit<SourceWatcherEventPayload>("source-watcher://event", {
+        ...event,
+        parserOutput: {
+          ...event.parserOutput,
+          unresolvedCases: [],
+          observations: [{
+            timestamp: "20261224-120000", playStyle: "SP", difficulty: "HYPER",
+            title: "Different chart", titleSearchKey: "Different chart", score: 1900, misscount: 12,
+          }],
+        },
+      });
+      const mismatch = sourceStore.getState().activeUnresolvedDialog;
+      assert.equal(mismatch?.kind, "unresolved_alias");
+      assert.equal(mismatch.expectedTarget.metricLabel, label);
+      assert.equal(mismatch.parsedResult.metricLabel, label);
+      assert.equal(mismatch.forcePayload.parsedResult.metricLabel, parserLabel);
+      sourceStore.resolveActiveUnresolvedDialog("skip");
+    }
+  } finally {
+    sourceStore.detach();
+    sourceStore.setState(previousSource);
+    roomStore.setState(previousRoom);
+    if (previousWindow) Object.defineProperty(globalThis, "window", previousWindow);
+    else Reflect.deleteProperty(globalThis, "window");
+  }
+});
 
 class SourceSocket {
   static readonly OPEN=1; static readonly CONNECTING=0; static latest:SourceSocket;

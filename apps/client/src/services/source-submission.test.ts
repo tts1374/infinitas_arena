@@ -34,7 +34,7 @@ class Socket extends EventTarget {
   receive(type: string, payload: unknown): void { this.dispatchEvent(new MessageEvent("message", { data: JSON.stringify({ type, payload }) })); }
 }
 
-test("normal SOURCE_UNAVAILABLE preserves the active round and allows TECH self skip", async () => {
+test("normal SOURCE_UNAVAILABLE points to SKIP and preserves the active round and TECH submission", async () => {
   const previousSocket = globalThis.WebSocket;
   const previousSettings = settingsStore.getState().saved;
   const scenario = getVisualScenario("arena-playing")!;
@@ -51,7 +51,7 @@ test("normal SOURCE_UNAVAILABLE preserves the active round and allows TECH self 
     const dialog = roomStore.getState().errorDialog;
     assert.equal(dialog?.code, "SOURCE_UNAVAILABLE");
     assert.equal(dialog?.title, "連携ツールを利用できません");
-    assert.match(dialog.description, /TECHでスキップしてください/);
+    assert.match(dialog.description, /対戦画面の「SKIP」ボタンでこのラウンドをスキップしてください/);
     assert.equal(dialog.technicalDetail, "入力ファイルを読み取れません");
     assert.equal(dialog.blocking, true);
     assert.equal(submitSkipReason("TECH", "source unavailable").ok, true);

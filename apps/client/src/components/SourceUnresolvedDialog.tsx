@@ -1,16 +1,9 @@
-import type { SourceUnresolvedDialog } from "../stores/source-store";
+import { formatSourceToolName, type SourceUnresolvedDialog } from "../stores/source-store";
 
 interface SourceUnresolvedDialogProps {
   dialog: SourceUnresolvedDialog;
   onAction: (action: "accept" | "skip" | "close") => void;
 }
-
-const SOURCE_TOOL_NAMES = {
-  inf_daken_counter: "INFINITAS 打鍵カウンタ",
-  daken_counter_v3: "打鍵カウンタv3",
-  "inf-notebook": "inf-notebook",
-  reflux: "Reflux",
-} satisfies Record<SourceUnresolvedDialog["source"], string>;
 
 function SourceTroubleDetails({ dialog }: { dialog: SourceUnresolvedDialog }) {
   return (
@@ -58,7 +51,7 @@ function renderChartInfoBlock(
 }
 
 export function SourceUnresolvedDialog({ dialog, onAction }: SourceUnresolvedDialogProps) {
-  const sourceLabel = `連携ツール: ${SOURCE_TOOL_NAMES[dialog.source]}`;
+  const sourceLabel = `連携ツール: ${formatSourceToolName(dialog.source)}`;
 
   if (dialog.kind === "unresolved_alias") {
     return (
@@ -77,18 +70,17 @@ export function SourceUnresolvedDialog({ dialog, onAction }: SourceUnresolvedDia
             <h2 id="source-unresolved-title" className="text-2xl font-black tracking-tight text-white">
               登録先の譜面が一致しません
             </h2>
-            <p className="mt-3 text-sm text-gray-300">受信したリザルトは現在の選曲情報と一致しません。</p>
-            <p className="mt-1 text-sm text-gray-300">現在のラウンド譜面に対してこのスコアを登録しますか。</p>
+            <p className="mt-3 text-sm text-gray-300">対戦の譜面と連携ツールから受け取ったリザルトを見比べてください。</p>
           </div>
 
           <div className="grid gap-4 p-6 md:grid-cols-2">
-            {renderChartInfoBlock("A. 現在の登録先", dialog.expectedTarget)}
-            {renderChartInfoBlock("B. 受信リザルトの解釈結果", dialog.parsedResult)}
+            {renderChartInfoBlock("このラウンドの譜面", dialog.expectedTarget)}
+            {renderChartInfoBlock("連携ツールから受け取ったリザルト", dialog.parsedResult)}
           </div>
 
           <div className="px-6 pb-2">
             <p className="rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm font-semibold text-red-200">
-              C. {dialog.mismatchReason.replace(/\bchart_id\b/g, "譜面識別情報")}
+              別の譜面をプレーした場合や判断がつかない場合は、「今回は登録しない」を選んでください。
             </p>
           </div>
 
@@ -218,7 +210,7 @@ export function SourceUnresolvedDialog({ dialog, onAction }: SourceUnresolvedDia
             同じ時刻のプレー記録の候補が複数見つかったため、今回の登録は行いません。
           </p>
           <p className="mt-1 text-sm text-gray-300">
-            この問題が続く場合は開発側での確認が必要です。
+            連携ツールで今回のプレー記録を確認し、リザルトを登録し直してください。
           </p>
         </div>
 

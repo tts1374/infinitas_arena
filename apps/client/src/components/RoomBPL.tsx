@@ -15,7 +15,7 @@ import {
     type RoomSong
 } from '../features/room/presentation-shared';
 import { resolveSongVersionLabel } from './SongSearchModalView';
-import type { RoomSearchModalContent } from './RoomArena';
+import { PLAYER_STATUS_LABELS, type RoomSearchModalContent } from './RoomArena';
 
 export type Song = RoomSong;
 export type HistoryItem = RoomHistoryItem;
@@ -526,14 +526,13 @@ export default function RoomBPL({
                                         <span className="text-2xl font-black text-gray-600 uppercase">sec</span>
                                     </div>
 
-                                    {/* Notifications Mock */}
                                     <div className="mt-4 flex flex-col items-center min-h-[2.5rem] justify-center">
                                         {playTime >= BPL_MUSIC_SELECT_SECONDS - 10 && playTime < BPL_MUSIC_SELECT_SECONDS && (
                                             <div className="flex gap-1 animate-pulse">
                                                 {[...Array(5)].map((_, i) => (
                                                     <div key={i} className="w-2 h-2 rounded-full bg-cyan-500 shadow-[0_0_10px_rgba(6,182,212,0.8)]" />
                                                 ))}
-                                                <span className="text-[10px] font-black text-cyan-400 ml-2">TIME SYNC BEEP</span>
+                                                <span className="text-[10px] font-black text-cyan-400 ml-2">開始まであと少し</span>
                                             </div>
                                         )}
                                         {playTime >= BPL_PLAY_BEGIN_SECONDS - 3 && playTime < BPL_PLAY_BEGIN_SECONDS && (
@@ -570,9 +569,9 @@ export default function RoomBPL({
                                         <div className={`px-4 py-1.5 rounded-full font-black italic tracking-widest text-sm ${playerStatus[p.id] === 'PLAYED' ? 'bg-green-500 text-black' :
                                             playerStatus[p.id] === 'SKIPPED' ? 'bg-gray-700 text-white' :
                                                 playerStatus[p.id] === 'TIMEOUT' ? 'bg-red-900 text-white' :
-                                                    'bg-white/10 text-gray-500'
+                                                    'bg-white/10 text-gray-300'
                                             } whitespace-nowrap`}>
-                                            {playerStatus[p.id]}
+                                            {PLAYER_STATUS_LABELS[playerStatus[p.id] ?? 'UNCONFIRMED']}
                                         </div>
                                     </div>
 

@@ -737,9 +737,7 @@ export function RoomPage() {
   const voiceLastUpdatedAt = useVoicePlaybackStore((state) => state.lastUpdatedAt);
   const voicePendingCues = useVoicePlaybackStore((state) => state.pendingCues);
   const joinPageBaseUrl =
-    import.meta.env.VITE_JOIN_PAGE_URL?.trim().length > 0
-      ? import.meta.env.VITE_JOIN_PAGE_URL.trim()
-      : DEFAULT_JOIN_PAGE_URL;
+    import.meta.env?.VITE_JOIN_PAGE_URL?.trim() || DEFAULT_JOIN_PAGE_URL;
 
   const [metricValue, setMetricValue] = useState("0");
   const [chartDifficulty, setChartDifficulty] = useState<(typeof CHART_DIFFICULTIES)[number] | "">("");
@@ -2256,7 +2254,7 @@ export function RoomPage() {
     slots.map((player) => player?.player_id ?? null),
     (playerId) => getPlayerStatus(currentRound, playerId),
   );
-  const bplMetricLabel = snapshot.settings.win_metric === "MISSCOUNT" ? "MISS COUNT" : "EX SCORE";
+  const bplMetricLabel = snapshot.settings.win_metric === "MISSCOUNT" ? "BP" : "EX SCORE";
   const bplResultPlayers = bplPlayers.reduce<Record<string, {
     metricValue: number | null;
     stagePoints: number;
@@ -2421,7 +2419,7 @@ export function RoomPage() {
     orderedPlayers.map((player) => player?.player_id ?? null),
     (playerId) => getPlayerStatus(currentRound, playerId),
   );
-  const arenaMetricLabel = snapshot.settings.win_metric === "MISSCOUNT" ? "MISS COUNT" : "EX SCORE";
+  const arenaMetricLabel = snapshot.settings.win_metric === "MISSCOUNT" ? "BP" : "EX SCORE";
   const arenaResultSong = arenaResultRound ? buildHistorySong(arenaResultRound) : null;
   const arenaResultRoundResultsByPlayerId = new Map(
     (arenaResultRound?.results ?? []).map((result) => [result.playerId, result]),
@@ -2655,7 +2653,7 @@ export function RoomPage() {
       const controlledProps: RoomBPLControlledState = buildBplControlledProps({
         roomStatus: bplRoomStatus,
         isReady: isHost ? true : me?.ready ?? false,
-        closeReason: snapshot.close_reason ?? "ALL_ROUNDS_COMPLETED",
+        closeReason: formatCloseReasonLabel(snapshot.close_reason ?? "ALL_ROUNDS_COMPLETED"),
         resultTimer:
           bplRoomStatus === "RESULT"
             ? snapshot.room_state === "RESULT"
@@ -2738,7 +2736,7 @@ export function RoomPage() {
     const controlledProps: RoomArenaControlledState = buildArenaControlledProps({
       roomStatus: arenaRoomStatus,
       isReady: isHost ? true : me?.ready ?? false,
-      closeReason: snapshot.close_reason ?? "ALL_ROUNDS_COMPLETED",
+      closeReason: formatCloseReasonLabel(snapshot.close_reason ?? "ALL_ROUNDS_COMPLETED"),
       resultTimer:
         arenaRoomStatus === "RESULT"
           ? snapshot.room_state === "RESULT"
@@ -2905,7 +2903,7 @@ export function RoomPage() {
         </div>
       ) : null}
 
-      {import.meta.env.DEV && runtimeConfig.debugUiEnabled ? (
+      {import.meta.env?.DEV && runtimeConfig.debugUiEnabled ? (
         <button
           type="button"
           onClick={() => setDebugPanelsVisible((visible) => !visible)}
@@ -2968,7 +2966,7 @@ export function RoomPage() {
         </div>
       ) : null}
 
-      {import.meta.env.DEV && runtimeConfig.debugUiEnabled && debugPanelsVisible ? (
+      {import.meta.env?.DEV && runtimeConfig.debugUiEnabled && debugPanelsVisible ? (
         <section className="space-y-4">
           <DebugSection title="Debug Actions">
             <div className="space-y-5">

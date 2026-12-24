@@ -327,7 +327,7 @@ function markRoundEnded(roundIndex: number): void {
 function buildSourceUnavailableDescription(roomState: RoomStateSnapshot["room_state"] | undefined): string {
   const guidance = "連携ツールの起動状態とアプリの連携設定を確認してください。";
   if (roomState === "PLAYING") {
-    return `${guidance} このラウンドのスコアを自動提出できない場合は、TECHでスキップしてください。`;
+    return `${guidance} スコアを自動提出できない場合は、対戦画面の「SKIP」ボタンでこのラウンドをスキップしてください。`;
   }
 
   return guidance;
@@ -1145,8 +1145,13 @@ export const roomStore = {
         settings,
       );
     } catch (error) {
-      const message = error instanceof Error ? error.message : "同じ ROOM ID での再作成に失敗しました。";
-      setErrorDialog("再作成に失敗しました", message);
+      setErrorDialog(
+        "再作成に失敗しました",
+        "ロビー一覧に戻って、新しくルームを作成してください。",
+        "RECREATE_FAILED",
+        false,
+        error instanceof Error ? error.message : String(error),
+      );
       return false;
     }
   },

@@ -59,7 +59,7 @@ interface SourceDialogChartInfo {
   titleSearchKey: string | null;
   playStyle: "SP" | "DP";
   difficulty: string;
-  metricLabel: "EXSCORE" | "MISSCOUNT";
+  metricLabel: "EX SCORE" | "BP";
   metricValue: number | null;
 }
 
@@ -133,11 +133,15 @@ const DAKEN_COUNTER_V3_HISTORY_LIMIT = 512;
 const DAKEN_COUNTER_V3_RECONNECT_DELAY_MS = 2000;
 const DAKEN_COUNTER_V3_E2E_SUBPROTOCOL = "infinitas-arena-daken-v3";
 
-function formatSourceOriginLabel(source: SourceType): string {
-  if (source === "reflux") {
-    return "Reflux";
-  }
-  return source;
+const SOURCE_TOOL_NAMES = {
+  inf_daken_counter: "旧打鍵カウンタ",
+  daken_counter_v3: DAKEN_COUNTER_V3_ORIGIN_LABEL,
+  "inf-notebook": "リザルト手帳",
+  reflux: "Reflux",
+} satisfies Record<SourceType, string>;
+
+export function formatSourceToolName(source: SourceType): string {
+  return SOURCE_TOOL_NAMES[source];
 }
 
 const initialState: SourceStoreState = {
@@ -1158,18 +1162,13 @@ function nextUnresolvedDialogId(): string {
   return `source-unresolved-${Date.now()}-${unresolvedDialogSequence}`;
 }
 
-function getActiveRoundMetricContext():
-  | { winMetric: "SCORE" | "MISSCOUNT"; metricLabel: "EXSCORE" | "MISSCOUNT" }
-  | null {
+function getActiveRoundWinMetric(): RoomStateSnapshot["settings"]["win_metric"] | null {
   const snapshot = roomStore.getState().snapshot;
   if (snapshot === null || snapshot.room_state !== "PLAYING" || snapshot.current_round === null) {
     return null;
   }
 
-  return {
-    winMetric: snapshot.settings.win_metric,
-    metricLabel: snapshot.settings.win_metric === "SCORE" ? "EXSCORE" : "MISSCOUNT",
-  };
+  return snapshot.settings.win_metric;
 }
 
 function normalizePlayStyle(value: string): "SP" | "DP" {
@@ -1178,10 +1177,10 @@ function normalizePlayStyle(value: string): "SP" | "DP" {
 
 function buildDialogChartInfo(
   unresolvedCase: ParsedSourceUnresolvedCasePayload,
-  metricContext: { winMetric: "SCORE" | "MISSCOUNT"; metricLabel: "EXSCORE" | "MISSCOUNT" },
+  winMetric: RoomStateSnapshot["settings"]["win_metric"],
 ): SourceDialogChartInfo {
   const metricValue =
-    metricContext.winMetric === "SCORE" ? unresolvedCase.score : unresolvedCase.misscount;
+    winMetric === "SCORE" ? unresolvedCase.score : unresolvedCase.misscount;
   return {
     title:
       unresolvedCase.title.trim().length > 0
@@ -1190,7 +1189,7 @@ function buildDialogChartInfo(
     titleSearchKey: unresolvedCase.titleSearchKey,
     playStyle: normalizePlayStyle(unresolvedCase.playStyle),
     difficulty: unresolvedCase.difficulty,
-    metricLabel: metricContext.metricLabel,
+    metricLabel: winMetric === "SCORE" ? "EX SCORE" : "BP",
     metricValue,
   };
 }
@@ -1198,12 +1197,12 @@ function buildDialogChartInfo(
 function buildUnresolvedDialogsFromParserOutput(
   parserOutput: ParsedSourceChangePayload,
 ): SourceUnresolvedDialog[] {
-  const metricContext = getActiveRoundMetricContext();
-  if (metricContext === null) {
+  const winMetric = getActiveRoundWinMetric();
+  if (winMetric === null) {
     return [];
   }
 
-  const originLabel = formatSourceOriginLabel(parserOutput.source);
+  const originLabel = formatSourceToolName(parserOutput.source);
   const unresolvedCases = parserOutput.unresolvedCases ?? [];
   const dialogs: SourceUnresolvedDialog[] = [];
   for (const unresolvedCase of unresolvedCases) {
@@ -1213,7 +1212,7 @@ function buildUnresolvedDialogsFromParserOutput(
         kind: "unresolved_alias_catalog",
         source: parserOutput.source,
         originLabel,
-        chart: buildDialogChartInfo(unresolvedCase, metricContext),
+        chart: buildDialogChartInfo(unresolvedCase, winMetric),
         errorCode: "NB-UNRESOLVED-ALIAS",
       });
       continue;
@@ -1225,7 +1224,7 @@ function buildUnresolvedDialogsFromParserOutput(
         kind: "resolved_partial",
         source: parserOutput.source,
         originLabel,
-        chart: buildDialogChartInfo(unresolvedCase, metricContext),
+        chart: buildDialogChartInfo(unresolvedCase, winMetric),
       });
       continue;
     }
@@ -1236,7 +1235,7 @@ function buildUnresolvedDialogsFromParserOutput(
         kind: "ambiguous_recent",
         source: parserOutput.source,
         originLabel,
-        chart: buildDialogChartInfo(unresolvedCase, metricContext),
+        chart: buildDialogChartInfo(unresolvedCase, winMetric),
         candidateCount: Math.max(2, unresolvedCase.recentCandidateCount ?? 2),
         errorCode: "NB-AMBIGUOUS-RECENT",
       });
@@ -1244,6 +1243,10 @@ function buildUnresolvedDialogsFromParserOutput(
   }
 
   return dialogs;
+}
+
+function formatNotebookDialogChart(chart: NotebookDialogChartInfo): SourceDialogChartInfo {
+  return { ...chart, metricLabel: chart.metricLabel === "EXSCORE" ? "EX SCORE" : "BP" };
 }
 
 function buildUnresolvedAliasDialog(
@@ -1261,8 +1264,8 @@ function buildUnresolvedAliasDialog(
     kind: "unresolved_alias",
     source,
     originLabel,
-    expectedTarget: pending.expectedTarget,
-    parsedResult: pending.parsedResult,
+    expectedTarget: formatNotebookDialogChart(pending.expectedTarget),
+    parsedResult: formatNotebookDialogChart(pending.parsedResult),
     mismatchReason: pending.mismatchReason,
     forcePayload: pending.forcePayload,
   };
@@ -1363,7 +1366,7 @@ function handleWatcherEvent(payload: SourceWatcherEventPayload): void {
     unresolvedCount: payload.parserOutput.unresolvedCases?.length ?? 0,
   });
 
-  const originLabel = formatSourceOriginLabel(payload.parserOutput.source);
+  const originLabel = formatSourceToolName(payload.parserOutput.source);
   const unresolvedDialogs = buildUnresolvedDialogsFromParserOutput(payload.parserOutput);
   const outcome = submitParsedSourceChange(payload.parserOutput, originLabel);
   if (outcome.pendingUnresolvedAlias) {
