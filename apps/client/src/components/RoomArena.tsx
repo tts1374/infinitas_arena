@@ -15,6 +15,13 @@ import { resolveSongVersionLabel } from './SongSearchModalView';
 
 export type Song = RoomSong;
 export type HistoryItem = RoomHistoryItem;
+
+export const PLAYER_STATUS_LABELS: Record<RoomPlayerStatusLabel, string> = {
+    UNCONFIRMED: '結果待ち',
+    PLAYED: '確定済み',
+    SKIPPED: 'スキップ',
+    TIMEOUT: 'タイムアウト',
+};
 export type RoomSearchModalContent = Exclude<ReactNode, null | undefined | boolean>;
 
 export interface RoomArenaPlayer {
@@ -309,9 +316,9 @@ export default function RoomArena({
                                         <div className={`px-4 py-1 rounded-sm font-black italic tracking-widest text-xs ${playerStatus[p.id] === 'PLAYED' ? 'bg-green-500 text-black' :
                                             playerStatus[p.id] === 'SKIPPED' ? 'bg-gray-700 text-white' :
                                                 playerStatus[p.id] === 'TIMEOUT' ? 'bg-red-900 text-white' :
-                                                    'bg-white/10 text-gray-600'
+                                                    'bg-white/10 text-gray-300'
                                             }`}>
-                                            {playerStatus[p.id]}
+                                            {PLAYER_STATUS_LABELS[playerStatus[p.id] ?? 'UNCONFIRMED']}
                                         </div>
                                     </div>
 
@@ -319,7 +326,7 @@ export default function RoomArena({
                                         {playerStatus[p.id] === 'UNCONFIRMED' && (
                                             <>
                                                 {p.id === resolvedSelfPlayerId ? (
-                                                    <button onClick={() => onSkip?.(p.id)} className="flex-1 bg-white/5 hover:bg-white/10 border border-white/10 py-3 rounded-xl font-black italic text-sm transition-all">SKIP ROUND</button>
+                                                    <button onClick={() => onSkip?.(p.id)} className="flex-1 bg-white/5 hover:bg-white/10 border border-white/10 py-3 rounded-xl font-black italic text-sm transition-all">SKIP</button>
                                                 ) : (
                                                     <div className="flex-1 h-12 bg-white/5 rounded-xl border border-white/5 flex items-center justify-center">
                                                         <span className="text-[10px] font-black text-gray-400 uppercase animate-pulse">リザルト待ち</span>
