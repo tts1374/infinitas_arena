@@ -1565,14 +1565,16 @@ export class RoomDurableObject {
         return;
       }
 
-      if (this.isDuplicateMessage(message.player_id, message.client_msg_id)) {
-        this.logRoomEvent(this.buildMessageLogInput(message, {
-          event: "ws.duplicate",
-          outcome: "duplicate",
-        }));
-        return;
+      if (message.type !== "PING" && message.type !== "STATE_GET") {
+        if (this.isDuplicateMessage(message.player_id, message.client_msg_id)) {
+          this.logRoomEvent(this.buildMessageLogInput(message, {
+            event: "ws.duplicate",
+            outcome: "duplicate",
+          }));
+          return;
+        }
+        await this.persistRoomRecord();
       }
-      await this.persistRoomRecord();
 
       if (message.type !== "ROOM_JOIN" && session.playerId === null) {
         this.sendError(socket, "INVALID_STATE", "Send ROOM_JOIN before this message.", this.buildMessageLogInput(message));
