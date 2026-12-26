@@ -4043,18 +4043,19 @@ dependencies = [
 
 [[package]]
 name = "tauri-plugin-tts"
-version = "0.2.1"
+version = "0.3.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1664fe02e7931100c9e4876fe8a7e0c7e3271dada876e2d5d9e473535b7b6ab0"
+checksum = "68f5f41298438af0c187d1b9dcb6461f5ef815c01043601400de0c0ebbcae885"
 dependencies = [
  "log",
+ "objc2",
+ "objc2-foundation",
  "serde",
  "serde_json",
  "tauri",
  "tauri-plugin",
  "thiserror 2.0.18",
  "tts",
- "uuid",
 ]
 
 [[package]]

@@ -16,7 +16,7 @@ tauri = { version = "2", features = [] }
 tauri-plugin-deep-link = "2"
 tauri-plugin-opener = "2"
 tauri-plugin-single-instance = { version = "2", features = ["deep-link"] }
-tauri-plugin-tts = "0.2.1"
+tauri-plugin-tts = "0.3.1"
 tauri-plugin-updater = "2.5.1"
 tokio = { version = "1", features = ["macros", "net", "sync", "time"] }
 tokio-tungstenite = { version = "0.29", default-features = false, features = ["connect"] }
