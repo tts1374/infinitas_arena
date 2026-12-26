@@ -4,7 +4,6 @@ import type { RoomStateSnapshot } from "@infinitas/shared";
 import { renderToStaticMarkup } from "react-dom/server";
 import { getVisualScenario } from "../dev/visual-scenarios";
 import { roomStore } from "../stores/room-store";
-import { getSpectatorConfirmationLabel } from "../services/spectator-client";
 import { RoomPage } from "./RoomPage";
 
 function renderScenario(
@@ -30,8 +29,8 @@ function renderScenario(
   }
 }
 
-test("ARENA の対戦カードは観戦画面と同じ結果名を表示する", () => {
-  const labels: string[] = [];
+test("ARENA の対戦カードは結果待ち、確定、スキップ、タイムアウトを区別する", () => {
+  const labels = ["結果待ち", "確定済み", "スキップ", "タイムアウト"];
   const markup = renderScenario("arena-playing", (snapshot) => {
     const currentRound = snapshot.current_round;
     const entry = currentRound?.confirmed[0];
@@ -42,7 +41,6 @@ test("ARENA の対戦カードは観戦画面と同じ結果名を表示する",
       { ...entry, player_id: skipped.player_id, status: "SKIPPED", metric_value: 0 },
       { ...entry, player_id: timeout.player_id, status: "TIMEOUT", metric_value: 0 },
     ] satisfies typeof currentRound.confirmed;
-    labels.push(getSpectatorConfirmationLabel(null), ...confirmed.map(getSpectatorConfirmationLabel));
     return { ...snapshot, current_round: { ...currentRound, confirmed } };
   });
   for (const label of labels) assert.ok(markup.includes(`>${label}<`), label);

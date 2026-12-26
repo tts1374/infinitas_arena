@@ -127,7 +127,6 @@ interface LobbyPageProps {
   onConsumePendingJoinRoomId?: () => void;
   onConsumePendingRecoveryJoin?: () => void;
   onNavigateToAutoMatch?: () => void;
-  onSpectateRoom: (input: { roomId: string; joinCode: string | null }) => void;
 }
 
 export function LobbyPage({
@@ -136,7 +135,6 @@ export function LobbyPage({
   onConsumePendingJoinRoomId,
   onConsumePendingRecoveryJoin,
   onNavigateToAutoMatch,
-  onSpectateRoom,
 }: LobbyPageProps) {
   const savedSettings = useSettingsStore((state) => state.saved);
   const rooms = useLobbyStore((state) => state.rooms);
@@ -155,7 +153,6 @@ export function LobbyPage({
   const [createValidationSummary, setCreateValidationSummary] = useState<string | null>(null);
   const [createValidationFocusField, setCreateValidationFocusField] = useState<CreateRoomErrorField | null>(null);
   const [selectedRoomForJoin, setSelectedRoomForJoin] = useState<LobbyRoomSummary | null>(null);
-  const [selectedRoomAction, setSelectedRoomAction] = useState<"join" | "spectate">("join");
   const [showRoomJoinCode, setShowRoomJoinCode] = useState(false);
   const [joinModalCode, setJoinModalCode] = useState("");
   const [joinModalError, setJoinModalError] = useState<string | null>(null);
@@ -285,7 +282,6 @@ export function LobbyPage({
     }
 
     if (room.hasJoinCode) {
-      setSelectedRoomAction("join");
       setSelectedRoomForJoin(room);
       setJoinModalCode("");
       setJoinModalError(null);
@@ -294,19 +290,6 @@ export function LobbyPage({
     }
 
     void joinRoomFromList(room);
-  }
-
-  function requestSpectate(room: LobbyRoomSummary): void {
-    if (room.hasJoinCode) {
-      setSelectedRoomAction("spectate");
-      setSelectedRoomForJoin(room);
-      setJoinModalCode("");
-      setJoinModalError(null);
-      setShowRoomJoinCode(false);
-      return;
-    }
-
-    onSpectateRoom({ roomId: room.roomId, joinCode: null });
   }
 
   function collectCreateRoomValidationErrors(): CreateRoomValidationError[] {
@@ -514,14 +497,6 @@ export function LobbyPage({
                     >
                       参加
                     </button>
-                    <button
-                      type="button"
-                      disabled={busyAction !== null}
-                      onClick={() => requestSpectate(room)}
-                      className="rounded-lg border border-emerald-400/25 bg-emerald-500/10 px-6 py-2.5 font-bold text-emerald-100 transition-all hover:bg-emerald-400 hover:text-black disabled:cursor-not-allowed disabled:opacity-50"
-                    >
-                      観戦
-                    </button>
                   </div>
                 </div>
               </div>
@@ -591,7 +566,7 @@ export function LobbyPage({
                       </button>
                     </div>
                   </div>
-                  <div className="mt-4 grid grid-cols-3 gap-3">
+                  <div className="mt-4 grid grid-cols-2 gap-3">
                     <button
                       type="button"
                       onClick={closeManualJoinModal}
@@ -615,20 +590,6 @@ export function LobbyPage({
                       }}
                     >
                       参加を確定
-                    </button>
-                    <button
-                      type="button"
-                      disabled={busyAction !== null || manualRoomId.trim().length === 0 || manualJoinCodeError !== null}
-                      className="rounded-xl border border-emerald-400/25 bg-emerald-500/15 py-4 font-black text-emerald-100 transition-all hover:bg-emerald-400 hover:text-black disabled:cursor-not-allowed disabled:border-white/5 disabled:bg-gray-800 disabled:text-gray-600"
-                      onClick={() => {
-                        onSpectateRoom({
-                          roomId: manualRoomId.trim(),
-                          joinCode: manualJoinCode.trim() || null,
-                        });
-                        closeManualJoinModal();
-                      }}
-                    >
-                      観戦する
                     </button>
                   </div>
                 </div>
@@ -1027,8 +988,7 @@ export function LobbyPage({
               </div>
               <h2 className="mb-2 text-2xl font-black tracking-tight text-white">合言葉が必要です</h2>
               <p className="px-8 text-sm text-gray-500">
-                「<span className="font-bold text-gray-300">{roomTitle(selectedRoomForJoin)}</span>」
-                {selectedRoomAction === "join" ? "に参加するには" : "を観戦するには"}、ホストが設定した合言葉を入力してください。
+                「<span className="font-bold text-gray-300">{roomTitle(selectedRoomForJoin)}</span>」に参加するには、ホストが設定した合言葉を入力してください。
               </p>
             </div>
             <div className="flex flex-col gap-8 p-8 pt-4">
@@ -1082,13 +1042,13 @@ export function LobbyPage({
                 <button
                   type="button"
                   disabled={
-                    (selectedRoomAction === "join" && !roomEntryReady) ||
+                    !roomEntryReady ||
                     busyAction !== null ||
                     joinModalError !== null ||
                     joinModalCode.length !== JOIN_CODE_LENGTH
                   }
                   onClick={() => {
-                    if (selectedRoomAction === "join" && !roomEntryReady) {
+                    if (!roomEntryReady) {
                       setJoinModalError(roomEntryRequiredMessage);
                       return;
                     }
@@ -1100,32 +1060,21 @@ export function LobbyPage({
                     if (validationError !== null) {
                       return;
                     }
-                    if (selectedRoomAction === "spectate") {
-                      onSpectateRoom({
-                        roomId: selectedRoomForJoin.roomId,
-                        joinCode: normalizedCode,
-                      });
-                      setShowRoomJoinCode(false);
-                      setSelectedRoomForJoin(null);
-                      return;
-                    }
                     void joinRoomFromList(selectedRoomForJoin, normalizedCode).then(() => {
                       setShowRoomJoinCode(false);
                       setSelectedRoomForJoin(null);
                     });
                   }}
                   className={`rounded-2xl py-4 font-black transition-all ${
-                    (selectedRoomAction === "join" && !roomEntryReady) ||
+                    !roomEntryReady ||
                     busyAction !== null ||
                     joinModalError !== null ||
                     joinModalCode.length !== JOIN_CODE_LENGTH
                       ? "cursor-not-allowed bg-gray-800 text-gray-600 opacity-50"
-                      : selectedRoomAction === "join"
-                        ? "bg-cyan-500 text-black shadow-[0_10px_30px_rgba(6,182,212,0.3)] hover:bg-cyan-400"
-                        : "bg-emerald-400 text-black shadow-[0_10px_30px_rgba(52,211,153,0.25)] hover:bg-emerald-300"
+                      : "bg-cyan-500 text-black shadow-[0_10px_30px_rgba(6,182,212,0.3)] hover:bg-cyan-400"
                   }`}
                 >
-                  {selectedRoomAction === "join" ? "参加する" : "観戦する"}
+                  参加する
                 </button>
               </div>
             </div>

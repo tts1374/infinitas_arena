@@ -29,10 +29,9 @@ Ph1 の画面は以下とする。
    - RESULT
 4. 統計画面
 5. エラーダイアログ / 通知
-6. アプリ観戦モード（read-only）
-7. 自動マッチング画面（Auto Match）
-8. 合同・大会の専用入口・作成・参加画面
-9. 開催進行画面・開催履歴画面（通常履歴/統計とは別）
+6. 自動マッチング画面（Auto Match）
+7. 合同・大会の専用入口・作成・参加画面
+8. 開催進行画面・開催履歴画面（通常履歴/統計とは別）
 
 ---
 
@@ -92,7 +91,7 @@ Ph1 の画面は以下とする。
 ## 3.1 目的
 - ルームの検索・参加・作成を行う
 - 公開ルームの概要を一覧で確認する
-- Topは通常対戦ロビーを維持する。招待制開催の作成/参加はサイドバーの「合同・大会」から専用入口へ進む（§14）。
+- Topは通常対戦ロビーを維持する。招待制開催の作成/参加はサイドバーの「合同・大会」から専用入口へ進む（§13）。
 
 ## 3.2 主な表示項目
 - アクティブロビー件数
@@ -204,7 +203,6 @@ Ph1 の画面は以下とする。
 - 入力: 共有 catalog の phrase block を選択し、選択順に `join("")` して送信する
 - 制約: 送信文字列は非空かつ20文字以内。任意 free-text は扱わない
 - 表示: accepted message は room chat log と player speech bubble に表示する
-- spectator: recent messages は閲覧可、投稿は read-only として不可
 
 ---
 
@@ -412,37 +410,9 @@ Ph1 の画面は以下とする。
 
 ---
 
-## 11. アプリ観戦モード（read-only）
+## 11. エラーダイアログ / 通知
 
-## 11.1 目的
-- アプリ内から read-only で対戦進行を監視する
-- スコア進行・状態遷移を閲覧し、ルーム操作権限は持たない
-
-## 11.2 主な表示項目
-- room_id
-- join_code 入力欄（PRIVATE 観戦時）
-- 接続状態（connecting / joined / closed / error）
-- 現在状態（room_state, mode, win_metric）
-- 現在ラウンド（round_index, expected_key, confirmed status）
-- プレイヤー別進行（status / metric_value）
-- 観戦開始後イベントログ（接続後に受信したWSイベントのみ）
-
-## 11.3 主な操作
-- 観戦接続（`ROOM_JOIN(session_kind=SPECTATOR)`）
-- 切断
-- 状態再取得（`STATE_GET`）
-
-## 11.4 制約
-- spectator は read-only。操作系メッセージは server-authoritative で拒否される
-- spectator は `max_players` を消費しない
-- PRIVATE 観戦は join_code 認可を必須とする
-- 表示履歴は観戦開始後のイベントのみを扱う
-
----
-
-## 12. エラーダイアログ / 通知
-
-## 12.1 対象
+## 11.1 対象
 - `ROOM_FULL`
 - `JOIN_CODE_INVALID`
 - `NOT_HOST`
@@ -456,14 +426,14 @@ Ph1 の画面は以下とする。
 - `CLIENT_VERSION_UNSUPPORTED`
 - `PLAYER_ALREADY_CONNECTED`（再接続中の一時拒否表示）
 
-## 12.2 表示方針
+## 11.2 表示方針
 - 操作失敗系はダイアログ
 - 一時通知でよいものはトーストでも可
 - `ROOM_STATE_LOST` と `SOURCE_UNAVAILABLE` は明示的ダイアログ推奨
 
 ---
 
-## 13. 画面遷移概要
+## 12. 画面遷移概要
 - 設定画面 ↔ ロビー一覧
 - ロビー一覧 ↔ 統計画面
 - ロビー一覧 -> ルーム作成
@@ -481,7 +451,7 @@ Ph1 の画面は以下とする。
 
 ---
 
-## 14. Host開催画面（Issue #188 §10）
+## 13. Host開催画面（Issue #188 §10）
 
 通常Room/統計画面とは別に`EventEntryPage / EventCreatePage / EventJoinPage / EventRoomPage / EventHistoryPage`を設ける。Topは通常ロビー、サイドバーの「合同・大会」から専用入口の作成/参加2入口と開催履歴へ進む。capabilitiesがprotocol=2を示すまで開催操作を無効にし、未対応/404/未知版は更新必要・開催受付不可と表示、通常対戦の可否は別に示す。通常roomと開催roomへ同時参加できず、通常へ新規参加する際は現在の参加状態による排他理由を表示する。
 

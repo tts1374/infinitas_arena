@@ -65,13 +65,13 @@
 - `rejoin_until: datetime|null`（退出後の再入室クールダウン終端）
 - `role: HOST|GUEST`（ホスト判定補助）
 
-### 2.3.1 Spectator Session（read-only）
-- spectator は `Player` エンティティとして永続化しない（`players[]` 非包含）
-- spectator は WS セッション属性としてのみ保持する
+### 2.3.1 旧観戦セッションの復元互換
+- 通常ルームでは `players[]` に含まれるプレイヤーのみ入室できる（最大4人）。観戦セッションの新規作成は廃止する
+- 既存の観戦セッションは `players[]` に含まれず、v2.0.0 切替まで WS セッション属性から復元できる
   - `session_role = SPECTATOR`
   - `player_id` は接続識別子として利用可
-- spectator 接続は `max_players` / `currentPlayers` / 勝敗集計へ影響しない
-- spectator 向け `RoomStateSnapshot` は redacted 形で返す（少なくとも `settings.join_code=null`）
+- 復元された旧観戦セッションは `max_players` / `currentPlayers` / 勝敗集計へ影響しない
+- 復元された旧観戦セッション向けの `RoomStateSnapshot` は `settings.join_code=null` に伏せる
 
 ### 2.3.2 QuickChatMessage
 - `message_id: string`（UUID）
@@ -82,7 +82,7 @@
 
 備考:
 - 投稿可能状態は `LOBBY` / `PICKING` のみ
-- spectator は投稿不可だが、snapshot / broadcast の閲覧は可
+- 復元された旧観戦セッションは投稿不可。従来どおり snapshot / broadcast の閲覧のみ可能
 - 履歴は RoomDO state に直近30件だけ保持し、reconnect / hibernation 復帰後も snapshot に含める
 
 ### 2.4 Pick（指名）

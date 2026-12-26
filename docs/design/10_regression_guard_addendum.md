@@ -78,13 +78,12 @@
 - `CloseReason` 変更: `01/02/07` + client 表示仕様
 - `RESULT_READY` 変更: `02/03` + shared 型 + worker/client 利用箇所
 
-## 6. Spectator 契約（固定）
+## 6. 通常ルームの参加上限と旧観戦セッションの互換（Issue #277）
 
-- `ROOM_JOIN.payload.session_kind` は additive で導入する（`PLAYER` 既定、`SPECTATOR` 追加）。
-- `session_kind=SPECTATOR` は read-only セッションを意味し、player slot を消費しない。
-- `PRIVATE` ルームの spectator 参加は join_code 認可を必須とする。
-- spectator 向け `RoomStateSnapshot` は redacted 形で返す（最低限 `settings.join_code=null`）。
-- spectator からの操作系メッセージは `INVALID_STATE` で拒否する。
+- 通常ルームはホストを含めプレイヤー最大4人。各ルームの `max_players` は `2 | 3 | 4` とする。
+- `ROOM_JOIN.payload.session_kind` の既定は `PLAYER`。観戦要求は `ROOM_JOIN_REJECTED`（`reason="SPECTATOR_DISABLED"`）を返し、参加枠を割り当てず、snapshot を送らない。
+- 最小対応クライアント版は `1.4.0`。v1.4.0 / v1.5.0 のプレイヤー入室・再接続・`STATE_GET`・`PING` を維持する。
+- v2.0.0 切替（Phase 4）まで、旧観戦要求の型と既存 WS セッションの復元互換を保持する。復元された旧観戦セッションは `settings.join_code=null` の snapshot のみ受け取り、操作系メッセージは `INVALID_STATE` で拒否される。
 
 ## 7. Host開催の分離契約（Issue #188）
 
