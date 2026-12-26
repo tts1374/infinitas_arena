@@ -37,6 +37,9 @@ function createChartMaster() {
     }],
   ]);
   return {
+    canMatchChartWithoutId(expected) {
+      return expected.chart_id === 1 && expected.title_search_key === "score-chart";
+    },
     resolvePickChartKey(key, playStyle, _levelFilter, unlockFilter) {
       const chart = charts.get(key);
       if (!chart || chart.expected_key.play_style !== playStyle) return null;
@@ -228,7 +231,7 @@ for (const source of ["inf_daken_counter", "inf-notebook", "reflux"]) {
   });
 }
 
-test("daken_counter_v3 rejects a missing observed chart_id and all sources reject conflicting ids", () => {
+test("all sources reject conflicting ids and v3 accepts an unambiguous tuple without an id", () => {
   for (const source of ["inf_daken_counter", "inf-notebook", "daken_counter_v3", "reflux"]) {
     const state = createState();
     assert.equal(joinHost(state).ok, true);
@@ -242,7 +245,8 @@ test("daken_counter_v3 rejects a missing observed chart_id and all sources rejec
     assert.equal(state.submit("p1", "round-1", { ...expected, chart_id: 999 }, 1000, null, at(7)).reason, "RESULT_KEY_MISMATCH");
     if (source === "daken_counter_v3") {
       const { chart_id: _chartId, ...observedWithoutChartId } = expected;
-      assert.equal(state.submit("p1", "round-1", observedWithoutChartId, 1000, null, at(8)).reason, "RESULT_KEY_MISMATCH");
+      assert.equal(state.submit("p1", "round-1", { ...observedWithoutChartId, title_search_key: "other" }, 1000, null, at(8)).reason, "RESULT_KEY_MISMATCH");
+      assert.equal(state.submit("p1", "round-1", observedWithoutChartId, 1000, null, at(9)).ok, true);
     }
   }
 });

@@ -25,7 +25,7 @@ if (cli['--restart']) {
 }
 else launch = {
   mode: cli['--mode'] ?? 'ARENA', hostClient: cli['--host'] ?? 'B', selfSource: cli['--self-source'] ?? 'daken_counter_v3',
-  selfDirectory: cli['--self-directory'] ?? '', selfPort: Number(cli['--self-port'] ?? 8767),
+  selfDirectory: cli['--self-directory'] ?? '', selfPort: Number(cli['--self-port'] ?? 8769),
   opponentSource: cli['--opponent-source'] ?? 'inf-notebook', visibleOpponents: Number(cli['--visible'] ?? 1), playerCount: Number(cli['--players'] ?? 4),
 };
 if (!['ARENA','BPL','BPL4','CASUAL','TOURNAMENT'].includes(launch.mode) || !['A','B'].includes(launch.hostClient)) throw new Error('Invalid mode/host');

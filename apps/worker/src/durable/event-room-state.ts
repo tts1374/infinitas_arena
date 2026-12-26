@@ -164,7 +164,12 @@ function unlockIntersection(players: EventParticipantRecord[]): MatchSongUnlockF
   };
 }
 
-function sameExpectedKey(expected: ExpectedKey, observed: ExpectedKey, source: SourceType): boolean {
+function sameExpectedKey(
+  expected: ExpectedKey,
+  observed: ExpectedKey,
+  source: SourceType,
+  chartMaster: RoomChartMaster,
+): boolean {
   if (
     expected.play_style !== observed.play_style ||
     expected.difficulty !== observed.difficulty ||
@@ -173,7 +178,7 @@ function sameExpectedKey(expected: ExpectedKey, observed: ExpectedKey, source: S
   const expectedChartId = expected.chart_id;
   const observedChartId = observed.chart_id;
   if (expectedChartId != null && observedChartId != null) return expectedChartId === observedChartId;
-  return !(source === "daken_counter_v3" && expectedChartId != null && observedChartId == null);
+  return source !== "daken_counter_v3" || expectedChartId == null || chartMaster.canMatchChartWithoutId(expected);
 }
 
 function cloneChart(chart: EventChart): EventChart {
@@ -829,7 +834,7 @@ export class EventRoomState {
     const participant = this.participants.get(playerId);
     if (participant === undefined || participant.connection_state !== "CONNECTED") return { ok: false, reason: "NOT_ELIGIBLE" };
     if (round.submissions[playerId] !== undefined) return { ok: false, reason: "ROUND_ALREADY_CONFIRMED" };
-    if (!sameExpectedKey(round.chart.expected_key, observedKey, participant.source)) {
+    if (!sameExpectedKey(round.chart.expected_key, observedKey, participant.source, this.chartMaster)) {
       return { ok: false, reason: "RESULT_KEY_MISMATCH" };
     }
     if (!Number.isInteger(metricValue) || metricValue < 0) return { ok: false, reason: "INVALID_METRIC" };

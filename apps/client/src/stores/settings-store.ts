@@ -8,8 +8,9 @@ const DEFAULT_API_BASE_URL = "http://127.0.0.1:8787";
 const DEFAULT_VOICE_VOLUME = 80;
 export const SOURCE_PORT_MIN = 1;
 export const SOURCE_PORT_MAX = 65535;
-export const DAKEN_COUNTER_V3_DEFAULT_PORT = 8767;
-const FALLBACK_SOURCE: SourceType = "inf-notebook";
+export const DAKEN_COUNTER_V3_DEFAULT_PORT = 8769;
+const LEGACY_DAKEN_COUNTER_V3_DEFAULT_PORT = 8767;
+const FALLBACK_SOURCE: SourceType = "daken_counter_v3";
 
 export interface SourcePaths {
   dakenTodayUpdateXml: string;
@@ -56,6 +57,7 @@ interface PartialClientSettings {
   displayName?: string;
   source?: string;
   dakenCounterV3Port?: number;
+  dakenCounterV3ApiPortMigrated?: boolean;
   sourcePaths?: Partial<SourcePaths>;
   sourceDirectories?: Partial<SourceDirectories>;
   obsOutputDirectory?: string;
@@ -410,7 +412,23 @@ export function getVoicePlaybackVolume(settings: Pick<ClientSettings, "voiceMute
   return normalizeVoiceVolume(settings.voiceVolume) / 100;
 }
 
-const initialRead = readJsonResult<PartialClientSettings | null>(SETTINGS_STORAGE_KEY);
+function readSettings() {
+  const stored = readJsonResult<PartialClientSettings | null>(SETTINGS_STORAGE_KEY);
+  if (stored.status !== "value" || stored.value?.dakenCounterV3ApiPortMigrated ||
+    stored.value?.dakenCounterV3Port !== LEGACY_DAKEN_COUNTER_V3_DEFAULT_PORT) {
+    return stored;
+  }
+
+  const value = {
+    ...stored.value,
+    dakenCounterV3Port: DAKEN_COUNTER_V3_DEFAULT_PORT,
+    dakenCounterV3ApiPortMigrated: true,
+  };
+  writeJson(SETTINGS_STORAGE_KEY, value);
+  return { ...stored, value };
+}
+
+const initialRead = readSettings();
 const initialReadFailure = initialRead.status === "malformed" || initialRead.status === "error" ? initialRead : null;
 const initialSettings = normalizeSettings(initialRead.status === "value" ? initialRead.value : null);
 
@@ -431,7 +449,7 @@ function applySettings(settings: ClientSettings, statusMessage: string | null, p
 }
 
 function persistSettings(settings: ClientSettings, statusMessage: string | null): JsonWriteResult {
-  const result = writeJson(SETTINGS_STORAGE_KEY, settings, initialReadFailure);
+  const result = writeJson(SETTINGS_STORAGE_KEY, { ...settings, dakenCounterV3ApiPortMigrated: true }, initialReadFailure);
   if (result.status === "saved") {
     applySettings(settings, statusMessage, true);
   }

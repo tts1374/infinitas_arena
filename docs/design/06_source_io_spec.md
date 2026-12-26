@@ -17,7 +17,7 @@ Ph1では以下を前提とする。
 - 監視方式はソースごとに固定
   - `inf-notebook`: **file watcher**
   - `reflux`: **file watcher**
-  - `daken_counter_v3`: **local WebSocket** (`ws://localhost:{port}`)
+  - `daken_counter_v3`: **local API v1 WebSocket** (`ws://127.0.0.1:{port}/api/v1`)
 - 監視異常時は `SOURCE_UNAVAILABLE` を表示し、TECHスキップ誘導とする
 
 ---
@@ -63,7 +63,7 @@ Ph1では以下を前提とする。
 - `round_index == current_round_index`
 - 当該プレイヤーの当該ラウンドが未確定
 - `chart_id` は双方にある場合のみ一致必須
-- `daken_counter_v3` は `expected_key.chart_id` がある場合、正規化後の `observed_key.chart_id` 欠落を不採用。外部文字列IDの変換は §3.7 に従う
+- `daken_counter_v3` は §3.7 に従いローカル API v1 の譜面情報から曲マスタで ID を逆引きする。ID が欠落する提出の受理条件は [WS プロトコル](02_ws_protocol.md) に従う
 
 これを満たす場合のみ `PLAYED` として採用する。
 
@@ -352,25 +352,20 @@ Ph1では以下を採用する。
 
 ---
 
-## 3.7 ソース: daken_counter_v3（Ph1 v1）
+## 3.7 ソース: daken_counter_v3（ローカル API v1）
 
 入力:
-- local WebSocket `ws://localhost:{port}`（default `8767`）
+- Tauri の Rust 側から `ws://127.0.0.1:{port}/api/v1?topics=play,result,screen`（既定 `8769`）へ `Origin` 無しで接続する。切断時は指数バックオフで再接続する
 
 受信:
-- `type == "today_updates"` のみ処理対象
-- `data.items[]` は一覧スナップショットとして扱い、前回受信との差分のみ新規候補にする
+- `screen` と `result.data.status == "confirmed"` はすぐ通知する。`play` は最新値を 750 ms 間隔で通知し、有効な累積判定（PG/GR/GD/BD/PR）が最初に増えた観測時刻を保持する
 
 採用:
-- LOBBY では採用しない（直近スナップショットのみ保持）
-- PLAYING 開始時に接続確認し、接続不可なら `SOURCE_UNAVAILABLE` として監視開始しない
-- PLAYING 中のみ差分判定を有効化し、重複履歴を保持して再処理を防ぐ
-- `difficulty` は 3.4 の変換表を厳格適用する
-- `battle == 1` は v1 非対応として破棄する
-- 数値の `chart_id` はアプリ内IDとして従来どおり照合し、欠落・数値不一致を曲名から補わない
-- 数値に変換できない非空文字列の `chart_id` は外部IDとして保持する。曲マスタ検索で曲名（前後空白除去）・SP/DP・難易度が完全一致する譜面を一意に特定でき、検索結果が全件取得済みの場合だけ、その譜面の数値IDに正規化する
-- マスタ取得失敗・未完の検索・候補なし・複数候補では数値IDを補わず、不採用とする。現在曲の expected ID のコピーや、外部IDの数値への部分変換は禁止する
-- 外部IDの正規化中も受信時のround/世代/接続を固定し、切替後の結果や再接続の初回一覧を新規プレーとして提出しない
+- PLAYING 中に観測したプレーをセッション・プレー ID で確定リザルトと対応づける。接続直後の再送や、プレーとの対応が確認できない結果は提出しない。接続不可と映像の取得不可は `SOURCE_UNAVAILABLE` で知らせる
+- `session_id` と `data.confirmation_sequence` の組で重複を除外し、セッションが変われば連番の記録をリセットする
+- `data.music` の曲名・スタイル・難易度を曲マスタの完全一致または登録済み別名で照合する。同名候補はレベルと、曲マスタにある場合は総ノーツ数で絞る。全候補を取得して一意の ID を得た場合のみ現在ラウンドの照合キーと比較する
+- `option.battle == true`、EX SCORE または BP が未取得（`null`）、曲マスタ取得失敗、一意に決まらない譜面は提出しない。途中終了（`dead`）の確定成績は取得値と途中終了の情報を使う
+- 曲マスタ照合中も受信時のラウンド・世代・接続を固定し、切り替わった結果を提出しない
 
 ---
 
@@ -413,7 +408,7 @@ Ph1では以下を採用する。
 - `export/recent.json`
 
 ### daken_counter_v3
-- `ws://localhost:{port}`（default: `8767`）
+- `ws://127.0.0.1:{port}/api/v1`（既定 `8769`）
 
 ### reflux
 - `latest.json`

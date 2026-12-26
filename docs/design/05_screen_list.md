@@ -58,7 +58,7 @@ Ph1 の画面は以下とする。
     - `latest.json`
     - `tracker.tsv`
   - `daken_counter_v3`
-    - `ws://localhost:{port}`（default `8767`）
+    - `ws://127.0.0.1:{port}/api/v1`（既定 `8769`）
   - `inf_daken_counter`（legacy）
     - `today_update.xml`
 - 楽曲解禁設定

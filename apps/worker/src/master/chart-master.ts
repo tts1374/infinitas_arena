@@ -30,6 +30,7 @@ interface WorkerChartMasterChart {
   play_style: PlayStyle;
   difficulty: ChartDifficulty;
   level: number;
+  notes?: number | null;
   title: string;
   title_qualifier: string;
   artist: string;
@@ -92,6 +93,7 @@ export interface SearchChartsOptions {
 }
 
 export interface RoomChartMaster {
+  canMatchChartWithoutId(expectedKey: ExpectedKey): boolean;
   resolvePickChartKey(
     pickChartKey: string,
     playStyle: PlayStyle,
@@ -416,6 +418,7 @@ function createChartSearchEntry(chart: WorkerChartMasterChart, chartKey: string)
     play_style: chart.play_style,
     difficulty: chart.difficulty,
     level: chart.level,
+    ...(chart.notes == null ? {} : { notes: chart.notes }),
     title: chart.title,
     title_qualifier: chart.title_qualifier,
     artist: chart.artist,
@@ -616,6 +619,24 @@ export function createRoomChartMaster(snapshotInput: WorkerChartMasterSnapshot):
   };
 
   return {
+    canMatchChartWithoutId(expectedKey) {
+      const id = expectedKey.chart_id;
+      const expected = id == null ? undefined : rawChartById.get(id);
+      if (!expected || expected.play_style !== expectedKey.play_style ||
+        expected.difficulty !== expectedKey.difficulty || expected.title_search_key !== expectedKey.title_search_key) {
+        return false;
+      }
+
+      const baseTitle = (chart: WorkerChartMasterChart) => {
+        const title = chart.title.trim();
+        const qualifier = chart.title_qualifier.trim();
+        return qualifier && title.endsWith(qualifier) ? title.slice(0, -qualifier.length).trimEnd() : title;
+      };
+      const title = baseTitle(expected);
+      return !searchableCharts.some(({ source }) =>
+        source.chart_id !== id && source.play_style === expected.play_style && source.difficulty === expected.difficulty &&
+        (source.title_search_key === expected.title_search_key || baseTitle(source) === title));
+    },
     hasAliasExact(alias) {
       const exactAlias = alias.trim();
       if (exactAlias.length === 0) {
@@ -765,7 +786,8 @@ export function createRoomChartMaster(snapshotInput: WorkerChartMasterSnapshot):
       limit,
     }) {
       const offset = parseCursorOffset(cursor);
-      const normalizedKeyword = keyword?.trim() ? normalizeLookupKey(keyword) : "";
+      const exactKeyword = keyword?.trim() ?? "";
+      const normalizedKeyword = normalizeLookupKey(exactKeyword);
       const normalizedVersion = normalizeVersion(version);
       const pageSize = Math.max(1, Math.min(limit ?? CHART_SEARCH_PAGE_SIZE, CHART_SEARCH_PAGE_SIZE));
       const filteredCharts = searchableCharts.filter(({ chart, keyword_index, source }) => {
@@ -787,7 +809,8 @@ export function createRoomChartMaster(snapshotInput: WorkerChartMasterSnapshot):
         if (normalizedVersion.length > 0 && normalizeVersion(chart.version) !== normalizedVersion) {
           return false;
         }
-        if (normalizedKeyword.length > 0 && !keyword_index.includes(normalizedKeyword)) {
+        if (normalizedKeyword.length > 0 && !keyword_index.includes(normalizedKeyword) &&
+          chart.title_search_key !== exactKeyword) {
           return false;
         }
 

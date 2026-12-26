@@ -1,4 +1,5 @@
 mod commands;
+mod daken_api;
 mod models;
 mod parsers;
 mod path_key;
@@ -42,6 +43,7 @@ pub fn run() {
         .plugin(tauri_plugin_tts::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|_app| {
+            _app.manage(daken_api::DakenApiClientManager::new(_app.handle().clone()));
             #[cfg(any(target_os = "linux", all(debug_assertions, windows)))]
             {
                 use tauri_plugin_deep_link::DeepLinkExt;
@@ -63,6 +65,7 @@ pub fn run() {
             }
         })
         .invoke_handler(tauri::generate_handler![
+            daken_api::configure_daken_api,
             get_source_watcher_state,
             pick_directory,
             save_local_result_json,

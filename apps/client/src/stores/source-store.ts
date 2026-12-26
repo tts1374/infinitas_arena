@@ -1,4 +1,4 @@
-import type { ChartDifficulty, EventRoomSnapshot, ExpectedKey, RoomStateSnapshot, SourceType } from "@infinitas/shared";
+import type { EventRoomSnapshot, ExpectedKey, RoomStateSnapshot, SourceType } from "@infinitas/shared";
 import {
   getSourceWatcherState,
   isTauriRuntime,
@@ -20,8 +20,11 @@ import {
   type NotebookDialogChartInfo,
   type NotebookForcedRegistrationPayload,
 } from "../services/source-submission";
-import { listCharts, resolveChartAlias } from "../services/worker-api-client";
-import { runtimeConfig } from "../runtime/runtime-config";
+import {
+  configureDakenApi, dakenApiEndpoint, findDakenApiChart, isNonNegativeInteger, listenToDakenApi,
+  parseDakenApiResult, type DakenApiObservation, type DakenApiResultUpdate, type DakenApiScreenUpdate,
+  type DakenApiStatus,
+} from "../services/daken-api";
 import { isDevControlObservationCurrent } from "../dev-control/adapter-source-gate";
 import { roomStore } from "./room-store";
 import { eventRoomStore } from "./event-room-store";
@@ -107,31 +110,29 @@ interface StartOptions {
 
 let attachedListener: (() => void) | null = null;
 let attachPromise: Promise<void> | null = null;
+let attachmentGeneration = 0;
 let appliedConfigKey: string | null = null;
 let unresolvedDialogSequence = 0;
 let latestSettings: Pick<ClientSettings, "apiBaseUrl" | "source" | "sourcePaths" | "dakenCounterV3Port"> | null =
   null;
-let dakenCounterV3Socket: WebSocket | null = null;
-let dakenCounterV3SocketPort: number | null = null;
-let dakenCounterV3ReconnectTimer: number | null = null;
-let dakenCounterV3MonitoringEnabled = false;
-let dakenCounterV3LastRoomState: string | null = null;
+let dakenApiPort: number | null = null;
+let dakenApiRevision = "";
+let dakenApiConnection: number | null = null;
+let dakenApiCaptureReady: boolean | null = null;
+let dakenApiCommands = Promise.resolve();
+let dakenApiResults = Promise.resolve();
+let dakenApiSession: string | null = null;
+let dakenApiConfirmation = 0;
+let dakenApiPlay: { session: string; id: string; round: string | null } | null = null;
+let lastDakenPhase: string | null = null;
 let latestEventRoomSnapshot: EventRoomSnapshot | null = null;
-let dakenCounterV3HasSnapshotBaseline = false;
-let dakenCounterV3SnapshotFingerprintCounts = new Map<string, number>();
-let dakenCounterV3SocketMessageQueue: Promise<void> = Promise.resolve();
-const dakenCounterV3ProcessedFingerprints = new Set<string>();
-const dakenCounterV3ProcessedFingerprintQueue: string[] = [];
-const dakenCounterV3AliasResolveCache = new Map<string, string[]>();
 
 const DAKEN_COUNTER_V3_SOURCE: SourceType = "daken_counter_v3";
 const DAKEN_COUNTER_V3_ORIGIN_LABEL = "打鍵カウンタv3";
-const DAKEN_COUNTER_V3_DEFAULT_PORT = 8767;
 const DAKEN_COUNTER_V3_WARNING_MESSAGE =
-  "打鍵カウンタv3 に接続できませんでした。ポート設定と起動状態を確認してください。";
-const DAKEN_COUNTER_V3_HISTORY_LIMIT = 512;
-const DAKEN_COUNTER_V3_RECONNECT_DELAY_MS = 2000;
-const DAKEN_COUNTER_V3_E2E_SUBPROTOCOL = "infinitas-arena-daken-v3";
+  "打鍵カウンタv3 に接続できませんでした。起動状態、ローカルAPI、ポート番号を確認してください。";
+const DAKEN_COUNTER_V3_CAPTURE_WARNING =
+  "ゲーム画面を読み取れません。打鍵カウンタv3 の映像設定を確認してください。";
 
 const SOURCE_TOOL_NAMES = {
   inf_daken_counter: "旧打鍵カウンタ",
@@ -199,458 +200,8 @@ function mapWatcherEvent(payload: SourceWatcherEventPayload): SourceWatcherEvent
   };
 }
 
-interface DakenCounterV3ObservationEntry {
-  fingerprint: string;
-  observation: ParsedSourceObservationPayload;
-}
-
-const DAKEN_COUNTER_V3_DIFFICULTY_MAP: Record<
-  string,
-  { playStyle: "SP" | "DP"; difficulty: ParsedSourceObservationPayload["difficulty"] }
-> = {
-  SPB: { playStyle: "SP", difficulty: "BEGINNER" },
-  SPN: { playStyle: "SP", difficulty: "NORMAL" },
-  SPH: { playStyle: "SP", difficulty: "HYPER" },
-  SPA: { playStyle: "SP", difficulty: "ANOTHER" },
-  SPL: { playStyle: "SP", difficulty: "LEGGENDARIA" },
-  DPB: { playStyle: "DP", difficulty: "BEGINNER" },
-  DPN: { playStyle: "DP", difficulty: "NORMAL" },
-  DPH: { playStyle: "DP", difficulty: "HYPER" },
-  DPA: { playStyle: "DP", difficulty: "ANOTHER" },
-  DPL: { playStyle: "DP", difficulty: "LEGGENDARIA" },
-};
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null;
-}
-
-function normalizeText(value: unknown): string {
-  return typeof value === "string" ? value.trim() : "";
-}
-
-function normalizeTitle(value: unknown): string | null {
-  const rawTitle = normalizeText(value);
-  if (rawTitle.length === 0) {
-    return null;
-  }
-
-  return rawTitle;
-}
-
-const DAKEN_COUNTER_V3_ALIAS_DIFFICULTIES: ChartDifficulty[] = [
-  "BEGINNER",
-  "NORMAL",
-  "HYPER",
-  "ANOTHER",
-  "LEGGENDARIA",
-];
-
-function isChartDifficulty(value: string): value is ChartDifficulty {
-  return DAKEN_COUNTER_V3_ALIAS_DIFFICULTIES.includes(value as ChartDifficulty);
-}
-
-function buildDakenCounterV3AliasResolveCacheKey(alias: string, playStyle: "SP" | "DP", difficulty: ChartDifficulty): string {
-  return `${playStyle}::${difficulty}::${alias}`;
-}
-
-function clearDakenCounterV3AliasResolveCache(): void {
-  dakenCounterV3AliasResolveCache.clear();
-}
-
-async function resolveDakenCounterV3AliasCandidates(
-  rawAlias: string,
-  playStyle: "SP" | "DP",
-  difficulty: string,
-): Promise<string[]> {
-  const alias = rawAlias.trim();
-  if (alias.length === 0 || !isChartDifficulty(difficulty)) {
-    return [];
-  }
-
-  const cacheKey = buildDakenCounterV3AliasResolveCacheKey(alias, playStyle, difficulty);
-  const cached = dakenCounterV3AliasResolveCache.get(cacheKey);
-  if (cached !== undefined) {
-    return cached;
-  }
-
-  const apiBaseUrl = latestSettings?.apiBaseUrl?.trim() ?? "";
-  if (apiBaseUrl.length === 0) {
-    return [];
-  }
-
-  try {
-    const response = await resolveChartAlias(apiBaseUrl, {
-      alias,
-      play_style: playStyle,
-      difficulty,
-    });
-    const normalized = Array.from(
-      new Set(
-        response.title_search_keys
-          .map((titleSearchKey) => titleSearchKey.trim())
-          .filter((titleSearchKey) => titleSearchKey.length > 0),
-      ),
-    );
-    dakenCounterV3AliasResolveCache.set(cacheKey, normalized);
-    return normalized;
-  } catch (error) {
-    console.warn(`${DAKEN_COUNTER_V3_ORIGIN_LABEL}: runtime alias resolve failed.`, error);
-    return [];
-  }
-}
-
-function parseNonNegativeInteger(value: unknown): number | null {
-  if (typeof value === "number" && Number.isFinite(value)) {
-    const normalized = Math.trunc(value);
-    return normalized >= 0 ? normalized : null;
-  }
-
-  if (typeof value === "string") {
-    const trimmed = value.trim();
-    if (!/^\d+$/.test(trimmed)) {
-      return null;
-    }
-
-    const parsed = Number.parseInt(trimmed, 10);
-    return Number.isFinite(parsed) ? parsed : null;
-  }
-
-  return null;
-}
-
-function parseOptionalString(value: unknown): string | null {
-  if (typeof value !== "string") {
-    return null;
-  }
-
-  const trimmed = value.trim();
-  return trimmed.length > 0 ? trimmed : null;
-}
-
-function parseDifficultyCode(rawDifficulty: unknown): {
-  code: string;
-  playStyle: "SP" | "DP";
-  difficulty: ParsedSourceObservationPayload["difficulty"];
-} | null {
-  const normalized = normalizeText(rawDifficulty).normalize("NFKC").toUpperCase();
-  if (normalized.length === 0) {
-    return null;
-  }
-
-  const mapped = DAKEN_COUNTER_V3_DIFFICULTY_MAP[normalized];
-  if (!mapped) {
-    return null;
-  }
-
-  return {
-    code: normalized,
-    playStyle: mapped.playStyle,
-    difficulty: mapped.difficulty,
-  };
-}
-
-function fingerprintHash(input: string): string {
-  let hash = 2166136261;
-  for (let index = 0; index < input.length; index += 1) {
-    hash ^= input.charCodeAt(index);
-    hash = Math.imul(hash, 16777619);
-  }
-
-  return (hash >>> 0).toString(16).padStart(8, "0");
-}
-
-function rememberProcessedFingerprint(fingerprint: string): void {
-  if (dakenCounterV3ProcessedFingerprints.has(fingerprint)) {
-    return;
-  }
-
-  dakenCounterV3ProcessedFingerprints.add(fingerprint);
-  dakenCounterV3ProcessedFingerprintQueue.push(fingerprint);
-  while (dakenCounterV3ProcessedFingerprintQueue.length > DAKEN_COUNTER_V3_HISTORY_LIMIT) {
-    const oldest = dakenCounterV3ProcessedFingerprintQueue.shift();
-    if (oldest !== undefined) {
-      dakenCounterV3ProcessedFingerprints.delete(oldest);
-    }
-  }
-}
-
-function resetDakenCounterV3SnapshotTracking(): void {
-  dakenCounterV3MonitoringEnabled = false;
-  dakenCounterV3LastRoomState = null;
-  dakenCounterV3HasSnapshotBaseline = false;
-  dakenCounterV3SnapshotFingerprintCounts = new Map<string, number>();
-  dakenCounterV3SocketMessageQueue = Promise.resolve();
-  clearDakenCounterV3AliasResolveCache();
-  dakenCounterV3ProcessedFingerprints.clear();
-  dakenCounterV3ProcessedFingerprintQueue.splice(0, dakenCounterV3ProcessedFingerprintQueue.length);
-}
-
-function resetDakenCounterV3MatchTracking(): void {
-  dakenCounterV3MonitoringEnabled = false;
-  // Keep baseline across rematches so the first PLAYING update is still diffed/submitted.
-  dakenCounterV3SocketMessageQueue = Promise.resolve();
-  clearDakenCounterV3AliasResolveCache();
-  dakenCounterV3ProcessedFingerprints.clear();
-  dakenCounterV3ProcessedFingerprintQueue.splice(0, dakenCounterV3ProcessedFingerprintQueue.length);
-}
-
-function clearDakenCounterV3ReconnectTimer(): void {
-  if (dakenCounterV3ReconnectTimer !== null) {
-    window.clearTimeout(dakenCounterV3ReconnectTimer);
-    dakenCounterV3ReconnectTimer = null;
-  }
-}
-
-function buildDakenCounterV3Endpoint(port: number): string {
-  return `ws://localhost:${port}`;
-}
-
-function createDakenCounterV3WebSocket(endpoint: string): WebSocket {
-  if (runtimeConfig.e2e.enabled) {
-    return new WebSocket(endpoint, DAKEN_COUNTER_V3_E2E_SUBPROTOCOL);
-  }
-  return new WebSocket(endpoint);
-}
-
-function currentDakenCounterV3Port(): number {
-  const configuredPort = latestSettings?.dakenCounterV3Port ?? DAKEN_COUNTER_V3_DEFAULT_PORT;
-  return isValidPortNumber(configuredPort) ? configuredPort : DAKEN_COUNTER_V3_DEFAULT_PORT;
-}
-
-function isDakenCounterV3SocketOpen(): boolean {
-  return dakenCounterV3Socket !== null && dakenCounterV3Socket.readyState === WebSocket.OPEN;
-}
-
-function updateDakenCounterV3WatcherState(
-  status: SourceWatcherStatus,
-  detail: string,
-  watchedPaths: string[] = [],
-): void {
-  internalStore.setState((state) => ({
-    ...state,
-    watcherState: {
-      ...state.watcherState,
-      status,
-      source: DAKEN_COUNTER_V3_SOURCE,
-      watchedPaths,
-      detail,
-      lastEventAt: new Date().toISOString(),
-    },
-  }));
-}
-
-function parseDakenCounterV3Item(
-  rawItem: unknown,
-  index: number,
-): DakenCounterV3ObservationEntry | null {
-  if (!isRecord(rawItem)) {
-    console.warn(`${DAKEN_COUNTER_V3_ORIGIN_LABEL}: discarded item[${index}] because it is not an object.`);
-    return null;
-  }
-
-  const battle = parseNonNegativeInteger(rawItem.battle);
-  if (battle === 1) {
-    console.info(`${DAKEN_COUNTER_V3_ORIGIN_LABEL}: discarded item[${index}] because battle == 1.`);
-    return null;
-  }
-
-  const title = normalizeText(rawItem.title);
-  const titleSearchKey = normalizeTitle(rawItem.title);
-  if (title.length === 0 || titleSearchKey === null) {
-    console.warn(`${DAKEN_COUNTER_V3_ORIGIN_LABEL}: discarded item[${index}] because title is empty.`);
-    return null;
-  }
-
-  const parsedDifficulty = parseDifficultyCode(rawItem.difficulty);
-  if (parsedDifficulty === null) {
-    console.warn(
-      `${DAKEN_COUNTER_V3_ORIGIN_LABEL}: discarded item[${index}] because difficulty is unknown.`,
-      rawItem.difficulty,
-    );
-    return null;
-  }
-
-  const score = parseNonNegativeInteger(rawItem.score);
-  if (score === null) {
-    console.warn(`${DAKEN_COUNTER_V3_ORIGIN_LABEL}: discarded item[${index}] because score is invalid.`);
-    return null;
-  }
-
-  const parsedChartId = parseNonNegativeInteger(rawItem.chart_id);
-  const chartId = parsedChartId !== null && Number.isSafeInteger(parsedChartId) &&
-    (typeof rawItem.chart_id !== "number" || Number.isSafeInteger(rawItem.chart_id)) ? parsedChartId : null;
-  // v3 also emits opaque source IDs, which belong to a different namespace.
-  const externalChartId = typeof rawItem.chart_id === "string" && chartId === null && Number.isNaN(Number(rawItem.chart_id))
-    ? rawItem.chart_id.trim() : "";
-
-  const rawBp = parseNonNegativeInteger(rawItem.bp);
-  const rawPreScore = parseNonNegativeInteger(rawItem.pre_score);
-  const rawPreBp = parseNonNegativeInteger(rawItem.pre_bp);
-  const bp = rawBp ?? 9999;
-  const preBp = rawPreBp ?? 9999;
-  const bestScore = rawPreScore === null ? score : Math.max(score, rawPreScore);
-  const bestBp = Math.min(bp, preBp);
-
-  const lamp = parseOptionalString(rawItem.lamp);
-  const preLamp = parseOptionalString(rawItem.pre_lamp);
-  const opt = parseOptionalString(rawItem.opt);
-  const playSpeed = parseOptionalString(rawItem.playspeed);
-  const notes = parseNonNegativeInteger(rawItem.notes);
-
-  const fingerprintSeed = [
-    titleSearchKey,
-    parsedDifficulty.code,
-    score,
-    bp,
-    rawPreScore ?? "",
-    preBp,
-    lamp ?? "",
-    opt ?? "",
-    playSpeed ?? "",
-  ].join("|");
-
-  return {
-    fingerprint: fingerprintHash(fingerprintSeed),
-    observation: {
-      timestamp: new Date().toISOString(),
-      playStyle: parsedDifficulty.playStyle,
-      difficulty: parsedDifficulty.difficulty,
-      title,
-      titleSearchKey,
-      chartId,
-      score,
-      misscount: bp,
-      sourceMetaExtras: {
-        chart_id: chartId,
-        ...(externalChartId ? { external_chart_id: externalChartId } : {}),
-        best_score: bestScore,
-        best_bp: bestBp,
-        pre_score: rawPreScore ?? score,
-        pre_bp: preBp,
-        lamp,
-        pre_lamp: preLamp,
-        opt,
-        playspeed: playSpeed,
-        notes,
-      },
-    },
-  };
-}
-
-function parseDakenCounterV3Message(rawMessage: string): {
-  entries: DakenCounterV3ObservationEntry[];
-  fingerprintCounts: Map<string, number>;
-} | null {
-  let parsedMessage: unknown;
-  try {
-    parsedMessage = JSON.parse(rawMessage);
-  } catch (error) {
-    console.warn(`${DAKEN_COUNTER_V3_ORIGIN_LABEL}: discarded malformed JSON message.`, error);
-    return null;
-  }
-
-  if (!isRecord(parsedMessage)) {
-    console.warn(`${DAKEN_COUNTER_V3_ORIGIN_LABEL}: discarded message because payload is not an object.`);
-    return null;
-  }
-
-  if (parsedMessage.type !== "today_updates") {
-    console.info(
-      `${DAKEN_COUNTER_V3_ORIGIN_LABEL}: ignored message because type is not today_updates.`,
-      parsedMessage.type,
-    );
-    return null;
-  }
-
-  if (!isRecord(parsedMessage.data) || !Array.isArray(parsedMessage.data.items)) {
-    console.warn(
-      `${DAKEN_COUNTER_V3_ORIGIN_LABEL}: discarded today_updates because data.items is not an array.`,
-    );
-    return null;
-  }
-
-  const entries: DakenCounterV3ObservationEntry[] = [];
-  for (let index = 0; index < parsedMessage.data.items.length; index += 1) {
-    const nextEntry = parseDakenCounterV3Item(parsedMessage.data.items[index], index);
-    if (nextEntry !== null) {
-      entries.push(nextEntry);
-    }
-  }
-
-  return {
-    entries,
-    fingerprintCounts: buildDakenCounterV3FingerprintCounts(entries),
-  };
-}
-
-function buildDakenCounterV3FingerprintCounts(
-  entries: DakenCounterV3ObservationEntry[],
-): Map<string, number> {
-  const counts = new Map<string, number>();
-  for (const entry of entries) {
-    counts.set(entry.fingerprint, (counts.get(entry.fingerprint) ?? 0) + 1);
-  }
-
-  return counts;
-}
-
-function diffDakenCounterV3SnapshotEntries(
-  previousCounts: Map<string, number>,
-  currentCounts: Map<string, number>,
-  currentEntries: DakenCounterV3ObservationEntry[],
-): DakenCounterV3ObservationEntry[] {
-  const remaining = new Map<string, number>();
-  for (const [fingerprint, currentCount] of currentCounts) {
-    const previousCount = previousCounts.get(fingerprint) ?? 0;
-    if (currentCount > previousCount) {
-      remaining.set(fingerprint, currentCount - previousCount);
-    }
-  }
-
-  if (remaining.size === 0) {
-    return [];
-  }
-
-  const deltaEntries: DakenCounterV3ObservationEntry[] = [];
-  for (const entry of currentEntries) {
-    const rest = remaining.get(entry.fingerprint) ?? 0;
-    if (rest <= 0) {
-      continue;
-    }
-
-    deltaEntries.push(entry);
-    if (rest === 1) {
-      remaining.delete(entry.fingerprint);
-    } else {
-      remaining.set(entry.fingerprint, rest - 1);
-    }
-  }
-
-  return deltaEntries;
-}
-
-function normalizeExactTitle(value: string): string {
-  return value.trim();
-}
-
-function getExpectedDisplayTitleForCurrentRound(snapshot: RoomStateSnapshot): string | null {
-  const currentRound = snapshot.current_round;
-  if (currentRound === null) {
-    return null;
-  }
-
-  const frozenRound = snapshot.frozen_rounds.find((round) => round.round_index === currentRound.round_index);
-  const displayTitle = frozenRound?.display.title.trim() ?? "";
-  if (displayTitle.length > 0) {
-    return displayTitle;
-  }
-
-  return null;
-}
-
 interface DakenCounterV3RoundContext {
   expectedKey: ExpectedKey;
-  displayTitle: string | null;
   identity: string;
 }
 
@@ -662,499 +213,222 @@ function currentDakenCounterV3RoundContext(): DakenCounterV3RoundContext | null 
       !snapshot.event_id || !snapshot.current_round_id || !snapshot.selected_chart || !event.playerId ||
       !snapshot.current_playing_player_ids.includes(event.playerId) ||
       snapshot.participants.find(player => player.player_id === event.playerId)?.round_status !== "PENDING") return null;
-    return { expectedKey: snapshot.selected_chart.expected_key, displayTitle: snapshot.selected_chart.display.title,
+    return { expectedKey: snapshot.selected_chart.expected_key,
       identity: JSON.stringify([snapshot.room_id, snapshot.generation, snapshot.event_id, snapshot.current_round_id,
         snapshot.selection_revision, event.playerId, snapshot.selected_chart.expected_key]) };
   }
   const normal = roomStore.getState();
   const room = normal.snapshot;
   if (normal.connectionStatus !== "CONNECTED" || room?.room_state !== "PLAYING" || !room.current_round) return null;
-  return { expectedKey: room.current_round.expected_key, displayTitle: getExpectedDisplayTitleForCurrentRound(room),
+  return { expectedKey: room.current_round.expected_key,
     identity: JSON.stringify([room.room_id, room.generation, room.current_match_id, room.current_round.round_index, room.current_round.expected_key]) };
 }
 
 async function resolveDakenCounterV3ObservationAgainstCurrentRound(
-  observation: ParsedSourceObservationPayload,
-  context: DakenCounterV3RoundContext,
-): Promise<{
-  observation: ParsedSourceObservationPayload;
-  unresolvedCase: ParsedSourceUnresolvedCasePayload | null;
-}> {
-  const expectedKey = context.expectedKey;
-  const observedPlayStyle = observation.playStyle ?? expectedKey.play_style;
-  const playStyleMatches = observedPlayStyle === expectedKey.play_style;
-  const difficultyMatches = observation.difficulty === expectedKey.difficulty;
-  let externalIdUnresolved = false;
-  if (playStyleMatches && difficultyMatches && observation.chartId === null &&
-    typeof observation.sourceMetaExtras?.external_chart_id === "string" && isChartDifficulty(observation.difficulty)) {
-    externalIdUnresolved = true;
-    // Never copy the round's expected ID into an observation. Resolve an opaque
-    // source ID against an independent, unambiguous catalog entry instead.
-    try {
-      const response = await listCharts(latestSettings?.apiBaseUrl ?? "", {
-        play_style: observedPlayStyle, difficulty: observation.difficulty,
-        level_filter: "ANY", keyword: observation.title.trim(), limit: 100,
-      });
-      const candidates = response.charts.filter(chart => chart.play_style === observedPlayStyle &&
-        chart.difficulty === observation.difficulty && normalizeExactTitle(chart.title) === normalizeExactTitle(observation.title));
-      const candidate = candidates.length === 1 && response.next_cursor === null ? candidates[0] : undefined;
-      const chartId = candidate?.chart_id;
-      if (candidate && typeof chartId === "number" && Number.isSafeInteger(chartId) && chartId > 0) {
-        observation = { ...observation, chartId, titleSearchKey: candidate.title_search_key,
-          sourceMetaExtras: { ...observation.sourceMetaExtras, chart_id: chartId } };
-        externalIdUnresolved = false;
-      }
-    } catch {
-      // Catalog failure cannot weaken the observed-key check below.
-    }
-  }
-  const expectedDisplayTitle = context.displayTitle;
-  const titleMatches =
-    expectedDisplayTitle !== null && normalizeExactTitle(observation.title) === normalizeExactTitle(expectedDisplayTitle);
-
-  const expectedChartId =
-    typeof expectedKey.chart_id === "number" && Number.isInteger(expectedKey.chart_id) && expectedKey.chart_id > 0
-      ? expectedKey.chart_id
-      : null;
-  const observedChartId =
-    typeof observation.chartId === "number" && Number.isInteger(observation.chartId) && observation.chartId > 0
-      ? observation.chartId
-      : null;
-  const chartIdMatches =
-    expectedChartId !== null && observedChartId !== null && observedChartId === expectedChartId;
-  const aliasMatches =
-    !externalIdUnresolved && playStyleMatches && difficultyMatches && !chartIdMatches && !titleMatches
-      ? (await resolveDakenCounterV3AliasCandidates(
-          observation.title,
-          observedPlayStyle,
-          observation.difficulty,
-        )).includes(expectedKey.title_search_key)
-      : false;
-
-  if (!externalIdUnresolved && playStyleMatches && difficultyMatches && (chartIdMatches || titleMatches || aliasMatches)) {
-    return {
-      observation: {
-        ...observation,
-        playStyle: expectedKey.play_style,
-        difficulty: expectedKey.difficulty,
-        titleSearchKey: expectedKey.title_search_key,
-        // Alias/title resolution must never fabricate the observed chart ID.
-      },
-      unresolvedCase: null,
-    };
+  observation: DakenApiObservation,
+  expected: ExpectedKey,
+  apiBaseUrl: string,
+): Promise<ParsedSourceObservationPayload | null> {
+  if (observation.playStyle !== expected.play_style || observation.difficulty !== expected.difficulty) {
+    return null;
   }
 
-  return {
-    observation,
-    unresolvedCase: {
-      kind: "unresolved_alias",
-      timestamp: observation.timestamp,
-      playStyle: observation.playStyle ?? expectedKey.play_style,
-      difficulty: observation.difficulty,
-      title: observation.title,
-      titleSearchKey: observation.titleSearchKey,
-      score: observation.score,
-      misscount: observation.misscount,
-      recentCandidateCount: null,
-    },
-  };
-}
-
-function isRetryableDakenCounterV3SubmitFailure(message: string): boolean {
-  return (
-    message === "A connected PLAYING room is required before injecting source data." ||
-    message === "Failed to send RESULT_SUBMIT for the injected payload."
-  );
+  const chart = await findDakenApiChart(apiBaseUrl, observation);
+  if (!chart || chart.title_search_key !== expected.title_search_key ||
+    (expected.chart_id != null && chart.chart_id !== expected.chart_id)) {
+    return null;
+  }
+  return { ...observation, chartId: chart.chart_id, titleSearchKey: chart.title_search_key };
 }
 
 function effectiveSourcePhase(snapshot: RoomStateSnapshot | null): string | null {
-  return snapshot?.room_state ?? latestEventRoomSnapshot?.phase ?? null;
+  return latestEventRoomSnapshot?.phase ?? snapshot?.room_state ?? null;
 }
 
-function shouldKeepDakenCounterV3Connection(snapshot: RoomStateSnapshot | null): boolean {
-  const phase = effectiveSourcePhase(snapshot);
-  return (
-    latestSettings?.source === DAKEN_COUNTER_V3_SOURCE &&
-    phase !== null &&
-    phase !== "CLOSED"
-  );
+function updateDakenCounterV3WatcherState(status: SourceWatcherStatus, detail: string): void {
+  const watchedPaths = dakenApiPort === null ? [] : [dakenApiEndpoint(dakenApiPort)];
+  internalStore.setState(state => ({
+    ...state,
+    watcherState: {
+      status, source: DAKEN_COUNTER_V3_SOURCE, watchedPaths, detail, lastEventAt: new Date().toISOString(),
+    },
+  }));
 }
 
-function disconnectDakenCounterV3Socket(options: { resetTracking: boolean }): void {
-  clearDakenCounterV3ReconnectTimer();
+function setDakenApiPort(port: number | null): void {
+  if (!isTauriRuntime() || port === dakenApiPort) return;
+  dakenApiPort = port;
+  const revision = crypto.randomUUID();
+  dakenApiRevision = revision;
+  dakenApiConnection = null;
+  dakenApiCaptureReady = null;
+  dakenApiPlay = null;
+  dakenApiResults = Promise.resolve();
+  if (port !== null) updateDakenCounterV3WatcherState("IDLE", "打鍵カウンタv3 に接続中です。");
 
-  const activeSocket = dakenCounterV3Socket;
-  dakenCounterV3Socket = null;
-  dakenCounterV3SocketPort = null;
-  if (activeSocket !== null) {
-    activeSocket.onopen = null;
-    activeSocket.onmessage = null;
-    activeSocket.onerror = null;
-    activeSocket.onclose = null;
+  // Order start, stop and port changes even when settings change while IPC is in flight.
+  dakenApiCommands = dakenApiCommands.then(async () => {
+    if (revision === dakenApiRevision) await configureDakenApi(port, revision);
+  }).catch(error => {
+    if (port !== null && revision === dakenApiRevision) {
+      dakenApiPort = null;
+      updateDakenCounterV3WatcherState("ERROR", DAKEN_COUNTER_V3_WARNING_MESSAGE);
+      reportDakenApiAvailability(false);
+      console.warn("打鍵カウンタv3: local API setup failed.", error);
+    }
+  });
+}
 
-    if (
-      activeSocket.readyState === WebSocket.CONNECTING ||
-      activeSocket.readyState === WebSocket.OPEN
-    ) {
-      activeSocket.close();
+function reportDakenApiAvailability(available: boolean, detail = DAKEN_COUNTER_V3_WARNING_MESSAGE): void {
+  if (effectiveSourcePhase(roomStore.getState().snapshot) === "PLAYING" && !available) {
+    roomStore.reportSourceUnavailable(detail);
+    eventRoomStore.reportSourceUnavailable(detail);
+  }
+  roomStore.setSourceAvailability(available);
+  eventRoomStore.setSourceAvailability(available);
+}
+
+function handleDakenApiStatus(status: DakenApiStatus): void {
+  if (status.revision !== dakenApiRevision || dakenApiPort === null) return;
+  const previousConnection = dakenApiConnection;
+  dakenApiConnection = status.connected ? status.connection : null;
+  if (!status.connected) dakenApiCaptureReady = null;
+  if (status.connected) {
+    updateDakenCounterV3WatcherState("RUNNING", "打鍵カウンタv3 に接続しました。");
+    reportDakenApiAvailability(true);
+    void logE2EEvent(previousConnection === null && status.connection > 1 ? "reconnect_succeeded" : "watcher_started", {
+      source: DAKEN_COUNTER_V3_SOURCE,
+      watchedPaths: [dakenApiEndpoint(dakenApiPort)],
+    });
+  } else if (internalStore.getState().watcherState.status !== "ERROR") {
+    dakenApiResults = Promise.resolve();
+    updateDakenCounterV3WatcherState("ERROR", DAKEN_COUNTER_V3_WARNING_MESSAGE);
+    reportDakenApiAvailability(false);
+    void logE2EEvent("reconnect_started", { source: DAKEN_COUNTER_V3_SOURCE });
+  }
+}
+
+function isCurrentDakenApiUpdate(update: { revision: string; connection: number }): boolean {
+  return update.revision === dakenApiRevision && update.connection === dakenApiConnection;
+}
+
+function handleDakenApiScreen(update: DakenApiScreenUpdate): void {
+  if (!isCurrentDakenApiUpdate(update)) return;
+  const { session_id: session, play_id: id, data } = update.envelope;
+  if (typeof data.capture_ready === "boolean" && data.capture_ready !== dakenApiCaptureReady) {
+    dakenApiCaptureReady = data.capture_ready;
+    if (effectiveSourcePhase(roomStore.getState().snapshot) === "PLAYING") {
+      reportDakenApiAvailability(data.capture_ready, DAKEN_COUNTER_V3_CAPTURE_WARNING);
     }
   }
+  if (data.mode !== "play" || !data.capture_ready || !id) return;
 
-  if (options.resetTracking) {
-    resetDakenCounterV3SnapshotTracking();
+  if (dakenApiPlay?.session !== session || dakenApiPlay.id !== id) {
+    // Replayed screen state alone cannot assign an already ongoing play to a new round.
+    dakenApiPlay = { session, id, round: update.snapshot ? null : currentDakenCounterV3RoundContext()?.identity ?? null };
   }
 }
 
-function scheduleDakenCounterV3Reconnect(snapshot: RoomStateSnapshot | null): void {
-  if (!shouldKeepDakenCounterV3Connection(snapshot) || dakenCounterV3ReconnectTimer !== null) {
-    return;
+function handleDakenApiResult(update: DakenApiResultUpdate): void {
+  if (!isCurrentDakenApiUpdate(update)) return;
+  const { envelope } = update;
+  const { session_id: session, play_id: play, data } = envelope;
+  const confirmation = data.confirmation_sequence;
+  if (typeof session !== "string" || !session || !isNonNegativeInteger(confirmation) ||
+    confirmation === 0 || confirmation > envelope.sequence) return;
+
+  if (session !== dakenApiSession) {
+    dakenApiSession = session;
+    dakenApiConfirmation = 0;
   }
+  // First confirmation sequences grow within a session. A re-display can carry an older one.
+  if (confirmation <= dakenApiConfirmation) return;
+  dakenApiConfirmation = confirmation;
+  if (update.snapshot || !play || dakenApiPlay?.session !== session || dakenApiPlay.id !== play) return;
 
-  void logE2EEvent("reconnect_started", {
-    source: DAKEN_COUNTER_V3_SOURCE,
-    delayMs: DAKEN_COUNTER_V3_RECONNECT_DELAY_MS,
-  });
-  dakenCounterV3ReconnectTimer = window.setTimeout(() => {
-    dakenCounterV3ReconnectTimer = null;
-    connectDakenCounterV3Socket(roomStore.getState().snapshot);
-  }, DAKEN_COUNTER_V3_RECONNECT_DELAY_MS);
-}
+  const round = currentDakenCounterV3RoundContext();
+  const settings = latestSettings;
+  if (!round || dakenApiPlay.round !== round.identity || !settings || dakenApiPort === null) return;
+  const observation = parseDakenApiResult(envelope);
+  if (!observation) return;
+  const endpoint = dakenApiEndpoint(dakenApiPort);
+  const sourceFingerprint = `${session}:${confirmation}`;
+  if (import.meta.env?.MODE === "dev-control" && !isDevControlObservationCurrent({
+    source: DAKEN_COUNTER_V3_SOURCE, timestamp: observation.timestamp, sourceFingerprint,
+  })) return;
+  observation.sourceFingerprint = sourceFingerprint;
 
-async function handleDakenCounterV3SocketMessage(
-  rawMessage: string,
-  socket: WebSocket,
-  receivedContext: DakenCounterV3RoundContext | null,
-  receiptIsCurrent: () => boolean,
-): Promise<void> {
-  if (dakenCounterV3Socket !== socket) return;
-  const parsedSnapshot = parseDakenCounterV3Message(rawMessage);
-  if (parsedSnapshot === null) {
-    return;
-  }
-  const endpoint = buildDakenCounterV3Endpoint(currentDakenCounterV3Port());
-  void logE2EEvent("file_detected", {
-    source: DAKEN_COUNTER_V3_SOURCE,
-    filePath: endpoint,
-    detail: "today_updates message received",
-  });
-  void logE2EEvent("file_parsed", {
-    source: DAKEN_COUNTER_V3_SOURCE,
-    observationCount: parsedSnapshot.entries.length,
-    unresolvedCount: 0,
-  });
+  // Bind the result at receipt, including a transient change while a catalog request is queued.
+  let changed = false;
+  const checkRound = () => { changed ||= currentDakenCounterV3RoundContext()?.identity !== round.identity; };
+  const stopNormal = roomStore.subscribe(checkRound);
+  const stopEvent = eventRoomStore.subscribe(checkRound);
+  const stillCurrent = () => !changed && isCurrentDakenApiUpdate(update) && dakenApiSession === session &&
+    latestSettings?.apiBaseUrl === settings.apiBaseUrl && currentDakenCounterV3RoundContext()?.identity === round.identity;
 
-  const previousCounts = dakenCounterV3SnapshotFingerprintCounts;
-  const deltaEntries = dakenCounterV3HasSnapshotBaseline
-    ? diffDakenCounterV3SnapshotEntries(
-        previousCounts,
-        parsedSnapshot.fingerprintCounts,
-        parsedSnapshot.entries,
-      )
-    : [];
+  dakenApiResults = dakenApiResults.then(async () => {
+    if (!stillCurrent()) return;
+    const resolved = await resolveDakenCounterV3ObservationAgainstCurrentRound(observation, round.expectedKey, settings.apiBaseUrl)
+      .catch(error => {
+        console.warn("打鍵カウンタv3: chart lookup failed.", error);
+        return null;
+      });
+    if (!stillCurrent()) return;
 
-  if (!dakenCounterV3HasSnapshotBaseline) {
-    dakenCounterV3SnapshotFingerprintCounts = parsedSnapshot.fingerprintCounts;
-    dakenCounterV3HasSnapshotBaseline = true;
-  }
-
-  const roundContext = receivedContext;
-  if (
-    roundContext === null ||
-    !receiptIsCurrent() ||
-    !dakenCounterV3MonitoringEnabled
-  ) {
-    dakenCounterV3SnapshotFingerprintCounts = parsedSnapshot.fingerprintCounts;
-    if (roundContext !== null) {
-      for (const staleEntry of deltaEntries) rememberProcessedFingerprint(staleEntry.fingerprint);
-    }
-    return;
-  }
-
-  const uniqueEntries = deltaEntries.filter(
-    (entry) => !dakenCounterV3ProcessedFingerprints.has(entry.fingerprint),
-  );
-  if (uniqueEntries.length === 0) {
-    dakenCounterV3SnapshotFingerprintCounts = parsedSnapshot.fingerprintCounts;
-    return;
-  }
-
-  let hasRetryableFailure = false;
-  for (const entry of uniqueEntries) {
-    // Remember transient disconnect/context changes too, even if reconnect restores
-    // the same snapshot before an alias request finishes.
-    let contextChanged = false;
-    const checkContext = () => { contextChanged ||= currentDakenCounterV3RoundContext()?.identity !== roundContext.identity; };
-    const stopRoomCheck = roomStore.subscribe(checkContext);
-    const stopEventCheck = eventRoomStore.subscribe(checkContext);
-    let resolvedEntry: Awaited<ReturnType<typeof resolveDakenCounterV3ObservationAgainstCurrentRound>>;
-    try {
-      resolvedEntry = await resolveDakenCounterV3ObservationAgainstCurrentRound(entry.observation, roundContext);
-    } finally { stopRoomCheck(); stopEventCheck(); }
-    if (contextChanged || !receiptIsCurrent() || dakenCounterV3Socket !== socket || !dakenCounterV3MonitoringEnabled ||
-      currentDakenCounterV3RoundContext()?.identity !== roundContext.identity) {
-      // These entries were observed in the old context. Consume them without
-      // submitting, so latest replay cannot turn them into a new-round play.
-      // An old connection must never overwrite the new connection's baseline.
-      if (dakenCounterV3Socket === socket) {
-        if (dakenCounterV3SnapshotFingerprintCounts === previousCounts) {
-          dakenCounterV3SnapshotFingerprintCounts = parsedSnapshot.fingerprintCounts;
-        }
-        for (const staleEntry of uniqueEntries) rememberProcessedFingerprint(staleEntry.fingerprint);
-      }
-      return;
-    }
-    if (import.meta.env?.MODE === "dev-control" && !isDevControlObservationCurrent({ source: DAKEN_COUNTER_V3_SOURCE,
-      timestamp: entry.observation.timestamp, sourceFingerprint: entry.fingerprint })) continue;
     const parsedChange: ParsedSourceChangePayload = {
       source: DAKEN_COUNTER_V3_SOURCE,
-      filePath: buildDakenCounterV3Endpoint(currentDakenCounterV3Port()),
+      filePath: endpoint,
       fileSizeBytes: 0,
-      observations: resolvedEntry.unresolvedCase === null ? [resolvedEntry.observation] : [],
-      unresolvedCases: resolvedEntry.unresolvedCase === null ? [] : [resolvedEntry.unresolvedCase],
+      observations: resolved ? [resolved] : [],
+      unresolvedCases: resolved ? [] : [{
+        kind: "unresolved_alias", ...observation, recentCandidateCount: null,
+      }],
     };
-
-    if (parsedChange.observations.length === 0 && (parsedChange.unresolvedCases?.length ?? 0) > 0) {
-      const unresolvedDialogs = buildUnresolvedDialogsFromParserOutput(parsedChange);
-      enqueueUnresolvedDialogs(unresolvedDialogs);
-      rememberProcessedFingerprint(entry.fingerprint);
-      roomStore.noteLocalEvent(
-        `Source auto-submit skipped: ${DAKEN_COUNTER_V3_ORIGIN_LABEL} requires unresolved_alias confirmation.`,
-      );
-      void logE2EEvent("normalize_failed", {
-        source: DAKEN_COUNTER_V3_SOURCE,
-        originLabel: DAKEN_COUNTER_V3_ORIGIN_LABEL,
-        message: "daken_counter_v3 observation requires unresolved_alias confirmation.",
-        hasPendingUnresolvedAlias: false,
-      });
-      continue;
+    if (!resolved) {
+      enqueueUnresolvedDialogs(buildUnresolvedDialogsFromParserOutput(parsedChange));
+      void logE2EEvent("normalize_failed", { source: DAKEN_COUNTER_V3_SOURCE, message: "Chart could not be confirmed." });
+      return;
     }
 
+    void logE2EEvent("file_detected", { source: DAKEN_COUNTER_V3_SOURCE, filePath: endpoint });
+    void logE2EEvent("file_parsed", { source: DAKEN_COUNTER_V3_SOURCE, observationCount: 1, sourceFingerprint });
     const outcome = submitParsedSourceChange(parsedChange, DAKEN_COUNTER_V3_ORIGIN_LABEL);
-    if (outcome.ok) {
-      rememberProcessedFingerprint(entry.fingerprint);
-      void logE2EEvent("normalize_succeeded", {
-        source: DAKEN_COUNTER_V3_SOURCE,
-        originLabel: DAKEN_COUNTER_V3_ORIGIN_LABEL,
-        unresolvedCount: parsedChange.unresolvedCases?.length ?? 0,
-      });
-      continue;
-    }
-
-    if (outcome.pendingUnresolvedAlias !== undefined) {
-      void logE2EEvent("normalize_failed", {
-        source: DAKEN_COUNTER_V3_SOURCE,
-        originLabel: DAKEN_COUNTER_V3_ORIGIN_LABEL,
-        message: outcome.message,
-        hasPendingUnresolvedAlias: true,
-      });
-      continue;
-    }
-
-    if (isRetryableDakenCounterV3SubmitFailure(outcome.message)) {
-      hasRetryableFailure = true;
-      void logE2EEvent("normalize_failed", {
-        source: DAKEN_COUNTER_V3_SOURCE,
-        originLabel: DAKEN_COUNTER_V3_ORIGIN_LABEL,
-        message: outcome.message,
-        hasPendingUnresolvedAlias: false,
-      });
-      continue;
-    }
-
-    roomStore.noteLocalEvent(`Source auto-submit skipped: ${outcome.message}`);
-    void logE2EEvent("normalize_failed", {
-      source: DAKEN_COUNTER_V3_SOURCE,
-      originLabel: DAKEN_COUNTER_V3_ORIGIN_LABEL,
-      message: outcome.message,
-      hasPendingUnresolvedAlias: false,
+    if (!outcome.ok) roomStore.noteLocalEvent(`Source auto-submit skipped: ${outcome.message}`);
+    void logE2EEvent(outcome.ok ? "normalize_succeeded" : "normalize_failed", {
+      source: DAKEN_COUNTER_V3_SOURCE, message: outcome.message,
     });
-  }
-
-  if (!hasRetryableFailure) {
-    dakenCounterV3SnapshotFingerprintCounts = parsedSnapshot.fingerprintCounts;
-  }
-}
-
-function connectDakenCounterV3Socket(snapshot: RoomStateSnapshot | null): void {
-  if (!shouldKeepDakenCounterV3Connection(snapshot)) {
-    disconnectDakenCounterV3Socket({ resetTracking: false });
-    return;
-  }
-
-  const port = currentDakenCounterV3Port();
-  if (!isValidPortNumber(port)) {
-    updateDakenCounterV3WatcherState(
-      "ERROR",
-      `${DAKEN_COUNTER_V3_ORIGIN_LABEL}: invalid port ${String(port)}.`,
-    );
-    return;
-  }
-
-  if (
-    dakenCounterV3Socket !== null &&
-    dakenCounterV3SocketPort === port &&
-    (dakenCounterV3Socket.readyState === WebSocket.CONNECTING ||
-      dakenCounterV3Socket.readyState === WebSocket.OPEN)
-  ) {
-    return;
-  }
-
-  disconnectDakenCounterV3Socket({ resetTracking: false });
-
-  const endpoint = buildDakenCounterV3Endpoint(port);
-  try {
-    const socket = createDakenCounterV3WebSocket(endpoint);
-    dakenCounterV3Socket = socket;
-    // The first snapshot of each connection is replay/baseline, never a new play.
-    dakenCounterV3HasSnapshotBaseline = false;
-    dakenCounterV3SnapshotFingerprintCounts = new Map<string, number>();
-    dakenCounterV3SocketPort = port;
-    updateDakenCounterV3WatcherState("IDLE", `${DAKEN_COUNTER_V3_ORIGIN_LABEL}: connecting...`, [endpoint]);
-
-    socket.onopen = () => {
-      if (dakenCounterV3Socket !== socket) {
-        return;
-      }
-      updateDakenCounterV3WatcherState("RUNNING", `${DAKEN_COUNTER_V3_ORIGIN_LABEL}: connected.`, [endpoint]);
-      console.info(`${DAKEN_COUNTER_V3_ORIGIN_LABEL}: connected to ${endpoint}.`);
-      const latestSnapshot = roomStore.getState().snapshot;
-      if (effectiveSourcePhase(latestSnapshot) === "PLAYING") {
-        dakenCounterV3MonitoringEnabled = true;
-        void logE2EEvent("reconnect_succeeded", {
-          source: DAKEN_COUNTER_V3_SOURCE,
-          roomState: effectiveSourcePhase(latestSnapshot),
-        });
-      }
-      void logE2EEvent("watcher_started", {
-        source: DAKEN_COUNTER_V3_SOURCE,
-        watchedPaths: [endpoint],
-      });
-    };
-
-    socket.onmessage = (event) => {
-      if (dakenCounterV3Socket !== socket) {
-        return;
-      }
-
-      if (typeof event.data !== "string") {
-        console.warn(`${DAKEN_COUNTER_V3_ORIGIN_LABEL}: discarded non-text WebSocket payload.`);
-        return;
-      }
-
-      // Bind context at receipt, including transient disconnects while queued.
-      // A slow alias lookup must not relabel later queued input as a new round.
-      const receivedContext = currentDakenCounterV3RoundContext();
-      let receiptChanged = false;
-      const checkReceipt = () => { receiptChanged ||= currentDakenCounterV3RoundContext()?.identity !== receivedContext?.identity; };
-      const stopRoomReceiptCheck = roomStore.subscribe(checkReceipt);
-      const stopEventReceiptCheck = eventRoomStore.subscribe(checkReceipt);
-      const receiptIsCurrent = () => !receiptChanged && dakenCounterV3Socket === socket &&
-        currentDakenCounterV3RoundContext()?.identity === receivedContext?.identity;
-      dakenCounterV3SocketMessageQueue = dakenCounterV3SocketMessageQueue
-        .then(() => handleDakenCounterV3SocketMessage(event.data, socket, receivedContext, receiptIsCurrent))
-        .catch((error) => {
-          console.error(`${DAKEN_COUNTER_V3_ORIGIN_LABEL}: failed to process WebSocket payload.`, error);
-        })
-        .finally(() => { stopRoomReceiptCheck(); stopEventReceiptCheck(); });
-    };
-
-    socket.onerror = (event) => {
-      if (dakenCounterV3Socket !== socket) {
-        return;
-      }
-      console.error(`${DAKEN_COUNTER_V3_ORIGIN_LABEL}: WebSocket error.`, event);
-    };
-
-    socket.onclose = (event) => {
-      if (dakenCounterV3Socket !== socket) {
-        return;
-      }
-
-      dakenCounterV3Socket = null;
-      dakenCounterV3SocketPort = null;
-      const reason = event.reason.trim().length > 0 ? event.reason : `code=${event.code}`;
-      console.warn(`${DAKEN_COUNTER_V3_ORIGIN_LABEL}: connection closed (${reason}).`);
-
-      const latestSnapshot = roomStore.getState().snapshot;
-      if (shouldKeepDakenCounterV3Connection(latestSnapshot)) {
-        updateDakenCounterV3WatcherState(
-          "ERROR",
-          `${DAKEN_COUNTER_V3_ORIGIN_LABEL}: connection closed (${reason}). retrying...`,
-          [endpoint],
-        );
-        scheduleDakenCounterV3Reconnect(latestSnapshot);
-        return;
-      }
-
-      updateDakenCounterV3WatcherState(
-        "STOPPED",
-        `${DAKEN_COUNTER_V3_ORIGIN_LABEL}: disconnected.`,
-      );
-    };
-  } catch (error) {
-    updateDakenCounterV3WatcherState(
-      "ERROR",
-      error instanceof Error ? error.message : `${DAKEN_COUNTER_V3_ORIGIN_LABEL}: failed to connect.`,
-      [endpoint],
-    );
-    console.error(`${DAKEN_COUNTER_V3_ORIGIN_LABEL}: failed to open WebSocket.`, error);
-    scheduleDakenCounterV3Reconnect(snapshot);
-  }
+  }).catch(error => console.warn("打鍵カウンタv3: result processing failed.", error))
+    .finally(() => { stopNormal(); stopEvent(); });
 }
 
 function syncDakenCounterV3RoomLifecycle(snapshot: RoomStateSnapshot | null): void {
-  const previousState = dakenCounterV3LastRoomState;
-  const currentState = effectiveSourcePhase(snapshot);
-  dakenCounterV3LastRoomState = currentState;
-
-  if (latestSettings?.source !== DAKEN_COUNTER_V3_SOURCE) {
-    disconnectDakenCounterV3Socket({ resetTracking: true });
+  const settings = latestSettings;
+  const phase = settings?.source === DAKEN_COUNTER_V3_SOURCE ? effectiveSourcePhase(snapshot) : null;
+  const enteredPlaying = phase === "PLAYING" && lastDakenPhase !== "PLAYING";
+  lastDakenPhase = phase;
+  if (settings?.source !== DAKEN_COUNTER_V3_SOURCE) {
+    setDakenApiPort(null);
     return;
   }
-
-  if (!shouldKeepDakenCounterV3Connection(snapshot)) {
-    disconnectDakenCounterV3Socket({ resetTracking: true });
-    updateDakenCounterV3WatcherState(
-      "IDLE",
-      `${DAKEN_COUNTER_V3_ORIGIN_LABEL}: join a room to start monitoring.`,
-    );
-    return;
-  }
-
-  if (currentState === "LOBBY") {
-    if (previousState !== "LOBBY") {
-      // Clear per-match dedupe state so rematches can submit identical result tuples.
-      resetDakenCounterV3MatchTracking();
+  if (!isTauriRuntime()) return;
+  if (phase === null || phase === "CLOSED") {
+    if (dakenApiPort !== null || internalStore.getState().watcherState.source !== DAKEN_COUNTER_V3_SOURCE) {
+      setDakenApiPort(null);
+      updateDakenCounterV3WatcherState("IDLE", "ルームに参加すると打鍵カウンタv3 に接続します。");
     }
-    connectDakenCounterV3Socket(snapshot);
-    dakenCounterV3MonitoringEnabled = false;
     return;
   }
-
-  if (currentState !== "PLAYING") {
-    dakenCounterV3MonitoringEnabled = false;
+  if (!isValidPortNumber(settings.dakenCounterV3Port)) {
+    setDakenApiPort(null);
+    updateDakenCounterV3WatcherState("ERROR", DAKEN_COUNTER_V3_WARNING_MESSAGE);
+    reportDakenApiAvailability(false);
     return;
   }
-
-  if (previousState === "PLAYING") {
-    return;
+  setDakenApiPort(settings.dakenCounterV3Port);
+  if (enteredPlaying) {
+    if (dakenApiCaptureReady === false) reportDakenApiAvailability(false, DAKEN_COUNTER_V3_CAPTURE_WARNING);
+    else reportDakenApiAvailability(dakenApiConnection !== null);
   }
-
-  if (!isDakenCounterV3SocketOpen()) {
-    dakenCounterV3MonitoringEnabled = false;
-    roomStore.reportSourceUnavailable(DAKEN_COUNTER_V3_WARNING_MESSAGE);
-    roomStore.setSourceAvailability(false);
-    eventRoomStore.reportSourceUnavailable(DAKEN_COUNTER_V3_WARNING_MESSAGE);
-    eventRoomStore.setSourceAvailability(false);
-    console.warn(
-      `${DAKEN_COUNTER_V3_ORIGIN_LABEL}: monitoring is disabled because the connection was unavailable at PLAYING start.`,
-    );
-    return;
-  }
-
-  dakenCounterV3MonitoringEnabled = true;
-  roomStore.setSourceAvailability(true);
-  eventRoomStore.setSourceAvailability(true);
 }
 
 function nextUnresolvedDialogId(): string {
@@ -1425,15 +699,16 @@ function getMissingPathMessage(source: SourceType, paths: SourcePaths): string |
 }
 
 async function ensureAttached(): Promise<void> {
-  if (attachedListener !== null) {
-    return;
-  }
-
   if (attachPromise !== null) {
     await attachPromise;
     return;
   }
 
+  if (attachedListener !== null) {
+    return;
+  }
+
+  const generation = attachmentGeneration;
   attachPromise = (async () => {
     if (!isTauriRuntime()) {
       internalStore.setState((state) => ({
@@ -1450,16 +725,29 @@ async function ensureAttached(): Promise<void> {
       return;
     }
 
-    attachedListener = await listenToSourceWatcherEvents(handleWatcherEvent);
+    const stopWatcher = await listenToSourceWatcherEvents(handleWatcherEvent);
+    try {
+      const stopDaken = await listenToDakenApi(handleDakenApiStatus, handleDakenApiResult, handleDakenApiScreen);
+      const stopListeners = () => { stopWatcher(); stopDaken(); };
+      if (generation !== attachmentGeneration) {
+        stopListeners();
+        return;
+      }
+      attachedListener = stopListeners;
+    } catch (error) {
+      stopWatcher();
+      throw error;
+    }
 
     const statePayload = await getSourceWatcherState();
+    if (generation !== attachmentGeneration) return;
     internalStore.setState((state) => ({
       ...state,
       runtimeReady: true,
       watcherState: mapWatcherState(statePayload),
     }));
   })().finally(() => {
-    attachPromise = null;
+    if (generation === attachmentGeneration) attachPromise = null;
   });
 
   await attachPromise;
@@ -1529,12 +817,14 @@ export const sourceStore = {
     advanceUnresolvedDialogQueue();
   },
   detach(): void {
+    attachmentGeneration++;
     attachedListener?.();
     attachedListener = null;
     attachPromise = null;
     latestSettings = null;
     latestEventRoomSnapshot = null;
-    disconnectDakenCounterV3Socket({ resetTracking: true });
+    lastDakenPhase = null;
+    setDakenApiPort(null);
     internalStore.setState((state) => ({
       ...state,
       runtimeReady: false,
@@ -1546,10 +836,11 @@ export const sourceStore = {
     settings: Pick<ClientSettings, "apiBaseUrl" | "source" | "sourcePaths" | "dakenCounterV3Port">,
     options: StartOptions = {},
   ): Promise<void> {
+    const generation = attachmentGeneration;
     await ensureAttached();
+    if (generation !== attachmentGeneration) return;
 
     latestSettings = settings;
-    clearDakenCounterV3AliasResolveCache();
     void logE2EEvent("datasource_initialized", {
       source: settings.source,
       apiBaseUrl: settings.apiBaseUrl,
@@ -1582,7 +873,7 @@ export const sourceStore = {
       return;
     }
 
-    disconnectDakenCounterV3Socket({ resetTracking: true });
+    setDakenApiPort(null);
 
     if (!isTauriRuntime()) {
       return;
@@ -1668,7 +959,7 @@ export const sourceStore = {
   },
   async stop(): Promise<void> {
     latestSettings = null;
-    disconnectDakenCounterV3Socket({ resetTracking: true });
+    setDakenApiPort(null);
     await ensureAttached();
 
     if (!isTauriRuntime()) {

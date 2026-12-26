@@ -23,6 +23,7 @@ export interface ParsedSourceObservationPayload {
   chartId?: number | null;
   score: number;
   misscount: number;
+  sourceFingerprint?: string;
   sourceMetaExtras?: Record<string, string | number | boolean | null>;
 }
 

@@ -31,7 +31,12 @@ for(const source of ['inf-notebook','reflux','daken_counter_v3']) {
       const payload=JSON.parse(readFileSync(join(f.b,file),'utf8'));
       if(source==='inf-notebook')assert.equal(payload.musics.Song.SP.ANOTHER.latest.score,2000);
       else if(source==='reflux')assert.equal(payload.exscore,'2000');
-      else {assert.match(payload.data.items[0].chart_id,/^[0-9a-f]{64}$/);assert.equal(payload.data.items[0].score,2000);}
+      else {
+        assert.equal(payload.data.status, 'confirmed');
+        assert.equal(payload.data.ex_score, 2000);
+        assert.equal(payload.data.music.chart_id, undefined);
+        assert.equal(input.sourceFingerprint, `${payload.session_id}:${payload.data.confirmation_sequence}`);
+      }
       await assert.rejects(supplier.supply(input),/expired/,'one arm must not supply twice');
       context={round:2};await supplier.invalidate(context);
       if(source==='reflux')assert.deepEqual(JSON.parse(readFileSync(join(f.b,'latest.json'),'utf8')),{},'round invalidation must not emit a fake alias');
@@ -46,11 +51,13 @@ test('v3: same chart and EX/MISS creates legitimate different play tuple, not ti
   try {
     const supplier=await createSourceSupplier({manifest:f.manifest,clientId:'B',verifyContext:()=>true});await supplier.initializeBaseline();
     const first=await supplier.prepareInput(request(context));await supplier.supply(first);
-    const a=JSON.parse(readFileSync(join(f.b,'today-updates.json'),'utf8')).data.items[0];
+    const a=JSON.parse(readFileSync(join(f.b,'today-updates.json'),'utf8'));
     const second=await supplier.prepareInput(request(context));await supplier.supply(second);
-    const b=JSON.parse(readFileSync(join(f.b,'today-updates.json'),'utf8')).data.items[0];
-    assert.equal(a.score,b.score);assert.equal(a.bp,b.bp);assert.notEqual(a.playspeed,b.playspeed);
-    await supplier.invalidate();assert.deepEqual(JSON.parse(readFileSync(join(f.b,'today-updates.json'),'utf8')).data.items,[]);
+    const b=JSON.parse(readFileSync(join(f.b,'today-updates.json'),'utf8'));
+    assert.equal(a.data.ex_score,b.data.ex_score);assert.equal(a.data.bp,b.data.bp);
+    assert.notEqual(a.play_id,b.play_id);assert.notEqual(a.data.confirmation_sequence,b.data.confirmation_sequence);
+    await supplier.invalidate();
+    assert.equal(JSON.parse(readFileSync(join(f.b,'today-updates.json'),'utf8')).data.status, 'inactive');
   } finally {f.cleanup();}
 });
 test('reject self, legacy, foreign path, overlapping port and control-file aliases',async()=>{

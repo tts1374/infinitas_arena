@@ -4,7 +4,7 @@ import type { DebugInjectionTemplate, DebugResultTemplate } from "../debug/types
 import { roomStore } from "../stores/room-store";
 import { eventRoomStore } from "../stores/event-room-store";
 import { settingsStore } from "../stores/settings-store";
-import { dakenCounterV3ObservationFingerprint, observationMatchesExpected } from "./source-observation";
+import { observationMatchesExpected } from "./source-observation";
 import { buildEventNotebookFingerprint, eventNotebookReplayGuard } from "./event-notebook-replay";
 import { isDevControlObservationCurrent } from "../dev-control/adapter-source-gate";
 
@@ -135,7 +135,6 @@ function getExpectedRoundTitle(context: ActiveRoundContext): string {
 function buildMismatchReason(
   expectedKey: ExpectedKey,
   observation: ParsedSourceObservationPayload,
-  source: ParsedSourceChangePayload["source"],
 ): string | null {
   const observedPlayStyle = observation.playStyle ?? expectedKey.play_style;
   const observedTitleSearchKey = observation.titleSearchKey.trim();
@@ -148,9 +147,6 @@ function buildMismatchReason(
       ? observation.chartId
       : null;
   const mismatchedItems: string[] = [];
-  if (source === "daken_counter_v3" && expectedChartId !== null && observedChartId === null) {
-    mismatchedItems.push("chart_id");
-  }
   if (expectedChartId !== null && observedChartId !== null && observedChartId !== expectedChartId) {
     mismatchedItems.push("chart_id");
   }
@@ -177,7 +173,7 @@ function buildNotebookUnresolvedAliasDialogRequest(
 
   const candidate = parsedChange.observations[0]!;
   const expectedKey = context.currentRound.expected_key;
-  const mismatchReason = buildMismatchReason(expectedKey, candidate, parsedChange.source);
+  const mismatchReason = buildMismatchReason(expectedKey, candidate);
   if (mismatchReason === null) {
     return null;
   }
@@ -350,9 +346,13 @@ export function submitParsedSourceChange(
   originLabel: string,
 ): SourceSubmitOutcome {
   if (import.meta.env?.MODE === "dev-control") {
-    parsedChange = { ...parsedChange, observations: parsedChange.observations.filter(observation =>
-      isDevControlObservationCurrent({ source: parsedChange.source, timestamp: observation.timestamp,
-        ...(parsedChange.source === "daken_counter_v3" ? { sourceFingerprint: dakenCounterV3ObservationFingerprint(observation) } : {}) })) };
+    parsedChange = { ...parsedChange, observations: parsedChange.observations.filter(observation => {
+      const { sourceFingerprint } = observation;
+      return isDevControlObservationCurrent({
+        source: parsedChange.source, timestamp: observation.timestamp,
+        ...(sourceFingerprint === undefined ? {} : { sourceFingerprint }),
+      });
+    }) };
   }
   if (parsedChange.observations.length === 0) {
     return {
@@ -379,7 +379,7 @@ export function submitParsedSourceChange(
     }
     const expectedKey = eventSnapshot.selected_chart.expected_key;
     const matchedObservation = parsedChange.observations.find((observation) =>
-      observationMatchesExpected(observation, expectedKey, parsedChange.source),
+      observationMatchesExpected(observation, expectedKey),
     );
     if (!matchedObservation) return { ok: false, message: "No observation matched the current event round expected key." };
     const notebookFingerprint = buildEventNotebookFingerprint(matchedObservation);
@@ -445,7 +445,7 @@ export function submitParsedSourceChange(
   }
 
   const matchedObservation = parsedChange.observations.find((observation) =>
-    observationMatchesExpected(observation, context.currentRound.expected_key, parsedChange.source),
+    observationMatchesExpected(observation, context.currentRound.expected_key),
   );
   if (!matchedObservation) {
     const unresolvedAliasDialog = buildNotebookUnresolvedAliasDialogRequest(
