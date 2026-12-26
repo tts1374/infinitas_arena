@@ -244,27 +244,128 @@ test("reconnect replaces old socket and stale close does not mark player disconn
   assert.equal(host.connected, true);
 });
 
-test("PING receives PONG response", async () => {
+test("PING receives PONG without writing storage or consuming message IDs", async (t) => {
   const roomObject = await createRoomObject();
   const hostSocket = new TestSocket();
-  await joinPlayer(roomObject, hostSocket, "host", "msg-1");
   roomObject.roomState.readyCheckDeadline = new Date("2099-01-01T00:00:00.000Z");
+  await roomObject.webSocketMessage(hostSocket, JSON.stringify(createJoinMessage("host", "join")));
+  assert.equal(hostSocket.sent[0]?.type, "ROOM_JOIN_ACCEPTED");
+  const put = t.mock.method(roomObject.state.storage, "put");
+  hostSocket.sent = [];
 
-  await roomObject.webSocketMessage(
-    hostSocket,
-    JSON.stringify({
-      type: "PING",
-      client_msg_id: "msg-2",
-      room_id: "room-1",
-      player_id: "host",
-      payload: {},
-    }),
-  );
+  for (const client_msg_id of ["ping", "join"]) {
+    await roomObject.webSocketMessage(
+      hostSocket,
+      JSON.stringify({
+        type: "PING",
+        client_msg_id,
+        room_id: "room-1",
+        player_id: "host",
+        payload: {},
+      }),
+    );
+  }
 
-  const lastMessage = hostSocket.sent.at(-1);
-  assert.ok(lastMessage);
-  assert.equal(lastMessage.type, "PONG");
-  assert.deepEqual(lastMessage.payload, {});
+  assert.equal(put.mock.callCount(), 0);
+  assert.deepEqual(roomObject.seenClientMessageIds, new Map([["host", new Set(["join"])]]));
+  assert.equal(hostSocket.sent.length, 2);
+  for (const { type, room_id, payload } of hostSocket.sent) {
+    assert.equal(type, "PONG");
+    assert.equal(room_id, "room-1");
+    assert.deepEqual(payload, {});
+  }
+});
+
+test("STATE_GET returns the spectator snapshot without writing storage or consuming message IDs", async (t) => {
+  const roomObject = await createRoomObject();
+  roomObject.roomState.settings.visibility = "PRIVATE";
+  const hostSocket = new TestSocket();
+  await joinPlayer(roomObject, hostSocket, "host", "host-join", { join_code: "ABCDEFGH" });
+  roomObject.roomState.readyCheckDeadline = new Date("2099-01-01T00:00:00.000Z");
+  const spectatorSocket = new TestSocket();
+  await roomObject.webSocketMessage(spectatorSocket, JSON.stringify(createJoinMessage("viewer", "join", {
+    session_kind: "SPECTATOR",
+    join_code: "ABCDEFGH",
+    client_version: "1.5.0",
+  })));
+  assert.equal(spectatorSocket.sent[0]?.type, "ROOM_JOIN_ACCEPTED");
+  const put = t.mock.method(roomObject.state.storage, "put");
+  spectatorSocket.sent = [];
+
+  await roomObject.webSocketMessage(spectatorSocket, JSON.stringify({
+    type: "STATE_GET",
+    client_msg_id: "snapshot",
+    room_id: "room-1",
+    player_id: "viewer",
+    payload: {},
+  }));
+
+  assert.equal(put.mock.callCount(), 0);
+  assert.deepEqual(roomObject.seenClientMessageIds, new Map([["viewer", new Set(["join"])]]));
+  assert.equal(spectatorSocket.sent.length, 1);
+  const [response] = spectatorSocket.sent;
+  const snapshot = roomObject.roomState.toSnapshot();
+  assert.equal(response.type, "STATE_SNAPSHOT");
+  assert.equal(response.room_id, "room-1");
+  assert.deepEqual(response.payload, {
+    room_state_snapshot: { ...snapshot, settings: { ...snapshot.settings, join_code: null } },
+  });
+});
+
+test("READY_SET persists the message ID and state and ignores duplicate messages", async (t) => {
+  const roomObject = await createRoomObject();
+  const hostSocket = new TestSocket();
+  await joinPlayer(roomObject, hostSocket, "host", "join");
+  roomObject.roomState.readyCheckDeadline = new Date("2099-01-01T00:00:00.000Z");
+  const storage = roomObject.state.storage;
+  const put = t.mock.method(storage, "put");
+  const message = JSON.stringify({
+    type: "READY_SET",
+    client_msg_id: "ready",
+    room_id: "room-1",
+    player_id: "host",
+    payload: { ready: true, generation: 1 },
+  });
+
+  await roomObject.webSocketMessage(hostSocket, message);
+
+  assert.equal(put.mock.callCount(), 2);
+  const [dedupeWrite, stateWrite] = put.mock.calls;
+  assert.deepEqual(dedupeWrite.arguments[1].seen_client_message_ids, { host: ["ready"] });
+  assert.equal(dedupeWrite.arguments[1].room_state.players[0].ready, false);
+  assert.equal(stateWrite.arguments[1].room_state.players[0].ready, true);
+  const record = await storage.get("room-record");
+  assert.deepEqual(record.seen_client_message_ids, { host: ["ready"] });
+  assert.equal(record.room_state.players[0].ready, true);
+
+  hostSocket.sent = [];
+  await roomObject.webSocketMessage(hostSocket, message);
+
+  assert.equal(put.mock.callCount(), 2);
+  assert.deepEqual(hostSocket.sent, []);
+});
+
+test("PING still processes and persists an expired ready check before replying", async (t) => {
+  const roomObject = await createRoomObject();
+  const hostSocket = new TestSocket();
+  await joinPlayer(roomObject, hostSocket, "host", "join");
+  roomObject.roomState.readyCheckDeadline = new Date(0);
+  const storage = roomObject.state.storage;
+  const put = t.mock.method(storage, "put");
+  hostSocket.sent = [];
+
+  await roomObject.webSocketMessage(hostSocket, JSON.stringify({
+    type: "PING",
+    client_msg_id: "ping",
+    room_id: "room-1",
+    player_id: "host",
+    payload: {},
+  }));
+
+  assert.deepEqual(hostSocket.sent.map(({ type }) => type), ["ROOM_CLOSED"]);
+  assert.equal(hostSocket.sent[0].payload.close_reason, "READY_CHECK_TTL_EXPIRED");
+  assert.equal(put.mock.callCount(), 1);
+  assert.equal((await storage.get("room-record")).room_state.room_state, "CLOSED");
 });
 
 test("auto-match room rejects manual START_MATCH", async () => {
