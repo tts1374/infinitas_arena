@@ -1,5 +1,6 @@
 import { CHART_DIFFICULTIES, type ChartDifficulty, type ChartSearchEntry, type PlayStyle } from "@infinitas/shared";
-import { isTauriRuntime, type ParsedSourceObservationPayload } from "./tauri-bridge";
+import { isTauriRuntime } from "./tauri-bridge";
+import type { ParsedSourceObservationPayload } from "./source-observation";
 import { listCharts, resolveChartAlias } from "./worker-api-client";
 
 interface DakenApiResult {

@@ -12,7 +12,6 @@ import {
 import { EventSocketClient, type EventSocketState } from "../services/event-ws-client";
 import { buildEventKickAction, buildEventLeaveAction, canDispatchEventAction, releaseEventMutation, shouldDispatchQueuedEventLeave, trackEventMutation } from "../services/event-action-policy";
 import { eventHistoryService } from "../services/event-history";
-import { eventNotebookReplayGuard, type EventNotebookObservationToken } from "../services/event-notebook-replay";
 import { applyEventResultsPage, createEventResultsSyncState } from "../services/event-results-sync";
 import { activateParticipationMode, clearParticipationMode } from "../services/participation-mode";
 import { roomStore } from "./room-store";
@@ -140,7 +139,6 @@ function handleMessage(message: ServerMessage): void {
   }
   if (message.type === "EVENT_ACTION_ACK") {
     const payload = message.payload as ServerMessagePayloadMap["EVENT_ACTION_ACK"];
-    eventNotebookReplayGuard.acknowledge(payload.request_id);
     activeClient?.acknowledge(payload.request_id);
     const leaveAcknowledged = payload.request_id === pendingLeaveRequestId;
     internalStore.setState((state) => ({
@@ -186,7 +184,6 @@ function handleMessage(message: ServerMessage): void {
   if (message.type === "EVENT_ERROR") {
     const payload = message.payload as ServerMessagePayloadMap["EVENT_ERROR"];
     if (payload.request_id) {
-      eventNotebookReplayGuard.reject(payload.request_id);
       activeClient?.acknowledge(payload.request_id);
     }
     internalStore.setState((state) => ({
@@ -244,20 +241,8 @@ function requestId(): string {
   return crypto.randomUUID();
 }
 
-function releasePendingNotebookSubmissions(client: EventSocketClient): void {
-  const requestIds = eventNotebookReplayGuard.releasePending();
-  if (requestIds.length === 0) return;
-  for (const pendingRequestId of requestIds) client.acknowledge(pendingRequestId);
-  const released = new Set(requestIds);
-  internalStore.setState((state) => ({
-    ...state,
-    pendingMutationRequestIds: state.pendingMutationRequestIds.filter((pendingRequestId) => !released.has(pendingRequestId)),
-  }));
-}
-
 function resetEventConnection(): void {
   const client = activeClient;
-  if (client) releasePendingNotebookSubmissions(client);
   activeClient = null;
   client?.disconnect();
   awaitingResultsStateRefresh = false;
@@ -293,7 +278,6 @@ export const eventRoomStore = {
     awaitingResultsStateRefresh = false;
     queuedLeave = false;
     pendingLeaveRequestId = null;
-    if (activeClient) releasePendingNotebookSubmissions(activeClient);
     activeClient?.disconnect();
     const client = new EventSocketClient({
       apiBaseUrl: connection.apiBaseUrl,
@@ -353,12 +337,11 @@ export const eventRoomStore = {
     if (!snapshot?.event_id || !snapshot.current_round_id) return false;
     return sendAction({ action: "START_ROUND", request_id: requestId(), generation: snapshot.generation, event_id: snapshot.event_id, round_id: snapshot.current_round_id, selection_revision: snapshot.selection_revision });
   },
-  submitResult(observedKey: ExpectedKey, metricValue: number, sourceMeta?: JsonObject, notebookToken?: EventNotebookObservationToken): boolean {
+  submitResult(observedKey: ExpectedKey, metricValue: number, sourceMeta?: JsonObject): boolean {
     const snapshot = internalStore.getState().snapshot;
     if (!snapshot?.event_id || !snapshot.current_round_id) return false;
     const submitRequestId = requestId();
     const sent = sendAction({ action: "SUBMIT", request_id: submitRequestId, generation: snapshot.generation, event_id: snapshot.event_id, round_id: snapshot.current_round_id, observed_key: observedKey, metric_value: metricValue, ...(sourceMeta ? { source_meta: sourceMeta } : {}) });
-    if (sent && notebookToken) eventNotebookReplayGuard.track(submitRequestId, notebookToken);
     return sent;
   },
   skip(): boolean {

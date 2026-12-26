@@ -75,18 +75,6 @@ const ARENA_PLAYER_4_ID = "mock-arena-player-4";
 
 const BASE_SETTINGS: Omit<ClientSettings, "playerId" | "displayName" | "source" | "apiBaseUrl"> = {
   dakenCounterV3Port: 8767,
-  sourcePaths: {
-    dakenTodayUpdateXml: "",
-    notebookExportRecentJson: "",
-    notebookRecordsRecentJson: "",
-    refluxLatestJson: "",
-    refluxTrackerTsv: "",
-  },
-  sourceDirectories: {
-    dakenDirectory: "",
-    notebookDirectory: "",
-    refluxDirectory: "",
-  },
   voiceEnabled: true,
   voiceVolume: 80,
   voiceMuted: false,
@@ -275,7 +263,7 @@ function createSettings(args: {
     apiBaseUrl: args.apiBaseUrl ?? "mock://visual-scenario",
     playerId: args.playerId ?? HOST_PLAYER_ID,
     displayName: args.displayName ?? "PLAYER_ONE",
-    source: args.source ?? "inf-notebook",
+    source: "daken_counter_v3",
   };
 }
 
@@ -289,7 +277,7 @@ function createPlayer(args: {
   return {
     player_id: args.playerId,
     display_name: args.displayName,
-    source: "inf-notebook",
+    source: "daken_counter_v3",
     connected: true,
     ready: args.ready,
     role: args.role,

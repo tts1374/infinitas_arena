@@ -1,81 +1,3 @@
-import type { PlayStyle, SourceType } from "@infinitas/shared";
-import type { SourcePaths } from "../stores/settings-store";
-
-const SOURCE_WATCHER_EVENT_NAME = "source-watcher://event";
-
-export type SourceWatcherStatus = "IDLE" | "RUNNING" | "STOPPED" | "ERROR" | "UNAVAILABLE";
-export type SourceWatcherEventKind = "STARTED" | "STOPPED" | "FILE_CHANGED" | "ERROR";
-
-export interface SourceWatcherStatePayload {
-  status: SourceWatcherStatus;
-  source: SourceType | null;
-  watchedPaths: string[];
-  detail: string;
-  lastEventAtMs: number | null;
-}
-
-export interface ParsedSourceObservationPayload {
-  timestamp: string;
-  playStyle: PlayStyle | null;
-  difficulty: string;
-  title: string;
-  titleSearchKey: string;
-  chartId?: number | null;
-  score: number;
-  misscount: number;
-  sourceFingerprint?: string;
-  sourceMetaExtras?: Record<string, string | number | boolean | null>;
-}
-
-export type ParsedSourceUnresolvedCaseKind =
-  | "unresolved_alias"
-  | "resolved_partial"
-  | "ambiguous_recent";
-
-export interface ParsedSourceUnresolvedCasePayload {
-  kind: ParsedSourceUnresolvedCaseKind;
-  timestamp: string;
-  playStyle: PlayStyle;
-  difficulty: string;
-  title: string;
-  titleSearchKey: string | null;
-  score: number | null;
-  misscount: number | null;
-  recentCandidateCount: number | null;
-}
-
-export interface ParsedSourceChangePayload {
-  source: SourceType;
-  filePath: string;
-  fileSizeBytes: number;
-  observations: ParsedSourceObservationPayload[];
-  unresolvedCases?: ParsedSourceUnresolvedCasePayload[];
-}
-
-export interface SourceWatcherEventPayload {
-  kind: SourceWatcherEventKind;
-  state: SourceWatcherStatePayload;
-  filePath: string | null;
-  detail: string;
-  occurredAtMs: number;
-  parserOutput: ParsedSourceChangePayload | null;
-}
-
-interface StartSourceWatcherRequest {
-  source: SourceType;
-  sourcePaths: SourcePaths;
-  apiBaseUrl?: string;
-}
-
-interface ValidateSourceDirectoryRequest {
-  source: SourceType;
-  directoryPath: string;
-}
-
-export interface ValidateSourceDirectoryResponse {
-  missingPaths: string[];
-}
-
 export interface SaveLocalResultJsonRequest {
   roomId: string;
   createdAt: string | null;
@@ -131,48 +53,6 @@ export function isTauriRuntime(): boolean {
   return typeof window !== "undefined" && typeof window.__TAURI_INTERNALS__ !== "undefined";
 }
 
-export async function getSourceWatcherState(): Promise<SourceWatcherStatePayload> {
-  if (!isTauriRuntime()) {
-    return createUnavailableState();
-  }
-
-  const { invoke } = await import("@tauri-apps/api/core");
-  return invoke<SourceWatcherStatePayload>("get_source_watcher_state");
-}
-
-export async function startSourceWatcher(
-  request: StartSourceWatcherRequest,
-): Promise<SourceWatcherStatePayload> {
-  if (!isTauriRuntime()) {
-    return createUnavailableState();
-  }
-
-  const { invoke } = await import("@tauri-apps/api/core");
-  return invoke<SourceWatcherStatePayload>("start_source_watcher", { request });
-}
-
-export async function stopSourceWatcher(): Promise<SourceWatcherStatePayload> {
-  if (!isTauriRuntime()) {
-    return createUnavailableState();
-  }
-
-  const { invoke } = await import("@tauri-apps/api/core");
-  return invoke<SourceWatcherStatePayload>("stop_source_watcher");
-}
-
-export async function listenToSourceWatcherEvents(
-  handler: (payload: SourceWatcherEventPayload) => void,
-): Promise<() => void> {
-  if (!isTauriRuntime()) {
-    return () => {};
-  }
-
-  const { listen } = await import("@tauri-apps/api/event");
-  return listen<SourceWatcherEventPayload>(SOURCE_WATCHER_EVENT_NAME, (event) => {
-    handler(event.payload);
-  });
-}
-
 export async function saveLocalResultJson(
   request: SaveLocalResultJsonRequest,
 ): Promise<SaveLocalResultJsonResponse> {
@@ -201,26 +81,6 @@ export async function showMatchHistoryWindow(): Promise<ShowMatchHistoryWindowRe
 
   const { invoke } = await import("@tauri-apps/api/core");
   return invoke<ShowMatchHistoryWindowResponse>("show_match_history_window");
-}
-
-export async function pickDirectory(): Promise<string | null> {
-  if (!isTauriRuntime()) {
-    throw new Error("Directory picker is available only inside the Tauri desktop app.");
-  }
-
-  const { invoke } = await import("@tauri-apps/api/core");
-  return invoke<string | null>("pick_directory");
-}
-
-export async function validateSourceDirectory(
-  request: ValidateSourceDirectoryRequest,
-): Promise<ValidateSourceDirectoryResponse> {
-  if (!isTauriRuntime()) {
-    return { missingPaths: [] };
-  }
-
-  const { invoke } = await import("@tauri-apps/api/core");
-  return invoke<ValidateSourceDirectoryResponse>("validate_source_directory", { request });
 }
 
 export async function speakNativeTts(request: NativeTtsSpeakRequest): Promise<void> {
@@ -306,14 +166,4 @@ export async function openExternalUrl(url: string): Promise<void> {
   if (typeof window !== "undefined") {
     window.open(url, "_blank", "noopener,noreferrer");
   }
-}
-
-function createUnavailableState(): SourceWatcherStatePayload {
-  return {
-    status: "UNAVAILABLE",
-    source: null,
-    watchedPaths: [],
-    detail: "Source watcher is available only inside the Tauri desktop app.",
-    lastEventAtMs: null,
-  };
 }

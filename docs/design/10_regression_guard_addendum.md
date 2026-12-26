@@ -19,7 +19,7 @@
 - `reflux`
 
 ### 1.2 運用プロファイル
-- 1端末1ソース固定。
+- Phase 3 の新クライアントは `daken_counter_v3` 固定。Phase 4 まで Worker は v1.4.0 / v1.5.0 の `inf-notebook` / `reflux` の入室と提出を受理する。保存済みの source 値も引き続き読み込む。
 - ルーム参加中の source 変更は禁止。
 - `inf_daken_counter` は legacy/deprecated とし、運用有効化しない構成では `ROOM_JOIN` を拒否できる。
 - legacy source の有効/無効を切り替える場合は、`02/03/06/07` と `QUALITY.md` を同一PRで更新する。
@@ -74,7 +74,7 @@
 ## 5. 整合更新ルール（固定）
 
 以下の変更は同一PRで更新する。
-- `SourceType` 変更: `02/03/06/07` + `QUALITY.md`
+- `SourceType` またはクライアントの対応ソース変更: `02/03/06/07` + `QUALITY.md`。画面が変わる場合は `05` も同期する。
 - `CloseReason` 変更: `01/02/07` + client 表示仕様
 - `RESULT_READY` 変更: `02/03` + shared 型 + worker/client 利用箇所
 

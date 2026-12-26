@@ -189,6 +189,55 @@ async function joinPlayer(roomObject, socket, playerId, clientMessageId, payload
   return session;
 }
 
+test("Phase 3 accepts v1.4.0 and v1.5.0 legacy sources for room join and score submission", async () => {
+  for (const client_version of ["1.4.0", "1.5.0"]) {
+    const object = await createRoomObject();
+    object.roomState.readyCheckDeadline = new Date(Date.now() + 60_000);
+    const players = [
+      { id: "host", source: "inf-notebook", socket: new TestSocket() },
+      { id: "guest", source: "reflux", socket: new TestSocket() },
+    ];
+    for (const { id, source, socket } of players) {
+      await object.webSocketMessage(socket, JSON.stringify(createJoinMessage(id, "join", { client_version, source })));
+      assert.equal(socket.sent[0]?.type, "ROOM_JOIN_ACCEPTED");
+      assert.equal(object.roomState.setPlayerReady(id, true).ok, true);
+    }
+    await joinPlayer(object, new TestSocket(), "waiting", "join", { source: "daken_counter_v3" });
+    assert.equal(object.roomState.setPlayerReady("waiting", true).ok, true);
+    const now = new Date();
+    assert.equal(object.roomState.startMatch("host", now).ok, true);
+    const pickingDeadline = object.roomState.toSnapshot().timers.picking_deadline;
+    assert.ok(pickingDeadline);
+    assert.ok(object.roomState.expirePickingIfNeeded(new Date(pickingDeadline)));
+    const snapshot = object.roomState.toSnapshot();
+    const round = snapshot.current_round;
+    assert.ok(round);
+    for (const [index, { id, source, socket }] of players.entries()) {
+      await object.webSocketMessage(socket, JSON.stringify({
+        type: "RESULT_SUBMIT",
+        client_msg_id: `submit-${id}`,
+        room_id: snapshot.room_id,
+        player_id: id,
+        payload: {
+          request_id: `submit-${id}`,
+          round_index: round.round_index,
+          generation: snapshot.generation,
+          observed_key: {
+            play_style: round.expected_key.play_style,
+            difficulty: round.expected_key.difficulty,
+            title_search_key: round.expected_key.title_search_key,
+          },
+          metric_value: 2000 + index,
+          source_meta: { source },
+        },
+      }));
+      assert.equal(socket.sent.some(({ type }) => type === "ERROR"), false);
+    }
+    const confirmed = object.roomState.toSnapshot().current_round?.confirmed;
+    assert.deepEqual(confirmed?.map((result) => result.source_meta?.source), ["inf-notebook", "reflux"]);
+  }
+});
+
 async function restoreLegacySpectator(roomObject, socket) {
   const { state } = roomObject;
   const attachedAt = "2026-03-08T00:00:00.000Z";

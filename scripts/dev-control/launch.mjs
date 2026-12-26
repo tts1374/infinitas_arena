@@ -4,7 +4,7 @@ import { mkdirSync, existsSync, readFileSync, realpathSync } from 'node:fs';
 import { resolve, dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import net from 'node:net';
-import { SOURCES, ensureOwnedDirectory, canonicalWritePath, readManifest } from './guards.mjs';
+import { ensureOwnedDirectory, canonicalWritePath, readManifest } from './guards.mjs';
 import { applyRestartOptions, readRestartOptions } from './restart.mjs';
 import { inventory, descendants, identifiedDescendants, stopOwned, listeners, shutdownProcessState, ownsReadyListeners } from './processes.mjs';
 import { createEvidenceWriter, evidenceManifest, writeSessionFile } from './evidence.mjs';
@@ -20,17 +20,16 @@ if(cli['--reopen']){
 let launch;
 if (cli['--restart']) {
   const priorPath=resolve(cli['--restart']),prior=readManifest(priorPath);
-  launch=prior.launch;
+  launch={...prior.launch,selfSource:"daken_counter_v3",opponentSource:"daken_counter_v3"};
   if(cli['--restart-options'])launch=applyRestartOptions(launch,readRestartOptions(priorPath,resolve(cli['--restart-options']),prior.sessionId));
 }
 else launch = {
   mode: cli['--mode'] ?? 'ARENA', hostClient: cli['--host'] ?? 'B', selfSource: cli['--self-source'] ?? 'daken_counter_v3',
   selfDirectory: cli['--self-directory'] ?? '', selfPort: Number(cli['--self-port'] ?? 8769),
-  opponentSource: cli['--opponent-source'] ?? 'inf-notebook', visibleOpponents: Number(cli['--visible'] ?? 1), playerCount: Number(cli['--players'] ?? 4),
+  opponentSource: cli['--opponent-source'] ?? 'daken_counter_v3', visibleOpponents: Number(cli['--visible'] ?? 1), playerCount: Number(cli['--players'] ?? 4),
 };
 if (!['ARENA','BPL','BPL4','CASUAL','TOURNAMENT'].includes(launch.mode) || !['A','B'].includes(launch.hostClient)) throw new Error('Invalid mode/host');
-if (!SOURCES.includes(launch.selfSource) || !SOURCES.includes(launch.opponentSource)) throw new Error('Unsupported/legacy source');
-if (launch.selfSource !== 'daken_counter_v3' && !launch.selfDirectory) throw new Error('Explicit real source directory required');
+if (launch.selfSource !== 'daken_counter_v3' || launch.opponentSource !== 'daken_counter_v3') throw new Error('打鍵カウンタv3 のみ起動できます。');
 if (!Number.isInteger(launch.selfPort) || launch.selfPort < 1 || launch.selfPort > 65535) throw new Error('Invalid self port');
 launch.playerCount = ['BPL','BPL4'].includes(launch.mode) ? 2 : launch.mode === 'ARENA' ? 4 : launch.playerCount;
 if (!Number.isInteger(launch.playerCount) || launch.playerCount < 2 || launch.playerCount > 20 || launch.visibleOpponents < 1 || launch.visibleOpponents >= launch.playerCount) throw new Error('Invalid participant count');
@@ -208,11 +207,7 @@ try {
   for (const spec of clients.filter(c=>c.transport==='real-client'||c.role==='controller')) {
     const query=new URLSearchParams({instance:`${sessionId}-${spec.clientId}`,label:`DEV ${spec.clientId}`,name:`DEV${spec.clientId}`,playerId:spec.playerId??'',api:apiBaseUrl,devControl:'1'});
     if(spec.role==='controller')query.set('view','dev-control');
-    if(spec.source)query.set('source',spec.source);
     if(spec.sourcePort)query.set('dakenCounterV3Port',String(spec.sourcePort));
-    const directory=spec.role==='self'?launch.selfDirectory:spec.fixtureRoot;
-    if(directory&&spec.source==='inf-notebook'){query.set('notebookPath',join(directory,'export/recent.json'));query.set('recordsPath',join(directory,'records/summary.json'));}
-    if(directory&&spec.source==='reflux'){query.set('refluxLatestPath',join(directory,'latest.json'));query.set('refluxTrackerPath',join(directory,'tracker.tsv'));}
     // A drive-letter absolute path is parsed as a URL by Tauri's untagged config.
     const frontendDist=relative(join(repo,'apps/client/src-tauri'),assetRoot).replaceAll('\\','/');
     const config={identifier:spec.identifier,build:{beforeDevCommand:null,beforeBuildCommand:null,frontendDist,devUrl:null},app:{windows:[{label:spec.windowLabel,title:`DEV ${spec.clientId} / ${sessionId}`,url:`index.html?${query}`,width:spec.role==='controller'?1024:1280,height:800,minWidth:320,minHeight:500,dataDirectory:`dev-control-${sessionId}-${spec.clientId}`}]}};

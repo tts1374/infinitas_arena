@@ -22,7 +22,7 @@ import { lobbyRequestError, lobbyStore, useLobbyStore, type LobbyRequestError } 
 import { roomStore } from "../stores/room-store";
 import { isRoomEntryReady, useSettingsStore } from "../stores/settings-store";
 
-const roomEntryRequiredMessage = "ルームの作成や参加の前に、DJ NAME と連携ツールを設定してください。";
+const roomEntryRequiredMessage = "ルームの作成や参加の前に、設定で DJ NAME と打鍵カウンタv3 のポート番号を確認してください。";
 
 const defaultCreateDraft: RoomSettings = {
   visibility: "PUBLIC",

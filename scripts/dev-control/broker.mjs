@@ -14,7 +14,7 @@ export async function createBroker({ manifest, keys, onStop = async () => {}, cr
   const evidence=createEvidenceWriter(manifest.runtimeRoot,Object.values(keys));
   const clients = manifest.clients.map(spec => ({manifest:spec,context:emptyContext(manifest.sessionId,spec.clientId),connection:'DISCONNECTED',normalSnapshot:null,eventSnapshot:null,displayPhase:null,draft:{exScore:null,missCount:null},policy:'manual',actions:[],lastError:null}));
   const state = {protocolVersion:1,sessionId:manifest.sessionId,sourceHead:manifest.sourceHead,lifecycle:'starting',mode:manifest.mode,hostClientId:manifest.hostClientId,apiBaseUrl:manifest.apiBaseUrl,roomId:null,joinCode:null,clients:clients.filter(client=>client.manifest.initial!==false),availableParticipants:clients.filter(client=>client.manifest.initial===false).map(client=>client.manifest.clientId),chartCandidates:[],operations:[],observations:[],save:{status:'idle',path:null,error:null,missing:['実画面画像はまだ取得していません。']}};
-  state.restartOptions={mode:manifest.mode,hostClientId:manifest.hostClientId,opponentSource:manifest.launch?.opponentSource??'inf-notebook',visibleOpponents:manifest.launch?.visibleOpponents??1,playerCount:manifest.launch?.playerCount??(manifest.mode==='ARENA'?4:['BPL','BPL4'].includes(manifest.mode)?2:4)};
+  state.restartOptions={mode:manifest.mode,hostClientId:manifest.hostClientId,opponentSource:'daken_counter_v3',visibleOpponents:manifest.launch?.visibleOpponents??1,playerCount:manifest.launch?.playerCount??(manifest.mode==='ARENA'?4:['BPL','BPL4'].includes(manifest.mode)?2:4)};
   state.stop={phase:'idle',requestedAt:null,completedAt:null,errors:[],processesVerified:false,portsVerified:false};
   state.evidence={captures:[]};
   const commands = new Map(), queues = new Map(), timers = new Map();
@@ -113,7 +113,7 @@ export async function createBroker({ manifest, keys, onStop = async () => {}, cr
         const title=target.eventSnapshot?.selected_chart?.display.title??target.normalSnapshot?.frozen_rounds.find(round=>round.round_index===target.context.roundIndex)?.display.title;
         const prepared=await supplier.prepareInput({context:command.context,expectedKey:command.context.expectedKey,title,exScore:target.draft.exScore,missCount:target.draft.missCount});
         if(state.lifecycle!=='running'||!sameContext(command.context,target.context)||operation.result.status!=='pending')throw new Error('Context changed during source preparation');
-        if(prepared.source==='daken_counter_v3'&&!/^[0-9a-f]{8}$/i.test(prepared.sourceFingerprint??''))throw new Error('A v3 input requires the exact product fingerprint');
+        if(prepared.source==='daken_counter_v3'&&!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}:[1-9][0-9]*$/i.test(prepared.sourceFingerprint??''))throw new Error('A v3 input requires the exact product fingerprint');
         armedInputs.set(prepared.inputId,{command,prepared,supplier});
         queues.set(target.manifest.clientId,[...(queues.get(target.manifest.clientId)??[]),{kind:'source-arm',operationId:command.operationId,context:command.context,input:{context:command.context,source:prepared.source,timestamp:prepared.timestamp,inputId:prepared.inputId,...(prepared.sourceFingerprint?{sourceFingerprint:prepared.sourceFingerprint}:{})}}]);
       }else if(target.manifest.transport==='headless'){

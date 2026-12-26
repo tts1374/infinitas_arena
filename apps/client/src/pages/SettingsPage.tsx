@@ -4,7 +4,6 @@ import {
   ChevronDown,
   ChevronLeft,
   Database,
-  FolderOpen,
   MessageSquare,
   Save,
   Package,
@@ -18,13 +17,11 @@ import {
   Volume2,
   VolumeX,
 } from "lucide-react";
-import { pickDirectory, validateSourceDirectory } from "../services/tauri-bridge";
 import { matchHistoryOverlayService } from "../services/match-history-overlay";
-import type { SongPack, SourceType } from "@infinitas/shared";
+import type { SongPack } from "@infinitas/shared";
 import { listSongPacks, sendFeedback, type FeedbackRequest } from "../services/worker-api-client";
 import {
   DAKEN_COUNTER_V3_DEFAULT_PORT,
-  getActiveSourceDirectory,
   getVoicePlaybackVolume,
   isValidPortNumber,
   isVoicePlaybackEnabled,
@@ -34,6 +31,7 @@ import {
   type ClientSettings,
   useSettingsStore,
 } from "../stores/settings-store";
+import { useSourceStore } from "../stores/source-store";
 import clientPackageJson from "../../package.json";
 
 interface SettingsPageProps {
@@ -43,45 +41,14 @@ interface SettingsPageProps {
 
 const DJ_NAME_PATTERN = /^[a-zA-Z0-9.\-*&!?#$]*$/;
 const DJ_NAME_MAX_LENGTH = 6;
-const SOURCE_OPTIONS = [
-  {
-    id: "inf_daken_counter",
-    name: "打鍵カウンタ",
-    usesDirectory: true,
-    directoryLabel: "打鍵カウンタのフォルダ",
-    directoryPlaceholder: "C:\\Games\\beatmania IIDX INFINITAS\\data",
-    guidance: "打鍵カウンタが記録を保存するフォルダを選んでください。",
-    monitoredFiles: ["today_update.xml"],
-  },
-  {
-    id: "inf-notebook",
-    name: "リザルト手帳",
-    usesDirectory: true,
-    directoryLabel: "リザルト手帳のフォルダ",
-    directoryPlaceholder: "C:\\Users\\you\\Documents\\inf-notebook",
-    guidance: "リザルト手帳の記録が入っているフォルダを選んでください。",
-    monitoredFiles: ["records/summary.json", "export/recent.json"],
-  },
-  {
-    id: "reflux",
-    name: "Reflux",
-    usesDirectory: true,
-    directoryLabel: "Reflux のフォルダ",
-    directoryPlaceholder: "C:\\Users\\you\\Documents\\Reflux",
-    guidance: "Reflux.exe が入っているフォルダを選んでください。",
-    monitoredFiles: ["latest.json", "tracker.tsv"],
-  },
-  {
-    id: "daken_counter_v3",
-    name: "打鍵カウンタv3",
-    usesDirectory: false,
-    portLabel: "打鍵カウンタv3 のポート番号",
-    guidance: "打鍵カウンタv3 の基本設定で「ローカルAPIを有効にする」をオンにし、同じポート番号を入力してください。",
-  },
-] as const;
+const CONNECTION_MESSAGES = {
+  IDLE: { title: "接続を確認しています", help: null },
+  CONNECTING: { title: "接続を確認しています", help: null },
+  RUNNING: { title: "接続済み", help: null },
+  ERROR: { title: "未接続", help: "打鍵カウンタv3 の起動、ローカルAPIの有効化、ポート番号を確認してください。" },
+  UNAVAILABLE: { title: "接続を確認できません", help: "デスクトップアプリの設定画面で確認してください。" },
+} as const;
 
-const HIDDEN_SOURCE_IDS = new Set<(typeof SOURCE_OPTIONS)[number]["id"]>(["inf_daken_counter"]);
-const VISIBLE_SOURCE_OPTIONS = SOURCE_OPTIONS.filter((option) => !HIDDEN_SOURCE_IDS.has(option.id));
 const VOLUME_PREVIEW_SE_URL = "/se/count_beep.mp3";
 const FEEDBACK_TITLE_MAX_LENGTH = 100;
 const FEEDBACK_SUMMARY_MAX_LENGTH = 2000;
@@ -94,7 +61,7 @@ const FEEDBACK_SCREEN = "SettingsScreen";
 const APP_VERSION = typeof clientPackageJson.version === "string" ? clientPackageJson.version : "unknown";
 
 type FeedbackCategory = "bug" | "feature" | "other";
-type SettingsErrorField = "display_name" | "source_directory" | "source_port";
+type SettingsErrorField = "display_name" | "source_port";
 
 interface FeedbackDraft {
   category: FeedbackCategory;
@@ -113,7 +80,6 @@ type SettingsSectionKey = "basic" | "advanced" | "other";
 interface SettingsProblem {
   text: string;
   detail?: string;
-  missingPaths?: string[];
 }
 
 const AUTOSAVE_DEBOUNCE_MS = 500;
@@ -133,11 +99,6 @@ export function SettingsProblemNotice({ problem }: { problem: SettingsProblem })
   return (
     <div className="space-y-2 [overflow-wrap:anywhere]">
       <p role="alert" className="text-sm font-semibold text-red-300">{problem.text}</p>
-      {problem.missingPaths ? (
-        <ul className="list-disc space-y-1 pl-5 text-xs text-red-200">
-          {problem.missingPaths.map((path) => <li key={path}><code>{path}</code></li>)}
-        </ul>
-      ) : null}
       {problem.detail ? (
         <details key={problem.detail} className="rounded-lg border border-white/10 px-3 py-2 text-xs text-gray-300">
           <summary className="cursor-pointer">トラブルの詳細</summary>
@@ -235,6 +196,11 @@ function CollapsibleSettingsSection({
 export function SettingsPage({ roomJoined, onNavigateToLobby }: SettingsPageProps) {
   const draft = useSettingsStore((state) => state.draft);
   const saved = useSettingsStore((state) => state.saved);
+  const savedConnectionState = useSourceStore((state) => state.connectionStatus);
+  const connectionState = draft.dakenCounterV3Port === saved.dakenCounterV3Port ? savedConnectionState : null;
+  const connectionMessage = connectionState !== null
+    ? CONNECTION_MESSAGES[connectionState]
+    : { title: "ポート番号が未保存です", help: "保存後に新しいポート番号で接続を確認します。" };
   const savedApiBaseUrl = saved.apiBaseUrl;
   const previewAudioRef = useRef<HTMLAudioElement | null>(null);
   const autosaveDebounceTimerRef = useRef<number | null>(null);
@@ -242,7 +208,6 @@ export function SettingsPage({ roomJoined, onNavigateToLobby }: SettingsPageProp
   const latestAutosaveRequestIdRef = useRef(0);
   const [displayNameError, setDisplayNameError] = useState<string | null>(null);
   const [validationProblem, setValidationProblem] = useState<SettingsProblem | null>(null);
-  const [directoryPickerProblem, setDirectoryPickerProblem] = useState<SettingsProblem | null>(null);
   const [saveProblem, setSaveProblem] = useState<SettingsProblem | null>(null);
   const [focusedErrorField, setFocusedErrorField] = useState<SettingsErrorField | null>(null);
   const [isFeedbackModalOpen, setIsFeedbackModalOpen] = useState(false);
@@ -256,8 +221,6 @@ export function SettingsPage({ roomJoined, onNavigateToLobby }: SettingsPageProp
   const [isResettingMatchHistory, setIsResettingMatchHistory] = useState(false);
   const [matchHistoryReset, setMatchHistoryReset] = useState<"success" | SettingsProblem | null>(null);
 
-  const activeOption = getSourceOption(draft.source);
-  const activeDirectory = activeOption.usesDirectory ? getActiveSourceDirectory(draft) : "";
 
   const [saveStatus, setSaveStatus] = useState<SaveStatus>("idle");
   const saveStatusLabel =
@@ -402,25 +365,6 @@ export function SettingsPage({ roomJoined, onNavigateToLobby }: SettingsPageProp
     });
   }
 
-  async function handleBrowseDirectory(): Promise<void> {
-    if (!activeOption.usesDirectory) {
-      return;
-    }
-
-    setDirectoryPickerProblem(null);
-    try {
-      const selectedDirectory = await pickDirectory();
-      if (selectedDirectory !== null) {
-        settingsStore.updateSourceDirectory(draft.source, selectedDirectory);
-        setValidationProblem(null);
-      }
-    } catch (error) {
-      setDirectoryPickerProblem(
-        createSettingsProblem("フォルダ選択画面を開けませんでした。フォルダの場所を直接入力してください。", error),
-      );
-    }
-  }
-
   function isLatestAutosaveRequest(requestId: number): boolean {
     return latestAutosaveRequestIdRef.current === requestId;
   }
@@ -456,7 +400,7 @@ export function SettingsPage({ roomJoined, onNavigateToLobby }: SettingsPageProp
     }, AUTOSAVE_SAVED_MESSAGE_DURATION_MS);
   }
 
-  async function performAutosave(requestId: number, draftSnapshot: ClientSettings): Promise<void> {
+  function performAutosave(requestId: number, draftSnapshot: ClientSettings): void {
     if (!isLatestAutosaveRequest(requestId)) {
       return;
     }
@@ -476,60 +420,13 @@ export function SettingsPage({ roomJoined, onNavigateToLobby }: SettingsPageProp
 
     setDisplayNameError(null);
 
-    if (draftSnapshot.source === "daken_counter_v3") {
-      if (!isValidPortNumber(draftSnapshot.dakenCounterV3Port)) {
-        setValidationProblem({ text: `ポート番号は ${SOURCE_PORT_MIN}〜${SOURCE_PORT_MAX} の整数で入力してください。` });
-        focusErrorField("source_port");
-        setSaveStatusForRequest(requestId, "validation_error");
-        return;
-      }
-      setValidationProblem(null);
-    } else {
-      const activeDirectoryForSave = getActiveSourceDirectory(draftSnapshot);
-      if (activeDirectoryForSave.trim().length === 0) {
-        setValidationProblem({ text: "連携ツールのフォルダを指定してください。" });
-        focusErrorField("source_directory");
-        setSaveStatusForRequest(requestId, "validation_error");
-        return;
-      }
-
-      try {
-        const validation = await validateSourceDirectory({
-          source: draftSnapshot.source,
-          directoryPath: activeDirectoryForSave,
-        });
-        if (!isLatestAutosaveRequest(requestId)) {
-          return;
-        }
-
-        if (validation.missingPaths.length > 0) {
-          setValidationProblem({
-            text: "必須ファイルが見つかりません。指定したフォルダと連携ツールの出力設定を確認してください。",
-            missingPaths: validation.missingPaths,
-          });
-          focusErrorField("source_directory");
-          setSaveStatusForRequest(requestId, "validation_error");
-          return;
-        }
-
-        setValidationProblem(null);
-      } catch (error) {
-        if (!isLatestAutosaveRequest(requestId)) {
-          return;
-        }
-        setValidationProblem(createSettingsProblem(
-          "フォルダを確認できませんでした。フォルダの場所と読み取り権限を確認してください。",
-          error,
-        ));
-        focusErrorField("source_directory");
-        setSaveStatusForRequest(requestId, "validation_error");
-        return;
-      }
-    }
-
-    if (!isLatestAutosaveRequest(requestId)) {
+    if (!isValidPortNumber(draftSnapshot.dakenCounterV3Port)) {
+      setValidationProblem({ text: `ポート番号は ${SOURCE_PORT_MIN}〜${SOURCE_PORT_MAX} の整数で入力してください。` });
+      focusErrorField("source_port");
+      setSaveStatusForRequest(requestId, "validation_error");
       return;
     }
+    setValidationProblem(null);
 
     setSaveStatusForRequest(requestId, "saving");
     const result = settingsStore.save(draftSnapshot);
@@ -566,7 +463,7 @@ export function SettingsPage({ roomJoined, onNavigateToLobby }: SettingsPageProp
 
     autosaveDebounceTimerRef.current = window.setTimeout(() => {
       autosaveDebounceTimerRef.current = null;
-      void performAutosave(requestId, draft);
+      performAutosave(requestId, draft);
     }, AUTOSAVE_DEBOUNCE_MS);
 
     return () => {
@@ -715,131 +612,61 @@ export function SettingsPage({ roomJoined, onNavigateToLobby }: SettingsPageProp
             </div>
           </div>
 
-          <div className="grid max-w-2xl gap-4 md:grid-cols-2">
-            {VISIBLE_SOURCE_OPTIONS.map((option) => (
-              <button
-                key={option.id}
-                type="button"
+          <div className="max-w-2xl space-y-4">
+            <div>
+              <h3 className="text-lg font-bold text-white">打鍵カウンタv3</h3>
+              <ol id="settings-source-hint" className="mt-2 list-decimal space-y-1 pl-5 text-sm text-gray-300">
+                <li>打鍵カウンタv3 を起動してください。</li>
+                <li>基本設定で「ローカルAPIを有効にする」をオンにしてください。</li>
+                <li>表示されたポート番号を下に入力してください。</li>
+              </ol>
+            </div>
+            <div className="max-w-md">
+              <label htmlFor="settings-source-input" className="mb-2 block text-xs font-bold text-gray-300">
+                ポート番号
+              </label>
+              <input
+                id="settings-source-input"
+                type="number"
+                inputMode="numeric"
+                min={SOURCE_PORT_MIN}
+                max={SOURCE_PORT_MAX}
+                step={1}
+                value={draft.dakenCounterV3Port}
                 disabled={roomJoined}
-                aria-pressed={draft.source === option.id}
-                onClick={() => {
-                  settingsStore.update("source", option.id);
+                onChange={(event) => {
+                  const parsed = event.currentTarget.valueAsNumber;
+                  settingsStore.update("dakenCounterV3Port", Number.isFinite(parsed) ? parsed : 0);
+                  if (focusedErrorField === "source_port") setFocusedErrorField(null);
                   setValidationProblem(null);
-                  setDirectoryPickerProblem(null);
                 }}
-                className={`flex flex-col gap-2 rounded-2xl border p-6 text-left transition-all ${
-                  draft.source === option.id
-                    ? "border-cyan-500 bg-cyan-500/10 shadow-[0_0_20px_rgba(6,182,212,0.1)]"
-                    : "border-white/5 bg-[#252526] hover:border-white/20"
-                } ${roomJoined ? "cursor-not-allowed opacity-70" : ""}`}
-              >
-                <span className={`text-lg font-bold ${draft.source === option.id ? "text-cyan-400" : "text-white"}`}>
-                  {option.name}
-                </span>
-              </button>
-            ))}
-          </div>
-
-          <div className="[&>*+*]:mt-3">
-            <label htmlFor="settings-source-input" className="text-xs font-bold text-gray-300">
-              {activeOption.usesDirectory ? activeOption.directoryLabel : activeOption.portLabel}
-            </label>
-            {activeOption.usesDirectory ? (
-              <div className="flex max-w-3xl flex-col gap-3 md:flex-row">
-                <input
-                  id="settings-source-input"
-                  type="text"
-                  value={activeDirectory}
-                  disabled={roomJoined}
-                  onChange={(event) => {
-                    settingsStore.updateSourceDirectory(draft.source, event.currentTarget.value);
-                    if (focusedErrorField === "source_directory") {
-                      setFocusedErrorField(null);
-                    }
-                    setValidationProblem(null);
-                    setDirectoryPickerProblem(null);
-                  }}
-                  aria-invalid={validationProblem !== null}
-                  aria-describedby={validationProblem ? "settings-source-hint settings-source-error" : "settings-source-hint"}
-                  placeholder={activeOption.directoryPlaceholder}
-                  className={`min-w-0 flex-1 scroll-mt-20 rounded-xl border bg-[#151515] px-4 py-3 text-sm font-mono text-gray-300 outline-hidden placeholder:text-gray-600 disabled:cursor-not-allowed disabled:opacity-70 ${
-                    validationProblem
-                      ? focusedErrorField === "source_directory"
-                        ? "border-red-500 ring-2 ring-red-500/30"
-                        : "border-red-500"
-                      : "border-white/5 focus:border-cyan-500"
-                  }`}
-                />
-                <button
-                  type="button"
-                  disabled={roomJoined}
-                  onClick={() => {
-                    void handleBrowseDirectory();
-                  }}
-                  className="flex items-center justify-center gap-2 rounded-xl border border-white/10 bg-[#2d2d30] px-6 py-3 text-sm font-bold text-white transition-all active:scale-95 hover:bg-[#353538] disabled:cursor-not-allowed disabled:opacity-70"
-                >
-                  <FolderOpen size={18} />
-                  フォルダを選ぶ
-                </button>
-              </div>
-            ) : (
-              <div className="max-w-md">
-                <input
-                  id="settings-source-input"
-                  type="number"
-                  inputMode="numeric"
-                  min={SOURCE_PORT_MIN}
-                  max={SOURCE_PORT_MAX}
-                  step={1}
-                  value={draft.dakenCounterV3Port}
-                  disabled={roomJoined}
-                  onChange={(event) => {
-                    const parsed = Number.isFinite(event.currentTarget.valueAsNumber)
-                      ? Math.trunc(event.currentTarget.valueAsNumber)
-                      : 0;
-                    settingsStore.update("dakenCounterV3Port", parsed);
-                    if (focusedErrorField === "source_port") {
-                      setFocusedErrorField(null);
-                    }
-                    setValidationProblem(null);
-                  }}
-                  aria-invalid={validationProblem !== null}
-                  aria-describedby={validationProblem ? "settings-source-hint settings-source-error" : "settings-source-hint"}
-                  placeholder={String(DAKEN_COUNTER_V3_DEFAULT_PORT)}
-                  className={`w-full scroll-mt-20 rounded-xl border bg-[#151515] px-4 py-3 text-sm font-mono text-gray-300 outline-hidden placeholder:text-gray-600 disabled:cursor-not-allowed disabled:opacity-70 ${
-                    validationProblem
-                      ? focusedErrorField === "source_port"
-                        ? "border-red-500 ring-2 ring-red-500/30"
-                        : "border-red-500"
-                      : "border-white/5 focus:border-cyan-500"
-                  }`}
-                />
-              </div>
-            )}
-            <p id="settings-source-hint" className="text-xs text-gray-400">{activeOption.guidance}</p>
+                aria-invalid={validationProblem !== null}
+                aria-describedby={validationProblem ? "settings-source-hint settings-source-error" : "settings-source-hint"}
+                placeholder={String(DAKEN_COUNTER_V3_DEFAULT_PORT)}
+                className={`w-full scroll-mt-20 rounded-xl border bg-[#151515] px-4 py-3 text-sm font-mono text-gray-300 outline-hidden placeholder:text-gray-600 disabled:cursor-not-allowed disabled:opacity-70 ${
+                  validationProblem
+                    ? focusedErrorField === "source_port"
+                      ? "border-red-500 ring-2 ring-red-500/30"
+                      : "border-red-500"
+                    : "border-white/5 focus:border-cyan-500"
+                }`}
+              />
+            </div>
             {validationProblem ? (
               <div id="settings-source-error"><SettingsProblemNotice problem={validationProblem} /></div>
             ) : null}
-            {activeOption.usesDirectory && directoryPickerProblem ? (
-              <SettingsProblemNotice problem={directoryPickerProblem} />
-            ) : null}
-            <details
-              key={activeOption.id}
-              className="max-w-3xl rounded-lg border border-white/10 px-3 py-2 text-xs text-gray-300 [overflow-wrap:anywhere]"
-            >
-              <summary className="cursor-pointer">
-                {activeOption.usesDirectory ? "監視対象ファイル" : "接続先の詳細"}
-              </summary>
-              {activeOption.usesDirectory ? (
-                <ul className="mt-2 list-disc space-y-1 pl-5">
-                  {activeOption.monitoredFiles.map((file) => <li key={file}><code>{file}</code></li>)}
-                </ul>
-              ) : (
-                <div className="mt-2 space-y-1">
-                  <p>接続先 <code>ws://127.0.0.1:{draft.dakenCounterV3Port}/api/v1</code></p>
-                  <p>既定のポート番号 <code>{DAKEN_COUNTER_V3_DEFAULT_PORT}</code></p>
-                </div>
-              )}
+            <div role="status" className="rounded-xl border border-white/10 bg-[#252526] px-4 py-3">
+              <p className={`text-sm font-bold ${connectionState === "RUNNING" ? "text-emerald-300" : connectionState === "ERROR" ? "text-amber-300" : "text-gray-200"}`}>
+                {connectionMessage.title}
+              </p>
+              {connectionMessage.help ? <p className="mt-1 text-sm text-gray-300">{connectionMessage.help}</p> : null}
+            </div>
+            <details className="rounded-lg border border-white/10 px-3 py-2 text-xs text-gray-300 [overflow-wrap:anywhere]">
+              <summary className="cursor-pointer">接続先の詳細</summary>
+              <div className="mt-2 space-y-1">
+                <p>ローカル API v1 <code>ws://127.0.0.1:{saved.dakenCounterV3Port}/api/v1</code></p>
+                <p>既定のポート番号 <code>{DAKEN_COUNTER_V3_DEFAULT_PORT}</code></p>
+              </div>
             </details>
           </div>
 
@@ -1286,10 +1113,6 @@ export function SettingsPage({ roomJoined, onNavigateToLobby }: SettingsPageProp
       ) : null}
     </main>
   );
-}
-
-function getSourceOption(source: SourceType) {
-  return SOURCE_OPTIONS.find((option) => option.id === source) ?? SOURCE_OPTIONS[0]!;
 }
 
 function createSettingsProblem(text: string, error: unknown): SettingsProblem {

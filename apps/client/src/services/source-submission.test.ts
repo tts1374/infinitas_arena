@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { ExpectedKey, RoomStateSnapshot, ServerMessagePayloadMap } from "@infinitas/shared";
-import type { ParsedSourceObservationPayload } from "./tauri-bridge";
+import type { ParsedSourceObservationPayload } from "./source-observation";
 import { roomStore } from "../stores/room-store";
 import { settingsStore } from "../stores/settings-store";
 import { getVisualScenario } from "../dev/visual-scenarios";
@@ -36,7 +36,7 @@ test("normal SOURCE_UNAVAILABLE points to SKIP and preserves the active round an
   const snapshot = { ...scenario.room.snapshot, current_round: { ...scenario.room.snapshot.current_round!, confirmed: [] } } satisfies RoomStateSnapshot;
   globalThis.WebSocket = Socket as unknown as typeof WebSocket;
   try {
-    settingsStore.save({ ...scenario.settings, displayName: "TEST", source: "reflux" });
+    settingsStore.save({ ...scenario.settings, displayName: "TEST" });
     assert.equal(roomStore.connect({ roomId: scenario.room.roomId!, joinCode: scenario.room.joinCode }, { ...scenario.settings, displayName: "TEST", source: "reflux" }), true);
     await Promise.resolve();
     const socket = Socket.latest;

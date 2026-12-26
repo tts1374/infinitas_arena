@@ -147,11 +147,12 @@ test("settings keep the saved value and draft on failed autosave and replacement
   assert.equal(values.get(SETTINGS_KEY), MALFORMED);
 });
 
-test("settings migrate port 8767 once and preserve the other source settings", async (t) => {
+test("settings migrate the old default port once and normalize legacy tool settings", async (t) => {
   const { values } = mockStorage(t);
   const original = {
     ...scenario.settings, source: "reflux", dakenCounterV3Port: 8767,
     sourceDirectories: { dakenDirectory: "", notebookDirectory: "C:/notebook", refluxDirectory: "D:/reflux" },
+    sourcePaths: { refluxLatestJson: "D:/reflux/latest.json" },
   };
   values.set(SETTINGS_KEY, JSON.stringify(original));
   const load = async (tag: string) => {
@@ -161,7 +162,7 @@ test("settings migrate port 8767 once and preserve the other source settings", a
 
   const migrated = await load("legacy");
   assert.equal(migrated.getState().saved.dakenCounterV3Port, 8769);
-  assert.equal(migrated.getState().saved.source, "reflux");
+  assert.equal(migrated.getState().saved.source, "daken_counter_v3");
   assert.deepEqual(JSON.parse(values.get(SETTINGS_KEY)!), {
     ...original, dakenCounterV3Port: 8769, dakenCounterV3ApiPortMigrated: true,
   });
@@ -170,7 +171,19 @@ test("settings migrate port 8767 once and preserve the other source settings", a
   assert.equal(migrated.save().status, "saved");
   const reloaded = await load("reset");
   assert.equal(reloaded.getState().saved.dakenCounterV3Port, 8767);
-  assert.deepEqual(reloaded.getState().saved.sourceDirectories, original.sourceDirectories);
+  assert.equal(reloaded.getState().saved.source, "daken_counter_v3");
+  const stored = JSON.parse(values.get(SETTINGS_KEY)!);
+  assert.equal(stored.playerId, original.playerId);
+  assert.equal(stored.displayName, original.displayName);
+  assert.equal(stored.sourcePaths, undefined);
+  assert.equal(stored.sourceDirectories, undefined);
+
+  const notebook = { ...original, source: "inf-notebook", dakenCounterV3Port: 9001 };
+  values.set(SETTINGS_KEY, JSON.stringify(notebook));
+  const migratedNotebook = (await load("notebook")).getState().saved;
+  assert.equal(migratedNotebook.source, "daken_counter_v3");
+  assert.equal(migratedNotebook.dakenCounterV3Port, 9001);
+  assert.deepEqual(JSON.parse(values.get(SETTINGS_KEY)!), notebook);
 
   values.delete(SETTINGS_KEY);
   const fresh = (await load("empty")).getState().saved;
@@ -275,7 +288,15 @@ test("local results append to an existing archive and report quota and corruptio
   const { roomStore } = await import("../stores/room-store");
   const { localResultArchiveService } = await import("./result-archive");
   const timestamp = "2026-01-01T00:00:00.000Z";
-  const { snapshot, resultReady } = scenario.room;
+  const { snapshot: currentSnapshot, resultReady } = scenario.room;
+  const legacySources = ["inf-notebook", "reflux"] as const;
+  const snapshot = {
+    ...currentSnapshot,
+    players: currentSnapshot.players.map((player, index) => ({
+      ...player, source: legacySources[index % legacySources.length]!,
+    })),
+  } satisfies typeof currentSnapshot;
+  assert.deepEqual([...new Set(snapshot.players.map((player) => player.source))], legacySources);
   const key = `infinitas.client.room-results.v1:${snapshot.room_id}`;
   const original = {
     schema_version: 1,

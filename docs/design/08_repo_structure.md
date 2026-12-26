@@ -69,8 +69,7 @@ apps/client/
     src/
       commands/
       models/
-      parsers/
-      watchers/
+      daken_api.rs
       lib.rs
       main.rs
   public/
@@ -162,35 +161,16 @@ Tauri command 定義。
 想定:
 
 * 設定読取/保存
-* watcher開始/停止
-* source状態取得
+* ローカル API の接続ポート反映
+* ローカル結果・開催履歴の保存
 
-### watchers
+### 打鍵カウンタv3
 
-ローカルファイル監視。
-
-想定:
-
-* `watchers/mod.rs`（source別 watch 対象解決と manager を集約）
-
-### parsers
-
-監視ファイルの解析。
-
-想定:
-
-* `daken.rs`
-* `notebook.rs`
-* `reflux.rs`
-* `runtime_alias.rs`
+* `daken_api.rs` はローカル API v1 への接続、再接続、受信イベントの通知を扱う。
 
 ### models
 
-Rust 側の監視イベント/設定モデル。
-
-### storage
-
-ローカル設定/ローカル結果JSONの保存処理。
+Rust 側のローカル保存・E2E 出力・履歴ウィンドウのモデル。
 
 ---
 
@@ -476,9 +456,8 @@ Ph1 想定:
 
 ## 10.1 source監視
 
-* file watcher 実体は `apps/client/src-tauri/watchers/mod.rs` に配置（`inf-notebook` / `reflux` / legacy `inf_daken_counter`）
-* `daken_counter_v3` は React/TS 側 `source-store` が local WebSocket で監視する
-* React 側は parser/watcher 実装詳細を知らず、イベントだけ受け取る
+* `apps/client/src-tauri/src/daken_api.rs` が打鍵カウンタv3 のローカル API v1 に接続する。
+* React/TS 側の `source-store` は受信したリザルトの譜面を照合し、対戦に提出する。
 
 ## 10.2 Worker/DO
 

@@ -51,7 +51,7 @@ const cards: FeatureCard[] = [
     icon: <Globe size={28} className="text-sky-400" />,
     iconClassName: "bg-sky-500/10",
     title: "リザルト連携で手入力ゼロへ",
-    body: "外部トラッカーと連携し、プレイ結果を自動反映。手入力の抜け漏れや記録負担を抑えた対戦運用を実現します。",
+    body: "連携ツールの打鍵カウンタv3 からリザルトを受け取り、対戦に自動で反映します。",
   },
 ];
 

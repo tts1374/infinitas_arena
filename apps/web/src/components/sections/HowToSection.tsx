@@ -3,7 +3,7 @@ import type { FC } from "react";
 import { assetPath } from "../../lib/config";
 import { applySvgFallback } from "../../lib/image-fallback";
 
-const settingsFallback = `<svg xmlns="http://www.w3.org/2000/svg" width="500" height="250" viewBox="0 0 500 250"><rect fill="#2d2d30" width="500" height="250"/><text fill="#666" font-size="16" font-family="sans-serif" x="50%" y="50%" text-anchor="middle">ここに Settings 画像(5枚目)を配置</text></svg>`;
+const settingsFallback = `<svg xmlns="http://www.w3.org/2000/svg" width="500" height="250" viewBox="0 0 500 250"><rect fill="#2d2d30" width="500" height="250"/><text fill="#666" font-size="16" font-family="sans-serif" x="50%" y="50%" text-anchor="middle">打鍵カウンタv3 の接続設定</text></svg>`;
 const lobbyFallback = `<svg xmlns="http://www.w3.org/2000/svg" width="500" height="250" viewBox="0 0 500 250"><rect fill="#2d2d30" width="500" height="250"/><text fill="#666" font-size="16" font-family="sans-serif" x="50%" y="50%" text-anchor="middle">ここに Lobby 画像を配置</text></svg>`;
 
 export const HowToSection: FC = () => (
@@ -35,15 +35,15 @@ export const HowToSection: FC = () => (
             <div className="flex h-12 w-12 items-center justify-center rounded-full border border-cyan-500/30 bg-cyan-500/20 text-xl font-black text-cyan-400">
               2
             </div>
-            <h3 className="text-2xl font-bold">トラッカーとの連携（Settings）</h3>
+            <h3 className="text-2xl font-bold">打鍵カウンタv3 と連携する</h3>
             <p className="text-gray-400">
-              別途用意したスコア読み取りツール（daken_counter_v3 など）を起動し、アプリ内の設定画面で監視先のポートや連携設定を行います。
+              打鍵カウンタv3 を起動して基本設定で「ローカルAPIを有効にする」をオンにします。INFINITAS Arena の設定画面に同じポート番号を入力し、「接続済み」を確認してください。
             </p>
           </div>
           <div className="flex-1 w-full">
             <img
               src={assetPath("assets/lp/howto-settings.png")}
-              alt="Settings"
+              alt="設定画面の打鍵カウンタv3 のポート番号と接続済み表示"
               className="w-full rounded-xl border border-white/10 shadow-lg"
               onError={(event) => applySvgFallback(event, settingsFallback)}
             />

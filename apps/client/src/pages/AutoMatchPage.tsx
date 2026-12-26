@@ -106,7 +106,7 @@ export function AutoMatchPage({ onNavigate }: AutoMatchProps) {
   const roomConnectionStatus = useRoomStore((state) => state.connectionStatus);
   const roomSnapshot = useRoomStore((state) => state.snapshot);
   const roomEntryReady = isRoomEntryReady(savedSettings);
-  const roomEntryRequiredMessage = "自動マッチングを始める前に、設定画面で DJ NAME と連携ツールを設定してください。";
+  const roomEntryRequiredMessage = "自動マッチングを始める前に、設定で DJ NAME と打鍵カウンタv3 のポート番号を確認してください。";
 
   const [matchState, setMatchState] = useState<MatchState>("CONFIG");
   const [mode, setMode] = useState<Mode>("ARENA");
