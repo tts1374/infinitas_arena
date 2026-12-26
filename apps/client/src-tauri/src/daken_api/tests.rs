@@ -194,6 +194,9 @@ async fn coalesces_play_and_keeps_first_valid_note_while_forwarding_screen_and_r
         matches!(next(&mut events).await, Event::Result(ResultUpdate { snapshot: false, envelope, .. }) if envelope.sequence == 2)
     );
     assert!(
+        matches!(next(&mut events).await, Event::Play(PlayUpdate { first_note_at_ms: Some(1000), envelope, .. }) if envelope.sequence == 3)
+    );
+    assert!(
         matches!(next(&mut events).await, Event::Play(PlayUpdate { first_note_at_ms: Some(1000), envelope, .. }) if envelope.sequence == 4)
     );
     assert!(events.try_recv().is_err());

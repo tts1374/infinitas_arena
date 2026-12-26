@@ -56,7 +56,7 @@
 ### 2.3 Player
 - `player_id: string`
 - `display_name: string`
-- `source` は入室時の連携ツール。新クライアントの端末設定は `daken_counter_v3` 固定。WS・保存済みデータの列挙は `inf_daken_counter|inf-notebook|daken_counter_v3|reflux` を維持する。
+- `source` は入室時の連携ツール。v2.0.0 の入室では `daken_counter_v3` を受理する。保存済みデータと snapshot の列挙は `inf_daken_counter|inf-notebook|daken_counter_v3|reflux` を維持する。
 - `song_unlocks: { bit_unlocked: bool, djp_unlocked: bool, allow_leggendaria: bool, owned_pack_ids: int[] }`（クライアント申告。共通解禁フィルタ計算に使用）
 - `connected: bool`
 - `ready: bool`
@@ -65,13 +65,9 @@
 - `rejoin_until: datetime|null`（退出後の再入室クールダウン終端）
 - `role: HOST|GUEST`（ホスト判定補助）
 
-### 2.3.1 旧観戦セッションの復元互換
-- 通常ルームでは `players[]` に含まれるプレイヤーのみ入室できる（最大4人）。観戦セッションの新規作成は廃止する
-- 既存の観戦セッションは `players[]` に含まれず、v2.0.0 切替まで WS セッション属性から復元できる
-  - `session_role = SPECTATOR`
-  - `player_id` は接続識別子として利用可
-- 復元された旧観戦セッションは `max_players` / `currentPlayers` / 勝敗集計へ影響しない
-- 復元された旧観戦セッション向けの `RoomStateSnapshot` は `settings.join_code=null` に伏せる
+### 2.3.1 WS 接続属性
+- 通常ルームの入室は最大4人のプレイヤーに限る。入室済みの接続ロールは `HOST` / `PLAYER` とする。
+- v2.0.0 への切替時、旧観戦接続の属性は未入室として扱う。旧プレイヤー属性とルームの保存データは引き続き読み込む。
 
 ### 2.3.2 QuickChatMessage
 - `message_id: string`（UUID）
@@ -82,7 +78,6 @@
 
 備考:
 - 投稿可能状態は `LOBBY` / `PICKING` のみ
-- 復元された旧観戦セッションは投稿不可。従来どおり snapshot / broadcast の閲覧のみ可能
 - 履歴は RoomDO state に直近30件だけ保持し、reconnect / hibernation 復帰後も snapshot に含める
 
 ### 2.4 Pick（指名）
@@ -96,6 +91,11 @@
 - `display: { title: string, level: int|null }`
 - `started_at: datetime|null`（`ROUND_BEGIN` 時点。演出開始時刻）
 - `soft_ttl_seconds: int = 300`
+
+### 2.5.1 ライブスコア（通常ルーム・クライアントメモリ）
+- 現在のラウンドでプレイヤーごとに `elapsed_ms / ex_score / bp / notes_judged? / updatedAtMs` と活動状態を保持する。 `updatedAtMs` は受信側の単調時計を使用する。
+- 該当プレイヤーの結果受理、切断、ラウンド切替、部屋離脱で履歴を破棄する。5秒間の無更新または停止通知では比較を中断する。
+- `RoomStateSnapshot`、DO record、対戦アーカイブ、統計、開催履歴にライブスコアのフィールドを追加しない。
 
 ### 2.6 Submission（ラウンド確定結果）
 - `submission_id: string`（UUID。冪等用）

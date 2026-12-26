@@ -9,7 +9,7 @@ enabled = true
 REPO_OWNER_GITHUB = "tts1374"
 REPO_NAME_GITHUB = "infinitas_arena"
 APP_ENV = "production"
-MIN_SUPPORTED_CLIENT_VERSION = "1.4.0"
+MIN_SUPPORTED_CLIENT_VERSION = "2.0.0"
 # Optional comma-separated HTTP(S) origins. Include the scheme and any non-default port, with no path or wildcard.
 CORS_ADDITIONAL_ORIGINS = ""
 

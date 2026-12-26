@@ -121,9 +121,9 @@ async function createRoomObject() {
   return roomObject;
 }
 
-test("event initialization uses the same Room DO with a separate record and blocks normal initialization", async () => {
+test("event initialization uses the same Room DO with a separate record and blocks normal initialization", async (t) => {
   const state = new TestDurableObjectState();
-  const roomObject = new RoomDurableObject(state, { ...createEnv(), MIN_SUPPORTED_CLIENT_VERSION: "1.4.0", HOST_EVENT_ACCEPT_NEW: "true" });
+  const roomObject = new RoomDurableObject(state, { ...createEnv(), MIN_SUPPORTED_CLIENT_VERSION: "2.0.0", HOST_EVENT_ACCEPT_NEW: "true" });
   const eventPayload = { room_id: "event-1", created_at: new Date().toISOString(), host_player_id: "host", host_display_name: "Host",
     settings: { event_name: "event", event_type: "CASUAL", host_plays: false, play_style: "SP", win_metric: "SCORE", visibility: "PRIVATE", join_code: "ABCDEFGH" } };
   const eventResponse = await roomObject.fetch(new Request("https://room.internal/internal/event-init", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(eventPayload) }));
@@ -132,6 +132,14 @@ test("event initialization uses the same Room DO with a separate record and bloc
   assert.equal(await state.storage.get("room-record"), undefined);
   const normalResponse = await roomObject.fetch(new Request("https://room.internal/internal/init", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ room_id: "event-1", created_at: new Date().toISOString(), settings: buildSettings() }) }));
   assert.equal(normalResponse.status, 409);
+
+  const socket = new TestSocket();
+  const put = t.mock.method(state.storage, "put");
+  const log = t.mock.method(roomObject, "logRoomEvent", () => {});
+  await roomObject.webSocketMessage(socket, JSON.stringify(liveScoreMessage({ room_id: "event-1", player_id: "host" })));
+  assert.deepEqual(socket.sent, []);
+  assert.equal(put.mock.callCount(), 0);
+  assert.equal(log.mock.callCount(), 0);
 });
 
 test("Room DO retains every schema1 event phase and cannot initialize a normal room over it", async () => {
@@ -176,8 +184,8 @@ function createJoinMessage(playerId, clientMessageId, payloadOverrides = {}) {
     player_id: playerId,
     payload: {
       display_name: playerId.toUpperCase(),
-      source: "inf-notebook",
-      client_version: "1.4.0",
+      source: "daken_counter_v3",
+      client_version: "2.0.0",
       ...payloadOverrides,
     },
   };
@@ -189,53 +197,73 @@ async function joinPlayer(roomObject, socket, playerId, clientMessageId, payload
   return session;
 }
 
-test("Phase 3 accepts v1.4.0 and v1.5.0 legacy sources for room join and score submission", async () => {
-  for (const client_version of ["1.4.0", "1.5.0"]) {
-    const object = await createRoomObject();
-    object.roomState.readyCheckDeadline = new Date(Date.now() + 60_000);
-    const players = [
-      { id: "host", source: "inf-notebook", socket: new TestSocket() },
-      { id: "guest", source: "reflux", socket: new TestSocket() },
-    ];
-    for (const { id, source, socket } of players) {
-      await object.webSocketMessage(socket, JSON.stringify(createJoinMessage(id, "join", { client_version, source })));
-      assert.equal(socket.sent[0]?.type, "ROOM_JOIN_ACCEPTED");
-      assert.equal(object.roomState.setPlayerReady(id, true).ok, true);
-    }
-    await joinPlayer(object, new TestSocket(), "waiting", "join", { source: "daken_counter_v3" });
-    assert.equal(object.roomState.setPlayerReady("waiting", true).ok, true);
-    const now = new Date();
-    assert.equal(object.roomState.startMatch("host", now).ok, true);
-    const pickingDeadline = object.roomState.toSnapshot().timers.picking_deadline;
-    assert.ok(pickingDeadline);
-    assert.ok(object.roomState.expirePickingIfNeeded(new Date(pickingDeadline)));
-    const snapshot = object.roomState.toSnapshot();
-    const round = snapshot.current_round;
-    assert.ok(round);
-    for (const [index, { id, source, socket }] of players.entries()) {
-      await object.webSocketMessage(socket, JSON.stringify({
-        type: "RESULT_SUBMIT",
-        client_msg_id: `submit-${id}`,
-        room_id: snapshot.room_id,
-        player_id: id,
-        payload: {
-          request_id: `submit-${id}`,
-          round_index: round.round_index,
-          generation: snapshot.generation,
-          observed_key: {
-            play_style: round.expected_key.play_style,
-            difficulty: round.expected_key.difficulty,
-            title_search_key: round.expected_key.title_search_key,
-          },
-          metric_value: 2000 + index,
-          source_meta: { source },
-        },
-      }));
-      assert.equal(socket.sent.some(({ type }) => type === "ERROR"), false);
-    }
-    const confirmed = object.roomState.toSnapshot().current_round?.confirmed;
-    assert.deepEqual(confirmed?.map((result) => result.source_meta?.source), ["inf-notebook", "reflux"]);
+test("v2 accepts 2.0.0 and rejects 1.5.0 and deprecated sources at join", async () => {
+  const object = await createRoomObject();
+  object.roomState.readyCheckDeadline = new Date(Date.now() + 60_000);
+  const socket = new TestSocket();
+  for (const source of ["inf_daken_counter", "inf-notebook", "reflux", "unknown"]) {
+    await object.webSocketMessage(socket, JSON.stringify(createJoinMessage("host", source, { source })));
+    assert.equal(socket.sent.at(-1)?.payload.reason, "SOURCE_DEPRECATED");
   }
+  await object.webSocketMessage(socket, JSON.stringify(createJoinMessage("host", "old", { client_version: "1.5.0" })));
+  assert.match(socket.sent.at(-1)?.payload.reason, /^CLIENT_VERSION_UNSUPPORTED.*2\.0\.0/);
+  assert.equal(object.roomState.toSnapshot().players.length, 0);
+  await object.webSocketMessage(socket, JSON.stringify(createJoinMessage("host", "current", { client_version: "2.0.0" })));
+  const accepted = socket.sent.find(({ type }) => type === "ROOM_JOIN_ACCEPTED");
+  assert.equal(accepted?.payload.session_role, "HOST");
+  assert.equal(accepted?.payload.live_score_supported, true);
+});
+
+test("restored legacy-source players can still submit scores for their active round", async () => {
+  let object = await createRoomObject();
+  object.roomState.readyCheckDeadline = new Date(Date.now() + 60_000);
+  const players = [
+    { id: "host", source: "inf-notebook", socket: new TestSocket() },
+    { id: "guest", source: "reflux", socket: new TestSocket() },
+  ];
+  for (const { id, source, socket } of players) {
+    const now = new Date();
+    assert.equal(object.roomState.joinPlayer({ player_id: id, display_name: id, source, now }).ok, true);
+    object.assignSessionToPlayer(object.registerSocketSession(socket), id, now.toISOString(), now.toISOString());
+    object.state.acceptWebSocket(socket);
+    assert.equal(object.roomState.setPlayerReady(id, true).ok, true);
+  }
+  await joinPlayer(object, new TestSocket(), "waiting", "join", { source: "daken_counter_v3" });
+  assert.equal(object.roomState.setPlayerReady("waiting", true).ok, true);
+  const now = new Date();
+  assert.equal(object.roomState.startMatch("host", now).ok, true);
+  const pickingDeadline = object.roomState.toSnapshot().timers.picking_deadline;
+  assert.ok(pickingDeadline);
+  assert.ok(object.roomState.expirePickingIfNeeded(new Date(pickingDeadline)));
+  await object.persistRoomRecord();
+  object = new RoomDurableObject(object.state, createEnv());
+  await object.readyPromise;
+  const snapshot = object.roomState.toSnapshot();
+  const round = snapshot.current_round;
+  assert.ok(round);
+  for (const [index, { id, source, socket }] of players.entries()) {
+    await object.webSocketMessage(socket, JSON.stringify({
+      type: "RESULT_SUBMIT",
+      client_msg_id: `submit-${id}`,
+      room_id: snapshot.room_id,
+      player_id: id,
+      payload: {
+        request_id: `submit-${id}`,
+        round_index: round.round_index,
+        generation: snapshot.generation,
+        observed_key: {
+          play_style: round.expected_key.play_style,
+          difficulty: round.expected_key.difficulty,
+          title_search_key: round.expected_key.title_search_key,
+        },
+        metric_value: 2000 + index,
+        source_meta: { source },
+      },
+    }));
+    assert.equal(socket.sent.some(({ type }) => type === "ERROR"), false);
+  }
+  const confirmed = object.roomState.toSnapshot().current_round?.confirmed;
+  assert.deepEqual(confirmed?.map((result) => result.source_meta?.source), ["inf-notebook", "reflux"]);
 });
 
 async function restoreLegacySpectator(roomObject, socket) {
@@ -253,6 +281,103 @@ async function restoreLegacySpectator(roomObject, socket) {
   await restoredRoomObject.readyPromise;
   return restoredRoomObject;
 }
+
+async function createLiveScoreRoom() {
+  const object = await createRoomObject();
+  const sockets = [new TestSocket(), new TestSocket(), new TestSocket(), new TestSocket()];
+  for (const [index, socket] of sockets.entries()) {
+    const playerId = `player-${index}`;
+    await joinPlayer(object, socket, playerId, "join");
+    assert.equal(object.roomState.setPlayerReady(playerId, true).ok, true);
+  }
+  for (const socket of sockets) socket.sent = [];
+  return { object, sockets };
+}
+
+function beginLiveScoreRound(object) {
+  assert.equal(object.roomState.startMatch("player-0", new Date()).ok, true);
+  const deadline = object.roomState.toSnapshot().timers.picking_deadline;
+  assert.ok(object.roomState.expirePickingIfNeeded(new Date(deadline)));
+}
+
+function liveScoreMessage(overrides = {}, payload = {}) {
+  return {
+    type: "LIVE_SCORE_UPDATE", client_msg_id: "live-1", room_id: "room-1", player_id: "player-0",
+    payload: { round_index: 0, generation: 1, elapsed_ms: 750, ex_score: 45, bp: 2, notes_judged: 28, ...payload },
+    ...overrides,
+  };
+}
+
+test("LIVE_SCORE_UPDATE serializes once and relays to each other current player without touching room state", async (t) => {
+  const { object, sockets } = await createLiveScoreRoom();
+  beginLiveScoreRound(object);
+  const before = object.roomState.toPersistenceRecord();
+  const beforeMessageIds = structuredClone(object.seenClientMessageIds);
+  const unjoined = new TestSocket();
+  object.registerSocketSession(unjoined);
+  const updates = [liveScoreMessage({}, { ignored: "extra field" }), liveScoreMessage({}, { active: false })];
+  const frames = updates.map((message) => JSON.stringify(message));
+  const put = t.mock.method(object.state.storage, "put");
+  const setAlarm = t.mock.method(object.state.storage, "setAlarm");
+  const log = t.mock.method(object, "logRoomEvent", () => {});
+  const transitions = t.mock.method(object, "processDueTransitions");
+  const duplicate = t.mock.method(object, "isDuplicateMessage");
+  const stringify = t.mock.method(JSON, "stringify");
+  for (const frame of frames) {
+    const beforeCount = stringify.mock.callCount();
+    await object.webSocketMessage(sockets[0], frame);
+    assert.equal(stringify.mock.callCount() - beforeCount, 1);
+  }
+  stringify.mock.restore();
+  assert.equal(put.mock.callCount(), 0);
+  assert.equal(setAlarm.mock.callCount(), 0);
+  assert.equal(log.mock.callCount(), 0);
+  assert.equal(transitions.mock.callCount(), 0);
+  assert.equal(duplicate.mock.callCount(), 0);
+  assert.deepEqual(object.roomState.toPersistenceRecord(), before);
+  assert.deepEqual(object.seenClientMessageIds, beforeMessageIds);
+  assert.deepEqual(sockets[0].sent, []);
+  assert.deepEqual(unjoined.sent, []);
+  for (const socket of sockets.slice(1)) {
+    assert.deepEqual(socket.sent, sockets[1].sent);
+    assert.deepEqual(socket.sent.map(({ type }) => type), ["LIVE_SCORE_UPDATED", "LIVE_SCORE_UPDATED"]);
+    const { ignored: _ignored, ...expected } = updates[0].payload;
+    assert.deepEqual(socket.sent[0].payload, { ...expected, player_id: "player-0" });
+    assert.equal(socket.sent[1].payload.active, false);
+  }
+});
+
+test("LIVE_SCORE_UPDATE silently ignores invalid or stale frames, including on a replaced socket", async (t) => {
+  const { object, sockets } = await createLiveScoreRoom();
+  const send = (message, socket = sockets[0]) => object.webSocketMessage(socket, JSON.stringify(message));
+  const put = t.mock.method(object.state.storage, "put");
+  const log = t.mock.method(object, "logRoomEvent", () => {});
+  await send(liveScoreMessage()); // LOBBY
+  beginLiveScoreRound(object);
+  const unjoined = new TestSocket();
+  const stale = new TestSocket();
+  object.assignSessionToPlayer(object.registerSocketSession(stale), "player-0", new Date().toISOString(), new Date().toISOString());
+  object.activeSocketByPlayerId.set("player-0", sockets[0]);
+  await send(liveScoreMessage(), unjoined);
+  await send(liveScoreMessage(), stale);
+  for (const message of [
+    liveScoreMessage({ room_id: "other-room" }),
+    liveScoreMessage({ player_id: "player-1" }),
+    liveScoreMessage({ payload: null }),
+    liveScoreMessage({}, { round_index: 1 }),
+    liveScoreMessage({}, { generation: 2 }),
+    liveScoreMessage({}, { elapsed_ms: -1 }),
+    liveScoreMessage({}, { ex_score: 1.5 }),
+    liveScoreMessage({}, { bp: "2" }),
+    liveScoreMessage({}, { notes_judged: null }),
+    liveScoreMessage({}, { active: "false" }),
+  ]) await send(message);
+  await object.webSocketMessage(sockets[0], JSON.stringify(liveScoreMessage({}, { bp: 123456 })).replace("123456", "1e400"));
+  assert.equal(put.mock.callCount(), 0);
+  assert.equal(log.mock.callCount(), 0);
+  assert.equal(object.seenClientMessageIds.size, 0);
+  for (const socket of [...sockets, unjoined, stale]) assert.deepEqual(socket.sent, []);
+});
 
 test("webSocketClose marks player as temporarily disconnected", async () => {
   const roomObject = await createRoomObject();
@@ -281,7 +406,7 @@ test("reconnect replaces old socket and stale close does not mark player disconn
 
   const reconnectSocket = new TestSocket();
   await roomObject.webSocketMessage(reconnectSocket, JSON.stringify(createJoinMessage("host", "msg-2", {
-    client_version: "1.5.0",
+    client_version: "2.0.0",
   })));
   assert.equal(reconnectSocket.sent[0]?.type, "ROOM_JOIN_ACCEPTED");
 
@@ -340,7 +465,7 @@ test("STATE_GET returns the player snapshot without writing storage or consuming
   const hostSocket = new TestSocket();
   await roomObject.webSocketMessage(hostSocket, JSON.stringify(createJoinMessage("host", "join", {
     join_code: "ABCDEFGH",
-    client_version: "1.5.0",
+    client_version: "2.0.0",
   })));
   assert.equal(hostSocket.sent[0]?.type, "ROOM_JOIN_ACCEPTED");
   const put = t.mock.method(roomObject.state.storage, "put");
@@ -819,15 +944,14 @@ for (const visibility of ["PUBLIC", "PRIVATE"]) {
     assert.equal(roomObject.roomState.toSnapshot().players.length, 0);
     assert.equal(roomObject.getOrCreateSocketSession(spectatorSocket).playerId, null);
     assert.deepEqual(spectatorSocket.sent.map(({ type, payload }) => ({ type, payload })), [
-      { type: "ROOM_JOIN_REJECTED", payload: { reason: "SPECTATOR_DISABLED" } },
-      { type: "ROOM_JOIN_REJECTED", payload: { reason: "SPECTATOR_DISABLED" } },
+      { type: "ROOM_JOIN_REJECTED", payload: { reason: "INVALID_JOIN_PAYLOAD" } },
+      { type: "ROOM_JOIN_REJECTED", payload: { reason: "INVALID_JOIN_PAYLOAD" } },
     ]);
 
-    for (const [index, client_version] of [[1, "1.4.0"], [2, "1.5.0"], [3, "1.4.0"], [4, "1.5.0"]]) {
+    for (const index of [1, 2, 3, 4]) {
       const playerId = `player-${index}`;
       const socket = new TestSocket();
       await roomObject.webSocketMessage(socket, JSON.stringify(createJoinMessage(playerId, "join", {
-        client_version,
         join_code: joinCode,
       })));
       assert.equal(socket.sent[0]?.type, "ROOM_JOIN_ACCEPTED");
@@ -837,10 +961,10 @@ for (const visibility of ["PUBLIC", "PRIVATE"]) {
         socket.sent = [];
         await roomObject.webSocketMessage(socket, JSON.stringify({
           ...createJoinMessage(playerId, "spectate"),
-          payload: { session_kind: "SPECTATOR", client_version },
+          payload: { ...createJoinMessage(playerId, "spectate").payload, session_kind: "SPECTATOR" },
         }));
         assert.equal(socket.sent[0]?.type, "ROOM_JOIN_REJECTED");
-        assert.equal(socket.sent[0]?.payload.reason, "SPECTATOR_DISABLED");
+        assert.equal(socket.sent[0]?.payload.reason, "INVALID_JOIN_PAYLOAD");
         assert.equal(roomObject.getOrCreateSocketSession(socket).role, "HOST");
       }
     }
@@ -856,52 +980,7 @@ for (const visibility of ["PUBLIC", "PRIVATE"]) {
   });
 }
 
-test("restored spectator cannot rejoin or send player mutations", async () => {
-  const roomObject = await createRoomObject();
-  roomObject.roomState.readyCheckDeadline = new Date("2099-01-01T00:00:00.000Z");
-  await roomObject.persistRoomRecord();
-  const spectatorSocket = new TestSocket();
-  const restoredRoomObject = await restoreLegacySpectator(roomObject, spectatorSocket);
-
-  await restoredRoomObject.webSocketMessage(spectatorSocket, JSON.stringify(createJoinMessage("viewer", "join")));
-  assert.equal(spectatorSocket.sent[0]?.type, "ROOM_JOIN_REJECTED");
-  assert.equal(spectatorSocket.sent[0]?.payload.reason, "SPECTATOR_DISABLED");
-  assert.equal(restoredRoomObject.roomState.toSnapshot().players.length, 0);
-
-  const rejectedTypes = [
-    "READY_SET",
-    "START_MATCH",
-    "SOURCE_STATUS_SET",
-    "QUICK_CHAT_POST",
-    "PICK_SUBMIT",
-    "RESULT_SUBMIT",
-    "FORCE_ADVANCE",
-  ];
-
-  let clientMessageIndex = 1;
-  for (const type of rejectedTypes) {
-    clientMessageIndex += 1;
-    await restoredRoomObject.webSocketMessage(
-      spectatorSocket,
-      JSON.stringify({
-        type,
-        client_msg_id: `msg-${clientMessageIndex}`,
-        room_id: "room-1",
-        player_id: "viewer",
-        payload: {},
-      }),
-    );
-  }
-
-  const errors = spectatorSocket.sent.filter((message) => message.type === "ERROR");
-  assert.equal(errors.length, rejectedTypes.length);
-  for (const errorMessage of errors) {
-    assert.equal(errorMessage.payload.code, "INVALID_STATE");
-    assert.equal(errorMessage.payload.message, "Spectator sessions are read-only.");
-  }
-});
-
-test("restored DO sends redacted snapshots to a legacy spectator and full snapshots to a player", async (t) => {
+test("restored DO drops legacy spectator privileges and preserves player attachments", async (t) => {
   const roomObject = await createRoomObject();
   roomObject.roomState.settings.visibility = "PRIVATE";
   roomObject.roomState.settings.join_code = "ABCDEFGH";
@@ -924,8 +1003,11 @@ test("restored DO sends redacted snapshots to a legacy spectator and full snapsh
       payload: {},
     }));
   }
-  assert.deepEqual(spectatorSocket.sent.map(({ type }) => type), ["STATE_SNAPSHOT", "PONG"]);
-  assert.equal(spectatorSocket.sent[0]?.payload.room_state_snapshot.settings.join_code, null);
+  assert.deepEqual(spectatorSocket.sent.map(({ type, payload }) => [type, payload.code]), [
+    ["ERROR", "INVALID_STATE"], ["ERROR", "INVALID_STATE"],
+  ]);
+  assert.equal(restoredRoomObject.getOrCreateSocketSession(spectatorSocket).playerId, null);
+  assert.equal(restoredRoomObject.isCurrentSocketForPlayer("host", hostSocket), true);
   assert.equal(put.mock.callCount(), 0);
   assert.equal(restoredRoomObject.seenClientMessageIds.has("viewer"), false);
   spectatorSocket.sent = [];
@@ -948,9 +1030,8 @@ test("restored DO sends redacted snapshots to a legacy spectator and full snapsh
   const spectatorUpdated = spectatorSocket.sent.find((message) => message.type === "ROOM_UPDATED");
 
   assert.ok(hostUpdated);
-  assert.ok(spectatorUpdated);
+  assert.equal(spectatorUpdated, undefined);
   assert.equal(hostUpdated.payload.room_state_snapshot.settings.join_code, "ABCDEFGH");
-  assert.equal(spectatorUpdated.payload.room_state_snapshot.settings.join_code, null);
 });
 
 test("QUICK_CHAT_POST stores history, broadcasts posted message, and snapshots include recent messages", async () => {

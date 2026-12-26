@@ -5,10 +5,12 @@ import { logE2EEvent } from "../services/e2e-observability";
 import { submitParsedSourceChange } from "../services/source-submission";
 import {
   configureDakenApi, dakenApiEndpoint, findDakenApiChart, isNonNegativeInteger, listenToDakenApi,
-  parseDakenApiResult, type DakenApiObservation, type DakenApiResultUpdate, type DakenApiScreenUpdate,
+  parseDakenApiPlay, parseDakenApiResult, type DakenApiObservation,
+  type DakenApiPlayUpdate, type DakenApiResultUpdate, type DakenApiScreenUpdate,
   type DakenApiStatus,
 } from "../services/daken-api";
 import { isDevControlObservationCurrent } from "../dev-control/adapter-source-gate";
+import { getActiveParticipationMode } from "../services/participation-mode";
 import { roomStore } from "./room-store";
 import { eventRoomStore } from "./event-room-store";
 import { createExternalStore, useExternalStore } from "./create-store";
@@ -44,11 +46,12 @@ let dakenApiPort: number | null = null;
 let dakenApiRevision = "";
 let dakenApiConnection: number | null = null;
 let dakenApiCaptureReady: boolean | null = null;
+let dakenApiScreenMode: string | null = null;
 let dakenApiCommands = Promise.resolve();
 let dakenApiResults = Promise.resolve();
 let dakenApiSession: string | null = null;
 let dakenApiConfirmation = 0;
-let dakenApiPlay: { session: string; id: string; round: string | null } | null = null;
+let dakenApiPlay: { session: string; id: string; round: string | null; liveConnection: number | null } | null = null;
 let lastDakenPhase: string | null = null;
 let latestEventRoomSnapshot: EventRoomSnapshot | null = null;
 
@@ -118,11 +121,13 @@ function updateConnectionStatus(connectionStatus: ConnectionStatus): void {
 
 function setDakenApiPort(port: number | null): void {
   if (!isTauriRuntime() || port === dakenApiPort) return;
+  roomStore.publishLocalLiveScore(null);
   dakenApiPort = port;
   const revision = crypto.randomUUID();
   dakenApiRevision = revision;
   dakenApiConnection = null;
   dakenApiCaptureReady = null;
+  dakenApiScreenMode = null;
   dakenApiPlay = null;
   dakenApiResults = Promise.resolve();
   updateConnectionStatus(port === null ? "IDLE" : "CONNECTING");
@@ -153,7 +158,11 @@ function handleDakenApiStatus(status: DakenApiStatus): void {
   if (status.revision !== dakenApiRevision || dakenApiPort === null) return;
   const previousConnection = dakenApiConnection;
   dakenApiConnection = status.connected ? status.connection : null;
-  if (!status.connected) dakenApiCaptureReady = null;
+  if (!status.connected) {
+    dakenApiCaptureReady = null;
+    dakenApiScreenMode = null;
+    roomStore.publishLocalLiveScore(null);
+  }
   if (status.connected) {
     updateConnectionStatus("RUNNING");
     reportDakenApiAvailability(true);
@@ -176,6 +185,10 @@ function isCurrentDakenApiUpdate(update: { revision: string; connection: number 
 function handleDakenApiScreen(update: DakenApiScreenUpdate): void {
   if (!isCurrentDakenApiUpdate(update)) return;
   const { session_id: session, play_id: id, data } = update.envelope;
+  dakenApiScreenMode = data.mode;
+  if (!data.capture_ready || data.mode !== "play" || dakenApiPlay?.session !== session || dakenApiPlay.id !== id) {
+    roomStore.publishLocalLiveScore(null);
+  }
   if (typeof data.capture_ready === "boolean" && data.capture_ready !== dakenApiCaptureReady) {
     dakenApiCaptureReady = data.capture_ready;
     if (effectiveSourcePhase(roomStore.getState().snapshot) === "PLAYING") {
@@ -186,8 +199,28 @@ function handleDakenApiScreen(update: DakenApiScreenUpdate): void {
 
   if (dakenApiPlay?.session !== session || dakenApiPlay.id !== id) {
     // Replayed screen state alone cannot assign an already ongoing play to a new round.
-    dakenApiPlay = { session, id, round: update.snapshot ? null : currentDakenCounterV3RoundContext()?.identity ?? null };
+    dakenApiPlay = {
+      session, id,
+      round: update.snapshot ? null : currentDakenCounterV3RoundContext()?.identity ?? null,
+      liveConnection: update.snapshot ? null : update.connection,
+    };
   }
+}
+
+function handleDakenApiPlay(update: DakenApiPlayUpdate): void {
+  if (latestEventRoomSnapshot !== null || getActiveParticipationMode() === "HOST_EVENT" ||
+      !isCurrentDakenApiUpdate(update) || dakenApiScreenMode !== "play" || dakenApiCaptureReady !== true) return;
+  const { session_id: session, play_id: play, data } = update.envelope;
+  if (dakenApiPlay?.session !== session || dakenApiPlay.id !== play ||
+      dakenApiPlay.liveConnection !== update.connection ||
+      dakenApiPlay.round === null || currentDakenCounterV3RoundContext()?.identity !== dakenApiPlay.round) return;
+  if (data.active === false || data.valid === false) {
+    if (data.active === false) dakenApiPlay.liveConnection = null;
+    roomStore.publishLocalLiveScore(null);
+    return;
+  }
+  const sample = parseDakenApiPlay(update);
+  if (sample) roomStore.publishLocalLiveScore(sample);
 }
 
 function handleDakenApiResult(update: DakenApiResultUpdate): void {
@@ -210,6 +243,8 @@ function handleDakenApiResult(update: DakenApiResultUpdate): void {
   const round = currentDakenCounterV3RoundContext();
   const settings = latestSettings;
   if (!round || dakenApiPlay.round !== round.identity || !settings || dakenApiPort === null) return;
+  dakenApiPlay.liveConnection = null;
+  roomStore.publishLocalLiveScore(null);
   const observation = parseDakenApiResult(envelope);
   if (!observation) return;
   const endpoint = dakenApiEndpoint(dakenApiPort);
@@ -310,7 +345,7 @@ async function ensureAttached(): Promise<void> {
   const generation = attachmentGeneration;
   attachPromise = (async () => {
     try {
-      const stop = await listenToDakenApi(handleDakenApiStatus, handleDakenApiResult, handleDakenApiScreen);
+      const stop = await listenToDakenApi(handleDakenApiStatus, handleDakenApiResult, handleDakenApiScreen, handleDakenApiPlay);
       if (generation !== attachmentGeneration) {
         stop();
         return;
