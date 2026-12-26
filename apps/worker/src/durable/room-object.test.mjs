@@ -189,16 +189,20 @@ async function joinPlayer(roomObject, socket, playerId, clientMessageId, payload
   return session;
 }
 
-async function joinSpectator(roomObject, socket, spectatorId, clientMessageId, payloadOverrides = {}) {
-  const session = roomObject.registerSocketSession(socket);
-  await roomObject.handleRoomJoin(
-    session,
-    createJoinMessage(spectatorId, clientMessageId, {
-      session_kind: "SPECTATOR",
-      ...payloadOverrides,
-    }),
-  );
-  return session;
+async function restoreLegacySpectator(roomObject, socket) {
+  const { state } = roomObject;
+  const attachedAt = "2026-03-08T00:00:00.000Z";
+  socket.serializeAttachment({
+    playerId: "viewer",
+    joinedAt: attachedAt,
+    role: "SPECTATOR",
+    connectionId: "legacy-connection",
+    attachedAt,
+  });
+  state.acceptWebSocket(socket);
+  const restoredRoomObject = new RoomDurableObject(state, createEnv());
+  await restoredRoomObject.readyPromise;
+  return restoredRoomObject;
 }
 
 test("webSocketClose marks player as temporarily disconnected", async () => {
@@ -220,13 +224,17 @@ test("webSocketClose marks player as temporarily disconnected", async () => {
 
 test("reconnect replaces old socket and stale close does not mark player disconnected again", async () => {
   const roomObject = await createRoomObject();
+  roomObject.roomState.readyCheckDeadline = new Date("2099-01-01T00:00:00.000Z");
   const oldSocket = new TestSocket();
 
   await joinPlayer(roomObject, oldSocket, "host", "msg-1");
   roomObject.roomState.markPlayerDisconnected("host", new Date());
 
   const reconnectSocket = new TestSocket();
-  await joinPlayer(roomObject, reconnectSocket, "host", "msg-2");
+  await roomObject.webSocketMessage(reconnectSocket, JSON.stringify(createJoinMessage("host", "msg-2", {
+    client_version: "1.5.0",
+  })));
+  assert.equal(reconnectSocket.sent[0]?.type, "ROOM_JOIN_ACCEPTED");
 
   assert.equal(oldSocket.closeCalls.length, 1);
   assert.equal(oldSocket.closeCalls[0]?.code, 4002);
@@ -276,39 +284,35 @@ test("PING receives PONG without writing storage or consuming message IDs", asyn
   }
 });
 
-test("STATE_GET returns the spectator snapshot without writing storage or consuming message IDs", async (t) => {
+test("STATE_GET returns the player snapshot without writing storage or consuming message IDs", async (t) => {
   const roomObject = await createRoomObject();
   roomObject.roomState.settings.visibility = "PRIVATE";
-  const hostSocket = new TestSocket();
-  await joinPlayer(roomObject, hostSocket, "host", "host-join", { join_code: "ABCDEFGH" });
   roomObject.roomState.readyCheckDeadline = new Date("2099-01-01T00:00:00.000Z");
-  const spectatorSocket = new TestSocket();
-  await roomObject.webSocketMessage(spectatorSocket, JSON.stringify(createJoinMessage("viewer", "join", {
-    session_kind: "SPECTATOR",
+  const hostSocket = new TestSocket();
+  await roomObject.webSocketMessage(hostSocket, JSON.stringify(createJoinMessage("host", "join", {
     join_code: "ABCDEFGH",
     client_version: "1.5.0",
   })));
-  assert.equal(spectatorSocket.sent[0]?.type, "ROOM_JOIN_ACCEPTED");
+  assert.equal(hostSocket.sent[0]?.type, "ROOM_JOIN_ACCEPTED");
   const put = t.mock.method(roomObject.state.storage, "put");
-  spectatorSocket.sent = [];
+  hostSocket.sent = [];
 
-  await roomObject.webSocketMessage(spectatorSocket, JSON.stringify({
+  await roomObject.webSocketMessage(hostSocket, JSON.stringify({
     type: "STATE_GET",
     client_msg_id: "snapshot",
     room_id: "room-1",
-    player_id: "viewer",
+    player_id: "host",
     payload: {},
   }));
 
   assert.equal(put.mock.callCount(), 0);
-  assert.deepEqual(roomObject.seenClientMessageIds, new Map([["viewer", new Set(["join"])]]));
-  assert.equal(spectatorSocket.sent.length, 1);
-  const [response] = spectatorSocket.sent;
-  const snapshot = roomObject.roomState.toSnapshot();
+  assert.deepEqual(roomObject.seenClientMessageIds, new Map([["host", new Set(["join"])]]));
+  assert.equal(hostSocket.sent.length, 1);
+  const [response] = hostSocket.sent;
   assert.equal(response.type, "STATE_SNAPSHOT");
   assert.equal(response.room_id, "room-1");
   assert.deepEqual(response.payload, {
-    room_state_snapshot: { ...snapshot, settings: { ...snapshot.settings, join_code: null } },
+    room_state_snapshot: roomObject.roomState.toSnapshot(),
   });
 });
 
@@ -748,45 +752,72 @@ test("internal recreate rejects when active generation exists", async () => {
   assert.equal(payload.error, "ACTIVE_GENERATION_EXISTS");
 });
 
-test("spectator join keeps player slots unchanged and receives redacted snapshot", async () => {
+for (const visibility of ["PUBLIC", "PRIVATE"]) {
+  test(`${visibility} room rejects legacy spectators and admits at most four players`, async () => {
+    const roomObject = await createRoomObject();
+    roomObject.roomState.settings.visibility = visibility;
+    roomObject.roomState.readyCheckDeadline = new Date("2099-01-01T00:00:00.000Z");
+    const joinCode = "ABCDEFGH";
+    const spectatorSocket = new TestSocket();
+
+    for (const [index, client_version, join_code] of [[1, "1.4.0", joinCode], [2, "1.5.0", "WRONG999"]]) {
+      await roomObject.webSocketMessage(spectatorSocket, JSON.stringify({
+        ...createJoinMessage("viewer", `spectator-${index}`),
+        payload: { session_kind: "SPECTATOR", client_version, join_code },
+      }));
+    }
+
+    assert.equal(roomObject.roomState.toSnapshot().players.length, 0);
+    assert.equal(roomObject.getOrCreateSocketSession(spectatorSocket).playerId, null);
+    assert.deepEqual(spectatorSocket.sent.map(({ type, payload }) => ({ type, payload })), [
+      { type: "ROOM_JOIN_REJECTED", payload: { reason: "SPECTATOR_DISABLED" } },
+      { type: "ROOM_JOIN_REJECTED", payload: { reason: "SPECTATOR_DISABLED" } },
+    ]);
+
+    for (const [index, client_version] of [[1, "1.4.0"], [2, "1.5.0"], [3, "1.4.0"], [4, "1.5.0"]]) {
+      const playerId = `player-${index}`;
+      const socket = new TestSocket();
+      await roomObject.webSocketMessage(socket, JSON.stringify(createJoinMessage(playerId, "join", {
+        client_version,
+        join_code: joinCode,
+      })));
+      assert.equal(socket.sent[0]?.type, "ROOM_JOIN_ACCEPTED");
+      assert.equal(socket.sent[0]?.payload.session_role, index === 1 ? "HOST" : "PLAYER");
+
+      if (index === 1) {
+        socket.sent = [];
+        await roomObject.webSocketMessage(socket, JSON.stringify({
+          ...createJoinMessage(playerId, "spectate"),
+          payload: { session_kind: "SPECTATOR", client_version },
+        }));
+        assert.equal(socket.sent[0]?.type, "ROOM_JOIN_REJECTED");
+        assert.equal(socket.sent[0]?.payload.reason, "SPECTATOR_DISABLED");
+        assert.equal(roomObject.getOrCreateSocketSession(socket).role, "HOST");
+      }
+    }
+
+    const overflowSocket = new TestSocket();
+    await roomObject.webSocketMessage(overflowSocket, JSON.stringify(createJoinMessage("player-5", "join", {
+      join_code: joinCode,
+    })));
+    assert.equal(overflowSocket.sent[0]?.type, "ROOM_JOIN_REJECTED");
+    assert.equal(overflowSocket.sent[0]?.payload.reason, "ROOM_FULL");
+    assert.equal(roomObject.roomState.toSnapshot().players.length, 4);
+    assert.equal(spectatorSocket.sent.length, 2);
+  });
+}
+
+test("restored spectator cannot rejoin or send player mutations", async () => {
   const roomObject = await createRoomObject();
-  roomObject.roomState.settings.visibility = "PRIVATE";
-  roomObject.roomState.settings.join_code = "ABCDEFGH";
-
-  const hostSocket = new TestSocket();
-  await joinPlayer(roomObject, hostSocket, "host", "msg-1", { join_code: "ABCDEFGH" });
-  const beforeSpectatorJoinCount = roomObject.roomState.toSnapshot().players.length;
-
-  const spectatorSocket = new TestSocket();
-  const spectatorSession = await joinSpectator(roomObject, spectatorSocket, "viewer-1", "msg-2", { join_code: "ABCDEFGH" });
-
-  assert.equal(spectatorSession.role, "SPECTATOR");
-  assert.equal(roomObject.roomState.toSnapshot().players.length, beforeSpectatorJoinCount);
-
-  const joinAccepted = spectatorSocket.sent.find((message) => message.type === "ROOM_JOIN_ACCEPTED");
-  assert.ok(joinAccepted);
-  assert.equal(joinAccepted.payload.session_role, "SPECTATOR");
-  assert.equal(joinAccepted.payload.room_state_snapshot.settings.join_code, null);
-});
-
-test("spectator join rejects invalid join_code in PRIVATE room", async () => {
-  const roomObject = await createRoomObject();
-  roomObject.roomState.settings.visibility = "PRIVATE";
-  roomObject.roomState.settings.join_code = "ABCDEFGH";
-
-  const spectatorSocket = new TestSocket();
-  await joinSpectator(roomObject, spectatorSocket, "viewer-2", "msg-1", { join_code: "WRONG999" });
-
-  const rejected = spectatorSocket.sent.find((message) => message.type === "ROOM_JOIN_REJECTED");
-  assert.ok(rejected);
-  assert.equal(rejected.payload.reason, "JOIN_CODE_INVALID");
-});
-
-test("spectator mutation messages are rejected as read-only", async () => {
-  const roomObject = await createRoomObject();
-  const spectatorSocket = new TestSocket();
-  await joinSpectator(roomObject, spectatorSocket, "viewer-3", "msg-1");
   roomObject.roomState.readyCheckDeadline = new Date("2099-01-01T00:00:00.000Z");
+  await roomObject.persistRoomRecord();
+  const spectatorSocket = new TestSocket();
+  const restoredRoomObject = await restoreLegacySpectator(roomObject, spectatorSocket);
+
+  await restoredRoomObject.webSocketMessage(spectatorSocket, JSON.stringify(createJoinMessage("viewer", "join")));
+  assert.equal(spectatorSocket.sent[0]?.type, "ROOM_JOIN_REJECTED");
+  assert.equal(spectatorSocket.sent[0]?.payload.reason, "SPECTATOR_DISABLED");
+  assert.equal(restoredRoomObject.roomState.toSnapshot().players.length, 0);
 
   const rejectedTypes = [
     "READY_SET",
@@ -801,13 +832,13 @@ test("spectator mutation messages are rejected as read-only", async () => {
   let clientMessageIndex = 1;
   for (const type of rejectedTypes) {
     clientMessageIndex += 1;
-    await roomObject.webSocketMessage(
+    await restoredRoomObject.webSocketMessage(
       spectatorSocket,
       JSON.stringify({
         type,
         client_msg_id: `msg-${clientMessageIndex}`,
         room_id: "room-1",
-        player_id: "viewer-3",
+        player_id: "viewer",
         payload: {},
       }),
     );
@@ -821,7 +852,7 @@ test("spectator mutation messages are rejected as read-only", async () => {
   }
 });
 
-test("ROOM_UPDATED is redacted for spectator and full for player", async () => {
+test("restored DO sends redacted snapshots to a legacy spectator and full snapshots to a player", async (t) => {
   const roomObject = await createRoomObject();
   roomObject.roomState.settings.visibility = "PRIVATE";
   roomObject.roomState.settings.join_code = "ABCDEFGH";
@@ -829,13 +860,28 @@ test("ROOM_UPDATED is redacted for spectator and full for player", async () => {
 
   const hostSocket = new TestSocket();
   await joinPlayer(roomObject, hostSocket, "host", "msg-1", { join_code: "ABCDEFGH" });
+  roomObject.state.acceptWebSocket(hostSocket);
   hostSocket.sent = [];
 
   const spectatorSocket = new TestSocket();
-  await joinSpectator(roomObject, spectatorSocket, "viewer-4", "msg-2", { join_code: "ABCDEFGH" });
+  const restoredRoomObject = await restoreLegacySpectator(roomObject, spectatorSocket);
+  const put = t.mock.method(restoredRoomObject.state.storage, "put");
+  for (const type of ["STATE_GET", "PING"]) {
+    await restoredRoomObject.webSocketMessage(spectatorSocket, JSON.stringify({
+      type,
+      client_msg_id: "read-only",
+      room_id: "room-1",
+      player_id: "viewer",
+      payload: {},
+    }));
+  }
+  assert.deepEqual(spectatorSocket.sent.map(({ type }) => type), ["STATE_SNAPSHOT", "PONG"]);
+  assert.equal(spectatorSocket.sent[0]?.payload.room_state_snapshot.settings.join_code, null);
+  assert.equal(put.mock.callCount(), 0);
+  assert.equal(restoredRoomObject.seenClientMessageIds.has("viewer"), false);
   spectatorSocket.sent = [];
 
-  await roomObject.webSocketMessage(
+  await restoredRoomObject.webSocketMessage(
     hostSocket,
     JSON.stringify({
       type: "READY_SET",

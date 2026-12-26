@@ -1469,6 +1469,7 @@ export class RoomDurableObject {
     this.activeSocketByPlayerId.set(playerId, session.socket);
   }
 
+  // Retained with the legacy spectator code until the v2.0.0 cleanup.
   private assignSessionToSpectator(
     session: RoomSocketSession,
     spectatorId: string,
@@ -1737,14 +1738,18 @@ export class RoomDurableObject {
       return;
     }
 
+    const payload = parseRoomJoinPayload(message.payload);
+    if (payload?.session_kind === "SPECTATOR" || session.role === "SPECTATOR") {
+      this.sendJoinRejected(session.socket, "SPECTATOR_DISABLED", this.buildMessageLogInput(message));
+      return;
+    }
+
     const isCurrentPlayerSession =
       session.playerId === message.player_id &&
-      session.role !== "SPECTATOR" &&
       this.roomState.isPlayerConnected(message.player_id) &&
       this.isCurrentSocketForPlayer(message.player_id, session.socket);
-    const isCurrentSpectatorSession = session.playerId === message.player_id && session.role === "SPECTATOR";
 
-    if (isCurrentPlayerSession || isCurrentSpectatorSession) {
+    if (isCurrentPlayerSession) {
       const snapshot = this.roomState.toSnapshot();
       this.send(session.socket, "ROOM_JOIN_ACCEPTED", {
         room_state_snapshot: this.buildSnapshotForSession(session, snapshot),
@@ -1761,7 +1766,6 @@ export class RoomDurableObject {
       return;
     }
 
-    const payload = parseRoomJoinPayload(message.payload);
     if (payload === null) {
       this.sendJoinRejected(session.socket, "INVALID_JOIN_PAYLOAD", this.buildMessageLogInput(message, {
         detail: {
@@ -1771,20 +1775,18 @@ export class RoomDurableObject {
       return;
     }
 
-    if (payload.session_kind === "PLAYER") {
-      if (payload.source === "inf_daken_counter") {
-        this.sendJoinRejected(
-          session.socket,
-          "SOURCE_DEPRECATED",
-          this.buildMessageLogInput(message, {
-            source: payload.source,
-            detail: {
-              validation: "source_deprecated",
-            },
-          }),
-        );
-        return;
-      }
+    if (payload.source === "inf_daken_counter") {
+      this.sendJoinRejected(
+        session.socket,
+        "SOURCE_DEPRECATED",
+        this.buildMessageLogInput(message, {
+          source: payload.source,
+          detail: {
+            validation: "source_deprecated",
+          },
+        }),
+      );
+      return;
     }
 
     const parsedClientVersion =
@@ -1797,7 +1799,7 @@ export class RoomDurableObject {
         session.socket,
         buildUnsupportedClientVersionReason(this.minSupportedClientVersion),
         this.buildMessageLogInput(message, {
-          ...(payload.session_kind === "PLAYER" ? { source: payload.source } : {}),
+          source: payload.source,
           detail: {
             validation: "client_version_unsupported",
             client_version: payload.client_version ?? null,
@@ -1814,33 +1816,13 @@ export class RoomDurableObject {
       const observedJoinCode = normalizeJoinCode(payload.join_code);
       if (expectedJoinCode === null || observedJoinCode !== expectedJoinCode) {
         this.sendJoinRejected(session.socket, "JOIN_CODE_INVALID", this.buildMessageLogInput(message, {
-          ...(payload.session_kind === "PLAYER" ? { source: payload.source } : {}),
+          source: payload.source,
           detail: {
             validation: "join_code_invalid",
           },
         }));
         return;
       }
-    }
-
-    if (payload.session_kind === "SPECTATOR") {
-      const attachedAt = new Date().toISOString();
-      this.assignSessionToSpectator(session, message.player_id, attachedAt);
-      const snapshot = this.roomState.toSnapshot();
-      this.send(session.socket, "ROOM_JOIN_ACCEPTED", {
-        room_state_snapshot: this.buildSnapshotForSession(session, snapshot),
-        session_role: this.resolveJoinAcceptedSessionRole(session, message.player_id),
-      });
-      this.sendResultReadyIfAvailable(session.socket);
-      this.logRoomEvent(this.buildMessageLogInput(message, {
-        event: "room.join",
-        outcome: "ok",
-        detail: {
-          join_type: "SPECTATOR",
-          attached_at: attachedAt,
-        },
-      }));
-      return;
     }
 
     const now = new Date();

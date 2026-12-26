@@ -227,13 +227,6 @@ export const JoinPage: FC = () => {
           </p>
         </section>
 
-        <section className="rounded-3xl border border-white/10 bg-[#15151A] p-8">
-          <h2 className="mb-4 text-2xl font-bold">観戦する場合</h2>
-          <p className="text-sm leading-relaxed text-gray-300">
-            アプリの観戦モードで Room ID を入力してください。
-          </p>
-        </section>
-
         <footer className="text-center text-sm text-gray-500">
           <a href={WEB_RUNTIME.basePath} className="hover:text-cyan-300">
             トップページへ戻る

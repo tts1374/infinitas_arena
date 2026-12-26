@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { BarChart2, CalendarClock, Gamepad2, History, Home, Loader2, Settings, Trophy } from "lucide-react";
 
-export type AppView = "lobby" | "settings" | "room" | "stats" | "automatch" | "spectate" | "event-entry" | "event-create" | "event-join" | "event-room" | "event-history";
+export type AppView = "lobby" | "settings" | "room" | "stats" | "automatch" | "event-entry" | "event-create" | "event-join" | "event-room" | "event-history";
 
 interface AppSidebarProps {
   activeView: AppView;

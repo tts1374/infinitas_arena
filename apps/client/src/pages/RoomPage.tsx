@@ -1984,7 +1984,7 @@ export function RoomPage() {
   const quickChatAvailable = me !== null && quickChatVisible;
   const quickChatDisabledReason =
     me === null
-      ? "観戦中は送信できません"
+      ? "ルームに参加すると送信できます"
       : quickChatVisible
         ? undefined
         : "ロビーまたは選曲中のみ送信できます";

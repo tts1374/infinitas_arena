@@ -45,10 +45,10 @@
 ### 3.1 ルーム
 - `ROOM_JOIN`
   - payload（PLAYER）: `{ session_kind?: "PLAYER", join_code?: string, display_name: string, source: "inf_daken_counter"|"inf-notebook"|"daken_counter_v3"|"reflux", client_version?: string, client_capabilities?: object }`
-  - payload（SPECTATOR）: `{ session_kind: "SPECTATOR", join_code?: string, client_version?: string }`
+  - 旧クライアントの拒否対象: `{ session_kind: "SPECTATOR", join_code?: string, client_version?: string }`
   - 備考: WS接続直後に必ず送る（DOがJOIN完了するまでstate配信しない）
   - 備考: `client_capabilities.song_unlocks = { bit_unlocked: boolean, djp_unlocked: boolean, allow_leggendaria: boolean, owned_pack_ids: number[] }` を送ると、`START_MATCH` 時の共通解禁フィルタ計算に利用される
-  - 備考: `session_kind="SPECTATOR"` は read-only 観戦セッションを要求する（player slot 非消費）
+  - 備考: 通常ルームへの `session_kind="SPECTATOR"` は `ROOM_JOIN_REJECTED`（`reason="SPECTATOR_DISABLED"`）を返す
 - `ROOM_LEAVE`
   - payload: `{ generation: number }`
 
@@ -72,7 +72,7 @@
 - `QUICK_CHAT_POST`（本人）
   - payload: `{ request_id: string, phrase_ids: QuickChatPhraseId[] }`
   - 備考: `phrase_ids` は共有 quick-chat catalog の ID のみ受理する。DO が ID 順に表示文字列を結合し、空文字または20文字超過は拒否する
-  - 備考: 任意 free-text は送信不可。spectator は read-only として拒否される
+  - 備考: 任意 free-text は送信不可。復元された旧観戦セッションからの投稿は拒否される
 
 ### 3.3 PICKING
 - `PICK_SUBMIT`
@@ -101,9 +101,11 @@
 ### 4.1 ルーム
 - `ROOM_JOIN_ACCEPTED`
   - payload: `{ room_state_snapshot: RoomStateSnapshot, session_role?: "HOST"|"PLAYER"|"SPECTATOR" }`
+  - 備考: 現行の入室で返すロールは `HOST` または `PLAYER`。`SPECTATOR` は v2.0.0 切替まで互換用の型に残す
 - `ROOM_JOIN_REJECTED`
   - payload: `{ reason: string }`
-  - 備考: `client_version` が最小対応版未満または未送信の場合、`reason` には `CLIENT_VERSION_UNSUPPORTED: ...` を返す
+  - 備考: プレイヤーの入室時に `client_version` が最小対応版未満または未送信の場合、`reason` には `CLIENT_VERSION_UNSUPPORTED: ...` を返す
+  - 備考: 観戦要求または復元された旧観戦セッションからの `ROOM_JOIN` には、バージョン・合言葉の検査前に `SPECTATOR_DISABLED` を返す
 - `ROOM_UPDATED`
   - payload: `{ room_state_snapshot: RoomStateSnapshot }`
 - `ROOM_CLOSED`
@@ -262,10 +264,9 @@
 - RESULT_SUBMIT: `observed_key == expected_key` かつ `round_index == current_round_index` のみ採用（accept_window=0）
   - `play_style/difficulty/title_search_key` は常に一致必須
   - `chart_id` は双方にある場合のみ一致必須。`expected_key.chart_id` がある `daken_counter_v3` 観測で `observed_key.chart_id` 欠落時は不採用
-- ROOM_JOIN: `client_version >= MIN_SUPPORTED_CLIENT_VERSION` を満たさない場合は `ROOM_JOIN_REJECTED` を返す
-- SPECTATOR: `ROOM_JOIN/ROOM_LEAVE/STATE_GET/PING` 以外は `ERROR(code="INVALID_STATE")` で拒否する
-- SPECTATOR: `PRIVATE` ルームでは player と同様に `join_code` 認可を必須化する
-- SPECTATOR: 配信する `room_state_snapshot` は redacted 形（少なくとも `settings.join_code=null`）で返す
+- ROOM_JOIN: 新規参加・ソケット再接続するプレイヤーは `client_version >= MIN_SUPPORTED_CLIENT_VERSION`（`1.4.0`）が必要。満たさない場合は `ROOM_JOIN_REJECTED` を返す
+- 旧観戦セッションの復元互換として `ROOM_LEAVE/STATE_GET/PING` は従来どおり処理する。`ROOM_JOIN` は `SPECTATOR_DISABLED` を返し、操作系メッセージは `ERROR(code="INVALID_STATE")` で拒否する
+- 復元された旧観戦セッションに配信する `room_state_snapshot` は `settings.join_code=null` に伏せる
 - `READY_SET / START_MATCH / RETURN_TO_LOBBY / RESULT_SUBMIT / ROOM_LEAVE` は `payload.generation == current_generation` のときのみ受理し、不一致時は操作を拒否する
 - PICKING timeout: 未pickプレイヤーへランダム割当を行ってから `PICK_FROZEN` / `ROUND_BEGIN` を配信
 - `RESULT_READY` 生成後の `RESULT` / `CLOSED` では提出系はすべて拒否（勝敗改変防止）
