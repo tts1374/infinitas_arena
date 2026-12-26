@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { emit } from "@tauri-apps/api/event";
 import { mockIPC } from "@tauri-apps/api/mocks";
-import type { DakenApiResultUpdate } from "../services/daken-api";
+import type { DakenApiPlayUpdate, DakenApiResultUpdate } from "../services/daken-api";
 import type { ChartSearchEntry, EventRoomSnapshot } from "@infinitas/shared";
 import { sourceStore } from "./source-store";
 import { roomStore } from "./room-store";
@@ -23,6 +23,7 @@ for (const mode of ["NORMAL", "CASUAL", "TOURNAMENT"] as const) {
     Object.defineProperty(globalThis, "window", { value: { crypto: globalThis.crypto }, configurable: true });
 
     const submitted: { key: unknown; meta: unknown }[] = [];
+    const live = t.mock.method(roomStore, "publishLocalLiveScore", () => true);
     t.mock.method(roomStore, "submitResult", (input: Parameters<typeof roomStore.submitResult>[0]) => {
       submitted.push({ key: input.observed_key, meta: input.source_meta });
       return true;
@@ -81,6 +82,15 @@ for (const mode of ["NORMAL", "CASUAL", "TOURNAMENT"] as const) {
         envelope: { session_id: session, play_id: currentPlay, data: { mode: "play", capture_ready: true } },
       });
     }
+    function livePlay(data: Partial<DakenApiPlayUpdate["envelope"]["data"]> = {}) {
+      return emit<DakenApiPlayUpdate>("daken-api-play", {
+        revision, connection, firstNoteAtMs: 1_000,
+        envelope: { session_id: session, play_id: currentPlay, timestamp_ms: 1_100,
+          data: { active: true, valid: true, observed_at_ms: 1_000, ex_score: 2, bp: 0,
+            judge: { pg: 1, gr: 0, gd: 0, bd: 0, pr: 0 }, ...data },
+        },
+      });
+    }
     let sequence = 0;
     function result(options: {
       confirmation?: number; snapshot?: boolean; music?: { title?: string; level?: number; notes?: number };
@@ -117,11 +127,24 @@ for (const mode of ["NORMAL", "CASUAL", "TOURNAMENT"] as const) {
       assert.ok(revision);
       await reportConnection(true);
       await play(true);
+      await livePlay();
+      assert.equal(live.mock.calls.some(({ arguments: [sample] }) => sample !== null), false);
       await result({ snapshot: true });
       await result();
       await flush();
       assert.equal(submitted.length, 0, "snapshot cannot establish a new play");
       await play();
+      live.mock.resetCalls();
+      await livePlay();
+      await livePlay({ valid: false });
+      await emit("daken-api-screen", { revision, connection, snapshot: false, envelope: {
+        session_id: session, play_id: currentPlay, data: { mode: "result", capture_ready: true },
+      } });
+      await livePlay({ active: false, ex_score: 3_102, bp: 7, observed_at_ms: 8_000 });
+      assert.deepEqual(live.mock.calls.map(({ arguments: [sample] }) => sample), mode === "NORMAL"
+        ? [{ elapsed_ms: 0, ex_score: 2, bp: 0, notes_judged: 1 }, null,
+          { elapsed_ms: 7_000, ex_score: 3_102, bp: 7, notes_judged: 1, active: false, valid: true }]
+        : []);
       await result({ dead: true });
       await flush();
       assert.deepEqual(submitted[0]?.key, expected);

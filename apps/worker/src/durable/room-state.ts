@@ -688,6 +688,10 @@ export class RoomLobbyState {
     return this.roomState;
   }
 
+  getCurrentRoundIndex(): number | null {
+    return this.currentRound?.round_index ?? null;
+  }
+
   getSettings(): RoomSettings {
     return this.settings;
   }

@@ -194,9 +194,23 @@ async fn coalesces_play_and_keeps_first_valid_note_while_forwarding_screen_and_r
         matches!(next(&mut events).await, Event::Result(ResultUpdate { snapshot: false, envelope, .. }) if envelope.sequence == 2)
     );
     assert!(
+        matches!(next(&mut events).await, Event::Play(PlayUpdate { first_note_at_ms: Some(1000), envelope, .. }) if envelope.sequence == 3)
+    );
+    assert!(
         matches!(next(&mut events).await, Event::Play(PlayUpdate { first_note_at_ms: Some(1000), envelope, .. }) if envelope.sequence == 4)
     );
-    assert!(events.try_recv().is_err());
+    socket.send(frame("play", 5, json!({"active": true, "valid": false}))).await.unwrap();
+    assert!(
+        matches!(next(&mut events).await, Event::Play(PlayUpdate { first_note_at_ms: Some(1000), envelope, .. })
+            if envelope.sequence == 5 && envelope.data["valid"] == false)
+    );
+    socket.send(frame("play", 6, json!({
+        "active": false, "valid": true, "observed_at_ms": 1500, "ex_score": 3102, "bp": 7
+    }))).await.unwrap();
+    assert!(
+        matches!(next(&mut events).await, Event::Play(PlayUpdate { first_note_at_ms: Some(1000), envelope, .. })
+            if envelope.sequence == 6 && envelope.data["ex_score"] == 3102 && envelope.data["bp"] == 7)
+    );
     drop(sender);
     runner.await.unwrap();
 }

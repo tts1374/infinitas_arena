@@ -89,7 +89,7 @@ function joinPlayer(state, id, seconds, overrides = {}) {
   return state.join({
     player_id: id,
     display_name: id.toUpperCase(),
-    source: "inf-notebook",
+    source: "daken_counter_v3",
     song_unlocks: DEFAULT_UNLOCKS,
     accept_new: true,
     now: at(seconds),
@@ -145,7 +145,7 @@ test("playing host occupies one of the 20 player slots and requires source data"
   const state = createState("CASUAL", true);
   assert.equal(joinHost(state).reason, "SOURCE_REQUIRED");
   assert.equal(state.toSnapshot().host.connected, false);
-  assert.equal(joinHost(state, 2, { source: "reflux", song_unlocks: DEFAULT_UNLOCKS }).ok, true);
+  assert.equal(joinHost(state, 2, { source: "daken_counter_v3", song_unlocks: DEFAULT_UNLOCKS }).ok, true);
   for (let index = 0; index < 19; index += 1) {
     assert.equal(joinPlayer(state, `p${index}`, index + 3).ok, true);
   }
@@ -158,7 +158,7 @@ test("a playing host slot is reserved before the host first connects", () => {
     assert.equal(joinPlayer(state, `p${index}`, index + 1).ok, true);
   }
   assert.equal(joinPlayer(state, "overflow", 25).reason, "ROOM_FULL");
-  assert.equal(joinHost(state, 26, { source: "reflux", song_unlocks: DEFAULT_UNLOCKS }).ok, true);
+  assert.equal(joinHost(state, 26, { source: "daken_counter_v3", song_unlocks: DEFAULT_UNLOCKS }).ok, true);
   assert.equal(state.toSnapshot().participants.length, EVENT_MAX_PLAYERS);
 });
 
@@ -216,11 +216,29 @@ test("casual starts all eligible players without a ready action and waits for ev
   assert.equal(JSON.stringify(state.toSnapshot()).includes("source_meta"), false);
 });
 
+function joinLegacyParticipant(state, source) {
+  assert.equal(joinPlayer(state, "p1", 2).ok, true);
+  const record = structuredClone(state.toPersistenceRecord());
+  record.participants[0].source = source;
+  const restored = createState();
+  restored.hydrate(record);
+  return restored;
+}
+
+test("event rejects legacy sources for participants and playing hosts", () => {
+  for (const source of ["inf_daken_counter", "inf-notebook", "reflux", "unknown"]) {
+    const state = createState("CASUAL", true);
+    assert.equal(joinHost(state, 1, { source }).reason, "SOURCE_DEPRECATED");
+    assert.equal(joinPlayer(state, "p1", 2, { source }).reason, "SOURCE_DEPRECATED");
+    assert.deepEqual(state.toSnapshot().participants, []);
+  }
+});
+
 for (const source of ["inf_daken_counter", "inf-notebook", "reflux"]) {
   test(`${source} accepts an observed ExpectedKey without chart_id`, () => {
-    const state = createState();
+    let state = createState();
     assert.equal(joinHost(state).ok, true);
-    assert.equal(joinPlayer(state, "p1", 2, { source }).ok, true);
+    state = joinLegacyParticipant(state, source);
     assert.equal(state.startEvent("host", "event-1", at(3)).ok, true);
     const pickRevision = state.toSnapshot().selection_revision;
     assert.equal(state.confirmPick("host", "score-chart", pickRevision, "round-1", at(4)).ok, true);
@@ -233,9 +251,9 @@ for (const source of ["inf_daken_counter", "inf-notebook", "reflux"]) {
 
 test("all sources reject conflicting ids and v3 accepts an unambiguous tuple without an id", () => {
   for (const source of ["inf_daken_counter", "inf-notebook", "daken_counter_v3", "reflux"]) {
-    const state = createState();
+    let state = createState();
     assert.equal(joinHost(state).ok, true);
-    assert.equal(joinPlayer(state, "p1", 2, { source }).ok, true);
+    state = joinLegacyParticipant(state, source);
     assert.equal(state.startEvent("host", "event-1", at(3)).ok, true);
     const pickRevision = state.toSnapshot().selection_revision;
     assert.equal(state.confirmPick("host", "score-chart", pickRevision, "round-1", at(4)).ok, true);

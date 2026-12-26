@@ -7,6 +7,7 @@ import type { QuickChatMessage } from "../models/quick-chat";
 import type { RoomStateSnapshot } from "../models/room-state-snapshot";
 import type { SubmissionReason } from "../models/submission";
 import type { SoundEffectKey } from "../constants/audio";
+import type { LiveScoreUpdatePayload } from "./client";
 import type { WsEmptyPayload } from "./common";
 import type { ServerEnvelope } from "./envelope";
 import type { ServerMessageType } from "./message-types";
@@ -18,11 +19,16 @@ import type {
   EventStatePayload,
 } from "./host-event";
 
-export type RoomJoinAcceptedSessionRole = "HOST" | "PLAYER" | "SPECTATOR";
+export type RoomJoinAcceptedSessionRole = "HOST" | "PLAYER";
+
+export interface LiveScoreUpdatedPayload extends LiveScoreUpdatePayload {
+  player_id: string;
+}
 
 export interface RoomJoinAcceptedPayload {
   room_state_snapshot: RoomStateSnapshot;
   session_role?: RoomJoinAcceptedSessionRole;
+  live_score_supported?: true;
 }
 
 export interface RoomRejectedPayload {
@@ -216,6 +222,7 @@ export interface ServerMessagePayloadMap {
   PICK_FROZEN: PickFrozenPayload;
   ROUND_BEGIN: RoundBeginPayload;
   PLAYER_ROUND_CONFIRMED: PlayerRoundConfirmedPayload;
+  LIVE_SCORE_UPDATED: LiveScoreUpdatedPayload;
   ROUND_ENDED: RoundEndedPayload;
   FORCE_ADVANCE_APPLIED: ForceAdvanceAppliedPayload;
   RESULT_READY: ResultReadyPayload;

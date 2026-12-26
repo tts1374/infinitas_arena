@@ -1,6 +1,7 @@
 import { CHART_DIFFICULTIES, type ChartDifficulty, type ChartSearchEntry, type PlayStyle } from "@infinitas/shared";
 import { isTauriRuntime } from "./tauri-bridge";
 import type { ParsedSourceObservationPayload } from "./source-observation";
+import type { LiveScoreObservation } from "./live-score-timeline";
 import { listCharts, resolveChartAlias } from "./worker-api-client";
 
 interface DakenApiResult {
@@ -52,6 +53,26 @@ export interface DakenApiScreenUpdate {
   };
 }
 
+export interface DakenApiPlayUpdate {
+  revision: string;
+  connection: number;
+  firstNoteAtMs: number | null;
+  envelope: {
+    session_id: string;
+    play_id: string | null;
+    timestamp_ms: number;
+    data: {
+      active: boolean;
+      valid: boolean;
+      observed_at_ms: number | null;
+      ex_score: number | null;
+      bp: number | null;
+      judge: Partial<Record<"pg" | "gr" | "gd" | "bd" | "pr" | "cb", number>> | null;
+      music?: { notes?: number | null } | null;
+    };
+  };
+}
+
 export function dakenApiEndpoint(port: number): string {
   return `ws://127.0.0.1:${port}/api/v1?topics=play,result,screen`;
 }
@@ -65,27 +86,46 @@ export async function listenToDakenApi(
   onStatus: (payload: DakenApiStatus) => void,
   onResult: (payload: DakenApiResultUpdate) => void,
   onScreen: (payload: DakenApiScreenUpdate) => void,
+  onPlay: (payload: DakenApiPlayUpdate) => void,
 ): Promise<() => void> {
   if (!isTauriRuntime()) return () => {};
   const { listen } = await import("@tauri-apps/api/event");
-  const stopStatus = await listen<DakenApiStatus>("daken-api-status", ({ payload }) => onStatus(payload));
+  const stops: Array<() => void> = [];
+  const stop = () => stops.forEach((unlisten) => unlisten());
   try {
-    const stopResult = await listen<DakenApiResultUpdate>("daken-api-result", ({ payload }) => onResult(payload));
-    try {
-      const stopScreen = await listen<DakenApiScreenUpdate>("daken-api-screen", ({ payload }) => onScreen(payload));
-      return () => { stopStatus(); stopResult(); stopScreen(); };
-    } catch (error) {
-      stopResult();
-      throw error;
-    }
+    stops.push(await listen<DakenApiStatus>("daken-api-status", ({ payload }) => onStatus(payload)));
+    stops.push(await listen<DakenApiResultUpdate>("daken-api-result", ({ payload }) => onResult(payload)));
+    stops.push(await listen<DakenApiScreenUpdate>("daken-api-screen", ({ payload }) => onScreen(payload)));
+    stops.push(await listen<DakenApiPlayUpdate>("daken-api-play", ({ payload }) => onPlay(payload)));
+    return stop;
   } catch (error) {
-    stopStatus();
+    stop();
     throw error;
   }
 }
 
 export function isNonNegativeInteger(value: unknown): value is number {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+}
+
+export function parseDakenApiPlay(update: DakenApiPlayUpdate): LiveScoreObservation | null {
+  const { firstNoteAtMs, envelope: { timestamp_ms, data } } = update;
+  const { active, valid, observed_at_ms, ex_score, bp, judge } = data;
+  const observedAtMs = observed_at_ms ?? timestamp_ms;
+  if (typeof active !== "boolean" || valid !== true || !isNonNegativeInteger(firstNoteAtMs) ||
+      !isNonNegativeInteger(observedAtMs) || observedAtMs < firstNoteAtMs ||
+      !isNonNegativeInteger(ex_score) || !isNonNegativeInteger(bp)) return null;
+
+  // Combo breaks may overlap the five judgement counts.
+  const judgements = [judge?.pg, judge?.gr, judge?.gd, judge?.bd, judge?.pr];
+  const judged = judgements.every(isNonNegativeInteger) ? judgements.reduce((total, count) => total + count, 0) : null;
+  const notes = data.music?.notes;
+  return {
+    elapsed_ms: observedAtMs - firstNoteAtMs, ex_score, bp,
+    ...(isNonNegativeInteger(judged) ? { notes_judged: judged } : {}),
+    ...(isNonNegativeInteger(notes) && notes > 0 ? { notes } : {}),
+    ...(active ? {} : { active: false, valid: true }),
+  };
 }
 
 export interface DakenApiObservation extends ParsedSourceObservationPayload {
