@@ -207,7 +207,11 @@ async fn reconnect(port: u16, revision: &str, connection: &mut u64, emit: &impl 
                                         if !usable {
                                             pending_start = None;
                                             pending_play = None;
-                                            if play_is_usable {
+                                            let finished = update.envelope.data["active"].as_bool()
+                                                == Some(false)
+                                                && update.envelope.data["valid"].as_bool() == Some(true)
+                                                && first_note_at_ms.is_some();
+                                            if play_is_usable || finished {
                                                 emit(Event::Play(update));
                                             }
                                         } else if first_note_at_ms.is_some() && previous_start != first_note_at_ms {

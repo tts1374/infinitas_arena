@@ -19,7 +19,7 @@ import { RoomSocketClient, type SocketConnectionState } from "../services/ws-cli
 import { getActiveParticipationMode } from "../services/participation-mode";
 import {
   appendLiveScore, compareLiveScores, liveScoreDeadline, nextLocalLiveScore,
-  type LiveScoreComparison, type LiveScoreSample, type LiveScoreTimeline,
+  type LiveScoreComparison, type LiveScoreObservation, type LiveScoreTimeline,
 } from "../services/live-score-timeline";
 import { createExternalStore, useExternalStore } from "./create-store";
 
@@ -188,11 +188,11 @@ function keepSnapshotLiveScores(state: RoomStoreState, next: RoomStateSnapshot):
   return entries.length === state.liveScoreTimelines.size ? state.liveScoreTimelines : new Map(entries);
 }
 
-function recordLiveScore(playerId: string, payload: LiveScoreSample & { active?: boolean }, nowMs: number): void {
+function recordLiveScore(playerId: string, payload: LiveScoreObservation, nowMs: number): void {
   const state = internalStore.getState();
   const current = state.liveScoreTimelines.get(playerId);
   const next = appendLiveScore(current, payload, nowMs);
-  if (next === current || next === undefined) return;
+  if (next === current) return;
   internalStore.setState({ ...state, liveScoreTimelines: new Map(state.liveScoreTimelines).set(playerId, next) });
 }
 
@@ -206,7 +206,9 @@ function receiveLiveScore(message: ServerMessage<"LIVE_SCORE_UPDATED">): void {
       !canTrackLiveScore(state, payload.player_id) ||
       ![payload.elapsed_ms, payload.ex_score, payload.bp, payload.notes_judged === undefined ? 0 : payload.notes_judged]
         .every((value) => Number.isInteger(value) && value >= 0) ||
-      (payload.active !== undefined && typeof payload.active !== "boolean")) return;
+      (payload.notes !== undefined && (!Number.isInteger(payload.notes) || payload.notes <= 0)) ||
+      (payload.active !== undefined && typeof payload.active !== "boolean") ||
+      (payload.valid !== undefined && typeof payload.valid !== "boolean")) return;
   recordLiveScore(payload.player_id, payload, performance.now());
 }
 
@@ -1209,7 +1211,7 @@ export const roomStore = {
       true,
     );
   },
-  publishLocalLiveScore(sample: LiveScoreSample | null): boolean {
+  publishLocalLiveScore(sample: LiveScoreObservation | null): boolean {
     const state = internalStore.getState();
     const context = liveScoreRound(state);
     const playerId = state.connectionPlayerId;

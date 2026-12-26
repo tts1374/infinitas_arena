@@ -315,7 +315,9 @@ test("LIVE_SCORE_UPDATE serializes once and relays to each other current player 
   const beforeMessageIds = structuredClone(object.seenClientMessageIds);
   const unjoined = new TestSocket();
   object.registerSocketSession(unjoined);
-  const updates = [liveScoreMessage({}, { ignored: "extra field" }), liveScoreMessage({}, { active: false })];
+  const updates = [liveScoreMessage({}, { ignored: "extra field" }),
+    liveScoreMessage({}, { active: false, valid: true, ex_score: 3_102, notes: 1_800 }),
+    liveScoreMessage({}, { active: false, valid: false })];
   const frames = updates.map((message) => JSON.stringify(message));
   const put = t.mock.method(object.state.storage, "put");
   const setAlarm = t.mock.method(object.state.storage, "setAlarm");
@@ -340,10 +342,11 @@ test("LIVE_SCORE_UPDATE serializes once and relays to each other current player 
   assert.deepEqual(unjoined.sent, []);
   for (const socket of sockets.slice(1)) {
     assert.deepEqual(socket.sent, sockets[1].sent);
-    assert.deepEqual(socket.sent.map(({ type }) => type), ["LIVE_SCORE_UPDATED", "LIVE_SCORE_UPDATED"]);
+    assert.deepEqual(socket.sent.map(({ type }) => type), Array(3).fill("LIVE_SCORE_UPDATED"));
     const { ignored: _ignored, ...expected } = updates[0].payload;
     assert.deepEqual(socket.sent[0].payload, { ...expected, player_id: "player-0" });
-    assert.equal(socket.sent[1].payload.active, false);
+    assert.deepEqual(socket.sent[1].payload, { ...updates[1].payload, player_id: "player-0" });
+    assert.deepEqual(socket.sent[2].payload, { ...updates[2].payload, player_id: "player-0" });
   }
 });
 
@@ -370,7 +373,9 @@ test("LIVE_SCORE_UPDATE silently ignores invalid or stale frames, including on a
     liveScoreMessage({}, { ex_score: 1.5 }),
     liveScoreMessage({}, { bp: "2" }),
     liveScoreMessage({}, { notes_judged: null }),
+    liveScoreMessage({}, { notes: 0 }),
     liveScoreMessage({}, { active: "false" }),
+    liveScoreMessage({}, { valid: "true" }),
   ]) await send(message);
   await object.webSocketMessage(sockets[0], JSON.stringify(liveScoreMessage({}, { bp: 123456 })).replace("123456", "1e400"));
   assert.equal(put.mock.callCount(), 0);

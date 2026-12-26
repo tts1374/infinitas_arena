@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { parseDakenApiPlay, type DakenApiPlayUpdate } from "./daken-api";
-import { appendLiveScore, compareLiveScores, nextLocalLiveScore } from "./live-score-timeline";
+import { appendLiveScore, compareLiveScores, nextLocalLiveScore, visibleLiveScore } from "./live-score-timeline";
 
 const frame = {
   revision: "settings", connection: 1, firstNoteAtMs: 1_000,
@@ -17,11 +17,15 @@ const frame = {
 test("first judged note uses observed time as the zero point and excludes combo breaks", () => {
   assert.deepEqual(parseDakenApiPlay(frame), { elapsed_ms: 0, ex_score: 2, bp: 0, notes_judged: 1 });
   assert.equal(parseDakenApiPlay({ ...frame, firstNoteAtMs: null }), null);
-  for (const field of ["active", "valid"] as const) {
-    assert.equal(parseDakenApiPlay({ ...frame, envelope: {
-      ...frame.envelope, data: { ...frame.envelope.data, [field]: false },
-    } }), null);
-  }
+  assert.equal(parseDakenApiPlay({ ...frame, envelope: {
+    ...frame.envelope, data: { ...frame.envelope.data, valid: false },
+  } }), null);
+  assert.deepEqual(parseDakenApiPlay({ ...frame, envelope: {
+    ...frame.envelope, data: { ...frame.envelope.data, active: false,
+      observed_at_ms: 2_000, ex_score: 3_102, bp: 7, music: { notes: 1_800 } },
+  } }), {
+    elapsed_ms: 1_000, ex_score: 3_102, bp: 7, notes_judged: 1, notes: 1_800, active: false, valid: true,
+  });
 });
 
 test("local updates skip unchanged metrics and preserve a 500 ms minimum for active samples", () => {
@@ -36,8 +40,22 @@ test("local updates skip unchanged metrics and preserve a 500 ms minimum for act
   assert.equal(nextLocalLiveScore(timeline, { ...first, notes_judged: 2, elapsed_ms: 750 }, 850)?.active, true);
   assert.equal(nextLocalLiveScore(timeline, { ...first, bp: 1, elapsed_ms: 750 }, 850)?.active, true);
   const stop = nextLocalLiveScore(timeline, null, 200);
-  assert.deepEqual(stop, { ...first, active: false });
+  assert.deepEqual(stop, { elapsed_ms: 0, ex_score: 2, bp: 0, active: false, valid: false });
   assert.equal(nextLocalLiveScore(appendLiveScore(timeline, stop!, 200), null, 201), null);
+});
+
+test("a valid terminal frame bypasses throttling, survives expiry and ignores later invalidation", () => {
+  const start = { elapsed_ms: 500, ex_score: 45, bp: 1, notes: 800 };
+  const timeline = appendLiveScore(undefined, start, 100);
+  const last = { elapsed_ms: 600, ex_score: 280, bp: 4, active: false, valid: true };
+  assert.deepEqual(nextLocalLiveScore(timeline, last, 110), last);
+  const finished = appendLiveScore(timeline, last, 110);
+  assert.equal(finished.status, "finished-pending");
+  assert.equal(visibleLiveScore(finished, 10_000)?.ex_score, 280);
+  assert.equal(visibleLiveScore(finished, 10_000)?.notes, 800);
+  assert.equal(appendLiveScore(finished, { ...last, valid: false }, 130), finished);
+  assert.equal(nextLocalLiveScore(finished, null, 140), null);
+  assert.equal(visibleLiveScore(appendLiveScore(timeline, { ...last, valid: false }, 110), 110), undefined);
 });
 
 test("comparison interpolates the leading player at the smaller elapsed time for SCORE and MISSCOUNT", () => {

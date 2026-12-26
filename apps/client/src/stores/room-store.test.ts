@@ -115,8 +115,11 @@ test("live scores flow through the usual socket and clear on confirmation, round
   assert.deepEqual(statuses, ["waiting-for-result"]);
   assert.equal(roomStore.publishLocalLiveScore(null), true);
   assert.equal(roomStore.publishLocalLiveScore(null), false);
-  assert.deepEqual(socket.sent.at(-1)?.payload, { ...mine, active: false, round_index: 0, generation: 1 });
+  assert.deepEqual(socket.sent.at(-1)?.payload, { ...mine, active: false, valid: false, round_index: 0, generation: 1 });
   assert.equal(selectLiveScoreComparison(roomStore.getState(), opponentId).status, "waiting-for-result");
+  assert.equal(roomStore.publishLocalLiveScore({ ...mine, elapsed_ms: 6_000, ex_score: 80, active: false, valid: true }), true);
+  assert.equal(roomStore.getState().liveScoreTimelines.get(playerId)?.status, "finished-pending");
+  assert.equal(roomStore.getState().liveScoreTimelines.get(playerId)?.samples.at(-1)?.ex_score, 80);
 
   receive("PLAYER_ROUND_CONFIRMED", { round_index: 0, player_id: opponentId, status: "PLAYED" });
   receive("LIVE_SCORE_UPDATED", opponent);

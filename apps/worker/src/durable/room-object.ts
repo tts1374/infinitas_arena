@@ -1443,18 +1443,22 @@ export class RoomDurableObject {
       payload.generation !== this.roomState.getGeneration()
     ) return;
 
-    const { elapsed_ms, ex_score, bp, notes_judged, active } = payload;
+    const { elapsed_ms, ex_score, bp, notes_judged, notes, active, valid } = payload;
     if (
       !isNonNegativeInteger(elapsed_ms) || !isNonNegativeInteger(ex_score) || !isNonNegativeInteger(bp) ||
       (notes_judged !== undefined && !isNonNegativeInteger(notes_judged)) ||
-      (active !== undefined && typeof active !== "boolean")
+      (notes !== undefined && (!isNonNegativeInteger(notes) || notes === 0)) ||
+      (active !== undefined && typeof active !== "boolean") ||
+      (valid !== undefined && typeof valid !== "boolean")
     ) return;
 
     const text = JSON.stringify(createServerEnvelope(room_id, "LIVE_SCORE_UPDATED", {
       player_id, round_index: roundIndex, generation: payload.generation,
       elapsed_ms, ex_score, bp,
       ...(notes_judged === undefined ? {} : { notes_judged }),
+      ...(notes === undefined ? {} : { notes }),
       ...(active === undefined ? {} : { active }),
+      ...(valid === undefined ? {} : { valid }),
     } satisfies ServerMessagePayloadMap["LIVE_SCORE_UPDATED"]));
     for (const [recipientId, recipient] of this.activeSocketByPlayerId) {
       if (recipientId === player_id || !this.roomState.isPlayerConnected(recipientId) ||

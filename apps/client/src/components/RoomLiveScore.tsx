@@ -1,0 +1,121 @@
+import type { CSSProperties } from "react";
+import type { RoomPlayerSnapshot } from "@infinitas/shared";
+import { buildLiveScoreStage } from "../features/room/live-score-stage";
+import { getActiveParticipationMode } from "../services/participation-mode";
+import { useRoomStore } from "../stores/room-store";
+
+const rankLabels = ["1ST", "2ND", "3RD", "4TH"];
+const colors = ["blue", "red", "yellow", "green"];
+
+function formatDelta(value: number, isBp: boolean): string {
+  const rounded = Math.round(value);
+  return `${rounded > 0 ? "+" : ""}${rounded}${isBp ? " BP" : ""}`;
+}
+
+interface RoomLiveScoreProps {
+  players: readonly RoomPlayerSnapshot[];
+  selfId: string | null;
+  isBpl: boolean;
+  chartNotes: number | null;
+  onSkip: () => void;
+}
+
+export function RoomLiveScore({ players, selfId, isBpl, chartNotes, onSkip }: RoomLiveScoreProps) {
+  const state = useRoomStore((current) => current);
+  const round = state.snapshot?.current_round;
+  if (!round || state.snapshot?.room_state !== "PLAYING" || getActiveParticipationMode() === "HOST_EVENT") return null;
+  const connectedPlayers = state.connectionStatus === "CONNECTED" ? players
+    : players.map((player) => ({ ...player, connected: false }));
+  const stage = buildLiveScoreStage(connectedPlayers, [...round.confirmed, ...(state.roundConfirmations[round.round_index] ?? [])],
+    state.liveScoreTimelines, selfId, state.snapshot.settings.win_metric, chartNotes, performance.now());
+  return <RoomLiveScoreGraph stage={stage} isBpl={isBpl} onSkip={onSkip} />;
+}
+
+export function RoomLiveScoreGraph({ stage, isBpl, onSkip }: {
+  stage: ReturnType<typeof buildLiveScoreStage>;
+  isBpl: boolean;
+  onSkip: () => void;
+}) {
+  const { columns, isBp, ceiling, hasTheoreticalMaximum } = stage;
+  const showVersus = isBpl && columns.length === 2;
+  const self = columns.find((column) => column.isSelf);
+  const opponent = showVersus ? columns.find((column) => !column.isSelf) : undefined;
+  const centerDiff = opponent?.comparison;
+  const metricLabel = isBp ? "BP" : "EX SCORE";
+  const formatScore = (score: number | null) => score?.toLocaleString("ja-JP") ?? "----";
+
+  return (
+    <section className={`room-live-score${showVersus ? " room-live-score--versus" : ""}`}
+      aria-label={`${metricLabel} ライブスコア`} style={{ "--live-lanes": columns.length } as CSSProperties}>
+      {showVersus && (
+        <div className="room-live-versus" aria-hidden="true">
+          <div className="room-live-versus-side" data-color="blue">
+            <span>1P</span><strong>{columns[0]?.name}</strong><b>{formatScore(columns[0]?.score ?? null)}</b>
+          </div>
+          <span className="room-live-versus-mark">VS</span>
+          <div className="room-live-versus-side" data-color="red">
+            <span>2P</span><strong>{columns[1]?.name}</strong><b>{formatScore(columns[1]?.score ?? null)}</b>
+          </div>
+        </div>
+      )}
+      <div className="room-live-plot">
+        <div className="room-live-rulers" aria-hidden="true">
+          {[0, 1, 2, 3].map((line) => (
+            <div className="room-live-ruler" key={line} style={{ top: `${line / 3 * 100}%` }}>
+              <span>{isBp ? `${Math.round(line * ceiling / 3)} BP`
+                : line === 0 ? hasTheoreticalMaximum ? "MAX" : metricLabel
+                  : line === 3 ? null : Math.round((3 - line) * ceiling / 3).toLocaleString("ja-JP")}</span>
+            </div>
+          ))}
+        </div>
+        <div className="room-live-lanes">
+          {columns.map((column) => {
+            const { id, index, name, isSelf, state: status, score } = column;
+            const delayMs = column.comparison?.delayMs ?? 0;
+            const showDelay = status === "live" && self?.state === "live" && Math.abs(delayMs) >= 1500;
+            const allowSkip = isSelf && status !== "confirmed" && status !== "skipped" && status !== "timed-out";
+            const badge = status === "confirmed" ? "✓ 確定"
+              : status === "finished-pending" || status === "waiting-for-result" ? "確定待ち"
+                : status === "waiting-for-start" ? "開始待ち"
+                  : status === "skipped" ? "スキップ" : status === "timed-out" ? "タイムアウト" : null;
+            return (
+              <div className="room-live-lane" data-color={colors[index]} data-score-state={status}
+                data-player-id={id} key={id}
+                style={{ "--live-height": `${score === null ? 27 : column.height * 100}%` } as CSSProperties}>
+                <div className="room-live-track">
+                  <div className="room-live-readout">
+                    {column.rank && <span className="room-live-rank" data-rank={column.rank}>{rankLabels[column.rank - 1]}</span>}
+                    {column.comparison && !showVersus && (
+                      <span className="room-live-delta" data-direction={Math.sign(column.comparison.advantageDelta)}>
+                        {formatDelta(column.comparison.delta, isBp)}
+                      </span>
+                    )}
+                    <span className="room-live-value">{formatScore(score)}{isBp && score !== null && <small> BP</small>}</span>
+                  </div>
+                  <div className="room-live-bar" aria-hidden="true" />
+                  {badge && <span className="room-live-status">{badge}</span>}
+                </div>
+                <div className="room-live-pedestal">
+                  <div className="room-live-nameplate" title={name}>
+                    <span>{name}</span>{isSelf && <b>YOU</b>}
+                  </div>
+                  <div className="room-live-actions">
+                    {allowSkip && <button type="button" onClick={onSkip}>SKIP</button>}
+                    {showDelay && <span className="room-live-delay">約{Math.round(Math.abs(delayMs) / 1_000)}秒{delayMs > 0 ? "遅れ" : "先行"}</span>}
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+        {centerDiff && (
+          <div className="room-live-center">
+            <span className="room-live-delta" data-direction={Math.sign(centerDiff.advantageDelta)}>
+              {formatDelta(centerDiff.delta, isBp)}
+            </span>
+          </div>
+        )}
+      </div>
+    </section>
+  );
+}

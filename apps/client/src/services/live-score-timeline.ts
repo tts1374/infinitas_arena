@@ -4,7 +4,8 @@ export const LIVE_SCORE_EXPIRY_MS = 5_000;
 const LIVE_SCORE_MIN_INTERVAL_MS = 500;
 const MAX_SAMPLES = 2_048;
 
-export type LiveScoreSample = Pick<LiveScoreUpdatePayload, "elapsed_ms" | "ex_score" | "bp" | "notes_judged">;
+export type LiveScoreSample = Pick<LiveScoreUpdatePayload, "elapsed_ms" | "ex_score" | "bp" | "notes_judged" | "notes">;
+export type LiveScoreObservation = LiveScoreSample & Pick<LiveScoreUpdatePayload, "active" | "valid">;
 
 interface TimedSample extends LiveScoreSample {
   updatedAtMs: number;
@@ -12,54 +13,80 @@ interface TimedSample extends LiveScoreSample {
 
 export interface LiveScoreTimeline {
   samples: readonly TimedSample[];
-  active: boolean;
+  status: "live" | "finished-pending" | "stopped";
 }
 
 export function liveScoreDeadline(timeline: LiveScoreTimeline | undefined): number {
-  return timeline?.active ? timeline.samples.at(-1)!.updatedAtMs + LIVE_SCORE_EXPIRY_MS : 0;
+  return timeline?.status === "live" ? timeline.samples.at(-1)!.updatedAtMs + LIVE_SCORE_EXPIRY_MS : 0;
+}
+
+export function visibleLiveScore(timeline: LiveScoreTimeline | undefined, nowMs: number): TimedSample | undefined {
+  return timeline?.status === "finished-pending" || liveScoreDeadline(timeline) > nowMs
+    ? timeline?.samples.at(-1)
+    : undefined;
 }
 
 export function nextLocalLiveScore(
   timeline: LiveScoreTimeline | undefined,
-  sample: LiveScoreSample | null,
+  sample: LiveScoreObservation | null,
   nowMs: number,
-): (LiveScoreSample & { active: boolean }) | null {
+): (LiveScoreObservation & { active: boolean }) | null {
+  if (timeline?.status === "finished-pending") return null;
   const last = timeline?.samples.at(-1);
-  if (sample === null) return timeline?.active && last ? {
-    elapsed_ms: last.elapsed_ms, ex_score: last.ex_score, bp: last.bp,
-    ...(last.notes_judged === undefined ? {} : { notes_judged: last.notes_judged }),
-    active: false,
-  } : null;
-  if (last && (nowMs - last.updatedAtMs < LIVE_SCORE_MIN_INTERVAL_MS || (timeline?.active &&
-    (sample.elapsed_ms < last.elapsed_ms ||
-      (sample.ex_score === last.ex_score && sample.bp === last.bp && sample.notes_judged === last.notes_judged))))) {
-    return null;
+  if (sample === null || sample.valid === false || (sample.active === false && sample.valid !== true)) {
+    return timeline?.status === "live" && last ? {
+      elapsed_ms: last.elapsed_ms, ex_score: last.ex_score, bp: last.bp,
+      active: false, valid: false,
+    } : null;
+  }
+  if (sample.active === false && sample.valid === true) return { ...sample, active: false };
+  if (last && nowMs - last.updatedAtMs < LIVE_SCORE_MIN_INTERVAL_MS) return null;
+  if (last && timeline?.status === "live") {
+    const unchanged = sample.ex_score === last.ex_score && sample.bp === last.bp &&
+      sample.notes_judged === last.notes_judged && (sample.notes === undefined || sample.notes === last.notes);
+    if (unchanged || sample.elapsed_ms < last.elapsed_ms) return null;
   }
   return { ...sample, active: true };
 }
 
 export function appendLiveScore(
   timeline: LiveScoreTimeline | undefined,
-  sample: LiveScoreSample & { active?: boolean },
+  sample: LiveScoreObservation,
   updatedAtMs: number,
-): LiveScoreTimeline | undefined {
-  if (sample.active === false && timeline) return timeline.active ? { ...timeline, active: false } : timeline;
+): LiveScoreTimeline {
+  if (timeline?.status === "finished-pending") return timeline;
+  const finished = sample.active === false && sample.valid === true;
+  if (sample.valid === false || (sample.active === false && !finished)) {
+    return timeline?.status === "stopped" ? timeline : { samples: timeline?.samples ?? [], status: "stopped" };
+  }
   const last = timeline?.samples.at(-1);
-  if (last && liveScoreDeadline(timeline) > updatedAtMs && sample.elapsed_ms < last.elapsed_ms) return timeline;
-  const history = !last || sample.elapsed_ms < last.elapsed_ms ? [] : timeline!.samples;
-  const samples = sample.elapsed_ms === last?.elapsed_ms
+  if (!finished && timeline && last && liveScoreDeadline(timeline) > updatedAtMs && sample.elapsed_ms < last.elapsed_ms) return timeline;
+  const elapsed_ms = finished && last ? Math.max(last.elapsed_ms, sample.elapsed_ms) : sample.elapsed_ms;
+  const history = !last || elapsed_ms < last.elapsed_ms ? [] : timeline!.samples;
+  const samples = elapsed_ms === last?.elapsed_ms
     ? history.slice(0, -1)
     : history.slice(1 - MAX_SAMPLES);
-  const { elapsed_ms, ex_score, bp, notes_judged } = sample;
-  return { samples: [...samples, { elapsed_ms, ex_score, bp,
-    ...(notes_judged === undefined ? {} : { notes_judged }), updatedAtMs }], active: sample.active !== false };
+  const { ex_score, bp, notes_judged } = sample;
+  const notes = sample.notes ?? (history.length > 0 ? last?.notes : undefined);
+  return {
+    samples: [...samples, {
+      elapsed_ms, ex_score, bp, updatedAtMs,
+      ...(notes_judged === undefined ? {} : { notes_judged }),
+      ...(notes === undefined ? {} : { notes }),
+    }],
+    status: finished ? "finished-pending" : "live",
+  };
 }
 
-function scoreAt(samples: readonly TimedSample[], elapsedMs: number, metric: "ex_score" | "bp"): number {
+export function liveScoreAt(timeline: LiveScoreTimeline, elapsedMs: number, winMetric: WinMetric): number | null {
+  const { samples } = timeline;
+  const metric = winMetric === "MISSCOUNT" ? "bp" : "ex_score";
   const end = samples.findIndex((sample) => sample.elapsed_ms >= elapsedMs);
-  const after = samples[end]!;
+  const after = samples[end];
+  if (!after) return null;
   if (after.elapsed_ms === elapsedMs) return after[metric];
-  const before = samples[end - 1]!;
+  const before = samples[end - 1];
+  if (!before) return null;
   const fraction = (elapsedMs - before.elapsed_ms) / (after.elapsed_ms - before.elapsed_ms);
   return before[metric] + (after[metric] - before[metric]) * fraction;
 }
@@ -82,20 +109,16 @@ export function compareLiveScores(
   winMetric: WinMetric,
   nowMs: number,
 ): LiveScoreComparison {
-  if ((mine && liveScoreDeadline(mine) <= nowMs) || (opponent && liveScoreDeadline(opponent) <= nowMs)) {
+  const myLast = visibleLiveScore(mine, nowMs);
+  const opponentLast = visibleLiveScore(opponent, nowMs);
+  if ((mine && !myLast) || (opponent && !opponentLast)) {
     return { status: "waiting-for-result" };
   }
-  if (!mine || !opponent) return { status: "waiting-for-start" };
-  const myLast = mine.samples.at(-1)!;
-  const opponentLast = opponent.samples.at(-1)!;
+  if (!mine || !opponent || !myLast || !opponentLast) return { status: "waiting-for-start" };
   const elapsedMs = Math.min(myLast.elapsed_ms, opponentLast.elapsed_ms);
-  if (elapsedMs < Math.max(mine.samples[0]!.elapsed_ms, opponent.samples[0]!.elapsed_ms)) {
-    return { status: "waiting-for-start" };
-  }
-
-  const metric = winMetric === "MISSCOUNT" ? "bp" : "ex_score";
-  const myScore = scoreAt(mine.samples, elapsedMs, metric);
-  const opponentScore = scoreAt(opponent.samples, elapsedMs, metric);
+  const myScore = liveScoreAt(mine, elapsedMs, winMetric);
+  const opponentScore = liveScoreAt(opponent, elapsedMs, winMetric);
+  if (myScore === null || opponentScore === null) return { status: "waiting-for-start" };
   const delta = myScore - opponentScore;
   return {
     status: "live", elapsedMs, myScore, opponentScore, delta,

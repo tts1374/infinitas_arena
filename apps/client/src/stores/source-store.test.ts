@@ -137,9 +137,13 @@ for (const mode of ["NORMAL", "CASUAL", "TOURNAMENT"] as const) {
       live.mock.resetCalls();
       await livePlay();
       await livePlay({ valid: false });
-      await livePlay({ active: false });
+      await emit("daken-api-screen", { revision, connection, snapshot: false, envelope: {
+        session_id: session, play_id: currentPlay, data: { mode: "result", capture_ready: true },
+      } });
+      await livePlay({ active: false, ex_score: 3_102, bp: 7, observed_at_ms: 8_000 });
       assert.deepEqual(live.mock.calls.map(({ arguments: [sample] }) => sample), mode === "NORMAL"
-        ? [{ elapsed_ms: 0, ex_score: 2, bp: 0, notes_judged: 1 }, null, null]
+        ? [{ elapsed_ms: 0, ex_score: 2, bp: 0, notes_judged: 1 }, null,
+          { elapsed_ms: 7_000, ex_score: 3_102, bp: 7, notes_judged: 1, active: false, valid: true }]
         : []);
       await result({ dead: true });
       await flush();

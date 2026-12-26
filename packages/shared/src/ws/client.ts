@@ -32,7 +32,9 @@ export interface LiveScoreUpdatePayload extends GenerationPayload {
   ex_score: number;
   bp: number;
   notes_judged?: number;
+  notes?: number;
   active?: boolean;
+  valid?: boolean;
 }
 
 export interface ReadySetPayload extends GenerationPayload {

@@ -63,7 +63,7 @@
 
 ライブスコア:
 - 通常ルームの現行ラウンドにひもづく `active && valid` のプレーから EX SCORE、BP、取得可能なら PG/GR/GD/BD/PR の合計を送信する。最初の判定の観測時刻を経過時間 0 とし、同じ値の反復送信は省く。
-- `active=false`、`valid=false`、取得不可または切断で停止する。同一ラウンドでも古い接続の初回判定時刻を復元できないプレーは、新しいプレーとしてライブ中継しない。[開発者向けローカル API v1](https://github.com/dj-kata/inf_daken_counter_obsw/blob/main/docs/developer-api.md#play)
+- `active=false && valid=true` の曲終了フレームの EX SCORE / BP は即時中継する。取得不可、`valid=false`、切断ではライブ表示を停止する。同一ラウンドでも古い接続の初回判定時刻を復元できないプレーは、新しいプレーとしてライブ中継しない。[開発者向けローカル API v1](https://github.com/dj-kata/inf_daken_counter_obsw/blob/main/docs/developer-api.md#play)
 - 開催への参加中はライブ中継を行わず、確定リザルトの取込だけを使用する。
 
 採用:

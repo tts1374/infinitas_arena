@@ -186,7 +186,8 @@ function handleDakenApiScreen(update: DakenApiScreenUpdate): void {
   if (!isCurrentDakenApiUpdate(update)) return;
   const { session_id: session, play_id: id, data } = update.envelope;
   dakenApiScreenMode = data.mode;
-  if (!data.capture_ready || data.mode !== "play" || dakenApiPlay?.session !== session || dakenApiPlay.id !== id) {
+  if (!data.capture_ready ||
+      (data.mode === "play" && (dakenApiPlay?.session !== session || dakenApiPlay.id !== id))) {
     roomStore.publishLocalLiveScore(null);
   }
   if (typeof data.capture_ready === "boolean" && data.capture_ready !== dakenApiCaptureReady) {
@@ -209,16 +210,22 @@ function handleDakenApiScreen(update: DakenApiScreenUpdate): void {
 
 function handleDakenApiPlay(update: DakenApiPlayUpdate): void {
   if (latestEventRoomSnapshot !== null || getActiveParticipationMode() === "HOST_EVENT" ||
-      !isCurrentDakenApiUpdate(update) || dakenApiScreenMode !== "play" || dakenApiCaptureReady !== true) return;
+      !isCurrentDakenApiUpdate(update)) return;
   const { session_id: session, play_id: play, data } = update.envelope;
   if (dakenApiPlay?.session !== session || dakenApiPlay.id !== play ||
       dakenApiPlay.liveConnection !== update.connection ||
       dakenApiPlay.round === null || currentDakenCounterV3RoundContext()?.identity !== dakenApiPlay.round) return;
-  if (data.active === false || data.valid === false) {
-    if (data.active === false) dakenApiPlay.liveConnection = null;
+  if (data.active === false) {
+    // A screen or result event can arrive before the terminal play frame.
+    dakenApiPlay.liveConnection = null;
+    roomStore.publishLocalLiveScore(parseDakenApiPlay(update));
+    return;
+  }
+  if (data.valid === false) {
     roomStore.publishLocalLiveScore(null);
     return;
   }
+  if (dakenApiScreenMode !== "play" || dakenApiCaptureReady !== true) return;
   const sample = parseDakenApiPlay(update);
   if (sample) roomStore.publishLocalLiveScore(sample);
 }
@@ -243,8 +250,6 @@ function handleDakenApiResult(update: DakenApiResultUpdate): void {
   const round = currentDakenCounterV3RoundContext();
   const settings = latestSettings;
   if (!round || dakenApiPlay.round !== round.identity || !settings || dakenApiPort === null) return;
-  dakenApiPlay.liveConnection = null;
-  roomStore.publishLocalLiveScore(null);
   const observation = parseDakenApiResult(envelope);
   if (!observation) return;
   const endpoint = dakenApiEndpoint(dakenApiPort);

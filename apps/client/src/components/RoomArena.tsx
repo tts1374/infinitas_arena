@@ -87,6 +87,7 @@ export interface RoomArenaControlledState {
     playTime: number;
     playingPhase: 'MUSIC_SELECT' | 'PLAY_START' | 'IN_PLAY';
     playingCountdownSeconds?: number | null;
+    playingContent?: ReactNode;
     playerStatus: Record<string, RoomPlayerStatusLabel>;
     playerMetrics?: Record<string, number | null>;
     metricLabel?: string;
@@ -149,6 +150,7 @@ export default function RoomArena({
     playTime,
     playingPhase,
     playingCountdownSeconds,
+    playingContent,
     playerStatus,
     playerMetrics,
     metricLabel,
@@ -235,7 +237,7 @@ export default function RoomArena({
     }, [resolvedLogs.length, latestLogId]);
 
     return (
-        <div className="flex h-screen w-screen bg-[#1a1a1b] text-white font-sans overflow-hidden">
+        <div className={`flex h-screen w-screen bg-[#1a1a1b] text-white font-sans overflow-hidden ${playingContent && roomStatus === 'PLAYING' ? 'room-live-layout' : ''}`}>
 
             {showCutIn ? <RoomPickDecisionCutIn song={lastPickedSong} /> : null}
 
@@ -250,11 +252,11 @@ export default function RoomArena({
             <main className="flex-1 flex flex-col p-6 gap-6 relative">
 
                 {roomStatus === 'PLAYING' && (
-                    <div className="absolute inset-0 z-50 bg-[#1a1a1b] flex flex-col p-8 animate-in fade-in duration-500">
+                    <div className={`absolute inset-0 z-50 bg-[#1a1a1b] flex flex-col p-8 animate-in fade-in duration-500 ${playingContent ? 'room-live-overlay' : ''}`}>
                         {/* PHASE HEADER */}
-                        <div className="flex justify-between items-center bg-[#252526] p-6 rounded-2xl border border-white/5 shadow-2xl mb-8">
-                            <div className="flex items-center gap-6">
-                                <div className={`px-6 py-2 rounded-xl border-2 font-black italic tracking-widest text-xl transition-all ${playingPhase === 'MUSIC_SELECT' ? 'bg-cyan-500/10 border-cyan-500 text-cyan-400' :
+                        <div className="room-live-round room-live-arena-round flex justify-between items-center bg-[#252526] p-6 rounded-2xl border border-white/5 shadow-2xl mb-8">
+                            <div className="room-live-arena-clock flex items-center gap-6">
+                                <div className={`room-live-arena-phase px-6 py-2 rounded-xl border-2 font-black italic tracking-widest text-xl transition-all ${playingPhase === 'MUSIC_SELECT' ? 'bg-cyan-500/10 border-cyan-500 text-cyan-400' :
                                     playingPhase === 'PLAY_START' ? 'bg-amber-500/10 border-amber-500 text-amber-500' :
                                         'bg-red-500/10 border-red-500 text-red-500 animate-pulse'
                                     }`}>
@@ -262,12 +264,12 @@ export default function RoomArena({
                                         playingPhase === 'PLAY_START' ? 'PLAY START' : 'IN PLAY'}
                                 </div>
                                 <div className="flex flex-col">
-                                    <span className="text-4xl font-black italic tracking-tighter font-mono">{resolvedPlayingCountdownSeconds}</span>
-                                    <span className="text-[10px] font-black text-gray-500 uppercase tracking-widest">Countdown</span>
+                                    <span className="room-live-arena-seconds text-4xl font-black italic tracking-tighter font-mono">{resolvedPlayingCountdownSeconds}</span>
+                                    <span className="room-live-arena-countdown text-[10px] font-black text-gray-500 uppercase tracking-widest">Countdown</span>
                                 </div>
                             </div>
 
-                            <div className="flex-1 flex flex-col items-center">
+                            <div className="room-live-arena-song flex-1 flex flex-col items-center">
                                 <div className="mb-1 min-h-4">
                                     {currentRoundVersion && (
                                         <span className="text-[10px] font-black text-cyan-500 tracking-[0.2em] italic block">
@@ -286,19 +288,19 @@ export default function RoomArena({
                                 <p className="text-xs font-bold text-gray-400 uppercase tracking-widest">Selected By {resolvedSelectedByName}</p>
                             </div>
 
-                            <div className="flex items-center gap-4">
+                            <div className="room-live-arena-stage flex items-center gap-4">
                                 <div className="text-right">
                                     <p className="text-[10px] font-black text-cyan-500 uppercase tracking-widest mb-1 italic text-shadow-glow">Stage</p>
                                     <h2 className="text-2xl font-black italic tracking-tighter text-white">ROUND {roundCount} / {resolvedTotalRounds}</h2>
                                 </div>
-                                <div className="w-12 h-12 bg-white/5 border border-white/10 rounded-xl flex items-center justify-center text-cyan-500">
+                                <div className="room-live-arena-stage-icon w-12 h-12 bg-white/5 border border-white/10 rounded-xl flex items-center justify-center text-cyan-500">
                                     <Zap size={24} />
                                 </div>
                             </div>
                         </div>
 
                         {/* PLAYER STATUS GRID (PLAYING) */}
-                        <div className="grid grid-cols-2 gap-6 flex-1">
+                        {playingContent ?? <div className="grid grid-cols-2 gap-6 flex-1">
                             {players.map(p => (
                                 <div key={p.id} className={`rounded-2xl border p-6 flex flex-col justify-between transition-all ${playerStatus[p.id] === 'PLAYED' ? 'border-green-500 bg-green-500/5' :
                                     playerStatus[p.id] === 'SKIPPED' ? 'border-gray-500 bg-gray-500/5' :
@@ -345,7 +347,7 @@ export default function RoomArena({
                                     </div>
                                 </div>
                             ))}
-                        </div>
+                        </div>}
 
                         {/* HOST PROCEED BAR */}
                         {isHost && playingPhase === 'IN_PLAY' && playTime >= (240 + 55) && (

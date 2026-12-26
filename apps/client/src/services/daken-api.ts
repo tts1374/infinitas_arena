@@ -1,7 +1,7 @@
 import { CHART_DIFFICULTIES, type ChartDifficulty, type ChartSearchEntry, type PlayStyle } from "@infinitas/shared";
 import { isTauriRuntime } from "./tauri-bridge";
 import type { ParsedSourceObservationPayload } from "./source-observation";
-import type { LiveScoreSample } from "./live-score-timeline";
+import type { LiveScoreObservation } from "./live-score-timeline";
 import { listCharts, resolveChartAlias } from "./worker-api-client";
 
 interface DakenApiResult {
@@ -68,6 +68,7 @@ export interface DakenApiPlayUpdate {
       ex_score: number | null;
       bp: number | null;
       judge: Partial<Record<"pg" | "gr" | "gd" | "bd" | "pr" | "cb", number>> | null;
+      music?: { notes?: number | null } | null;
     };
   };
 }
@@ -107,20 +108,23 @@ export function isNonNegativeInteger(value: unknown): value is number {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
 }
 
-export function parseDakenApiPlay(update: DakenApiPlayUpdate): LiveScoreSample | null {
+export function parseDakenApiPlay(update: DakenApiPlayUpdate): LiveScoreObservation | null {
   const { firstNoteAtMs, envelope: { timestamp_ms, data } } = update;
   const { active, valid, observed_at_ms, ex_score, bp, judge } = data;
   const observedAtMs = observed_at_ms ?? timestamp_ms;
-  if (active !== true || valid !== true || !isNonNegativeInteger(firstNoteAtMs) ||
+  if (typeof active !== "boolean" || valid !== true || !isNonNegativeInteger(firstNoteAtMs) ||
       !isNonNegativeInteger(observedAtMs) || observedAtMs < firstNoteAtMs ||
       !isNonNegativeInteger(ex_score) || !isNonNegativeInteger(bp)) return null;
 
   // Combo breaks may overlap the five judgement counts.
   const judgements = [judge?.pg, judge?.gr, judge?.gd, judge?.bd, judge?.pr];
-  const notes = judgements.every(isNonNegativeInteger) ? judgements.reduce((total, count) => total + count, 0) : null;
+  const judged = judgements.every(isNonNegativeInteger) ? judgements.reduce((total, count) => total + count, 0) : null;
+  const notes = data.music?.notes;
   return {
     elapsed_ms: observedAtMs - firstNoteAtMs, ex_score, bp,
-    ...(isNonNegativeInteger(notes) ? { notes_judged: notes } : {}),
+    ...(isNonNegativeInteger(judged) ? { notes_judged: judged } : {}),
+    ...(isNonNegativeInteger(notes) && notes > 0 ? { notes } : {}),
+    ...(active ? {} : { active: false, valid: true }),
   };
 }
 
