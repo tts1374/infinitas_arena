@@ -326,7 +326,6 @@ export function App() {
       };
     }
 
-    void sourceStore.attach();
     localResultArchiveService.start();
     matchHistoryOverlayService.start();
     statsArchiveService.start();
@@ -365,11 +364,15 @@ export function App() {
   }, [activeView, eventMockScenario]);
 
   useEffect(() => {
+    if (!mockScenarioRequested) sourceStore.setSettingsVisible(activeView === "settings");
+  }, [activeView, mockScenarioRequested]);
+
+  useEffect(() => {
     if (mockScenarioRequested) {
       return;
     }
 
-    void sourceStore.start(savedSettings, { force: false });
+    void sourceStore.start(savedSettings);
   }, [mockScenarioRequested, savedSettings]);
 
   useEffect(() => {
@@ -381,7 +384,6 @@ export function App() {
   }, [
     mockScenarioRequested,
     roomSnapshot,
-    savedSettings.source,
     savedSettings.dakenCounterV3Port,
   ]);
 
@@ -608,9 +610,6 @@ export function App() {
     }
   }
 
-  function resolveSourceUnresolvedDialog(action: "accept" | "skip" | "close"): void {
-    sourceStore.resolveActiveUnresolvedDialog(action);
-  }
 
   async function handleOpenMatchHistory(): Promise<void> {
     setIsOpeningMatchHistory(true);
@@ -696,7 +695,7 @@ export function App() {
         ) : null}
         {activeView === "settings" ? (
           <SettingsPage
-            roomJoined={roomSnapshot !== null}
+            roomJoined={roomSnapshot !== null || eventSnapshot !== null}
             onNavigateToLobby={() => {
               navigate("lobby");
             }}
@@ -727,7 +726,8 @@ export function App() {
       {sourceUnresolvedDialog ? (
         <SourceUnresolvedDialog
           dialog={sourceUnresolvedDialog}
-          onAction={resolveSourceUnresolvedDialog}
+          eventRoom={eventSnapshot !== null}
+          onClose={sourceStore.closeUnresolvedDialog}
         />
       ) : null}
       {dialog ? (

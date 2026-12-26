@@ -5,7 +5,7 @@ import { isEventCreateIdentityReady, isEventJoinIdentityReady, resolveEventJoinP
 const settings = {
   playerId: "host-or-player",
   displayName: "DJ",
-  source: "inf-notebook" as const,
+  source: "daken_counter_v3" as const,
   bitUnlockEnabled: true,
   djpUnlockEnabled: false,
   allowLeggendaria: true,
@@ -25,7 +25,7 @@ test("an unconfigured participant sends no source and remains subject to server 
 test("a configured participant keeps source and unlock metadata", () => {
   const equipment = resolveEventJoinParticipantEquipment(settings, true);
   assert.deepEqual(equipment, {
-    source: "inf-notebook",
+    source: "daken_counter_v3",
     songUnlocks: { bit_unlocked: true, djp_unlocked: false, allow_leggendaria: true, owned_pack_ids: [1, 2] },
   });
 });

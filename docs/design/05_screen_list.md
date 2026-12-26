@@ -39,49 +39,30 @@ Ph1 の画面は以下とする。
 
 ## 2.1 目的
 - 端末固有設定を管理する
-- プレイヤー情報と監視ソースを事前に確定する
-- ローカル監視対象の状態確認を行う
+- プレイヤー情報と打鍵カウンタv3 のポート番号を対戦前に設定する
+- 打鍵カウンタv3（ローカル API v1）への接続状態と有効化手順を確認する
 
 ## 2.2 主な表示項目
 - `display_name`
 - `player_id`（表示のみ / コピー可能）
-- `source`
-  - `inf-notebook`
-  - `daken_counter_v3`
-  - `reflux`
-  - `inf_daken_counter`（legacy / 通常UI非表示）
-- 監視対象ファイルパス
-  - `inf-notebook`
-    - `export/recent.json`
-    - `records/summary.json`
-  - `reflux`
-    - `latest.json`
-    - `tracker.tsv`
-  - `daken_counter_v3`
-    - `ws://127.0.0.1:{port}/api/v1`（既定 `8769`）
-  - `inf_daken_counter`（legacy）
-    - `today_update.xml`
+- 打鍵カウンタv3 の有効化手順とポート番号。接続先のアドレスは詳細に表示する。
 - 楽曲解禁設定
   - BIT解禁 ON/OFF
   - DJP解禁 ON/OFF
   - 所有 song pack 一覧
-- 監視状態表示
-  - 正常
-  - 未検出
-  - 読取失敗
+- 接続状態（確認中・接続済み・未接続）。未接続時は起動、有効化、ポート番号の確認を案内する。
 - 音声通知 ON/OFF
 - 保存ボタン
 
 ## 2.3 主な操作
 - display_name 編集
-- source 選択
-- 監視対象ディレクトリ/ポート選択
+- ポート番号の入力と保存
 - 楽曲解禁設定の編集
 - 保存
-- 接続テスト / 監視テスト（任意、Ph1では未実装でも可）
+- 保存済みポートへの接続を自動で確認
 
 ## 2.4 制約
-- ルーム参加中は source 変更不可
+- ルーム参加中はポート番号を変更できない
 - 監視異常時は `SOURCE_UNAVAILABLE` として表示し、TECHスキップ誘導対象となる
 
 ---

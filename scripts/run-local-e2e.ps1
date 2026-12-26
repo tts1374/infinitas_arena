@@ -1,6 +1,6 @@
 param(
-  [ValidateSet("reflux-reflux-full", "mixed-daken-v3-notebook")]
-  [string]$Scenario = "reflux-reflux-full",
+  [ValidateSet("daken-v3-full")]
+  [string]$Scenario = "daken-v3-full",
   [ValidateRange(1, 3)]
   [int]$MatchCount = 1,
   [string]$CargoTargetRoot = "",
@@ -13,6 +13,7 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
+. (Join-Path $PSScriptRoot "daken-e2e-result.ps1")
 
 function Ensure-Directory([string]$Path) {
   if (-not (Test-Path -LiteralPath $Path)) {
@@ -236,170 +237,6 @@ function Resolve-HistoryMode([string]$RoomMode) {
   throw "Unsupported history mode: $RoomMode"
 }
 
-function Write-RefluxFixture(
-  [string]$WatchDir,
-  [string]$Title,
-  [string]$PlayStyle,
-  [string]$Difficulty,
-  [int]$Score,
-  [int]$Misscount,
-  [string]$FixtureArchiveDir
-) {
-  $diff = Build-DiffCode -PlayStyle $PlayStyle -Difficulty $Difficulty
-  $trackerPath = Join-Path $WatchDir "tracker.tsv"
-  $latestPath = Join-Path $WatchDir "latest.json"
-  $timestamp = Build-Timestamp
-  $bad = [Math]::Floor($Misscount / 2)
-  $poor = $Misscount - $bad
-
-  $trackerContent = "title`t$diff Lamp`t$diff EX Score`t$diff Miss Count`n$Title`tAC`t$($Score + 50)`t$([Math]::Max($Misscount - 2, 0))`n"
-  $latestPayload = [ordered]@{
-    timestamp = $timestamp
-    title = $Title
-    title2 = $Title
-    diff = $diff
-    exscore = "$Score"
-    bad = "$bad"
-    poor = "$poor"
-    assist = "OFF"
-    lamp = "AC"
-    playtype = $PlayStyle
-  }
-
-  Ensure-Directory $WatchDir
-  Ensure-Directory $FixtureArchiveDir
-  Write-Utf8NoBomFile -Path $trackerPath -Content $trackerContent
-  Write-Utf8NoBomFile -Path $latestPath -Content (($latestPayload | ConvertTo-Json -Depth 10) + "`n")
-  Copy-IfExists -SourcePath $trackerPath -TargetPath (Join-Path $FixtureArchiveDir "tracker.tsv")
-  Copy-IfExists -SourcePath $latestPath -TargetPath (Join-Path $FixtureArchiveDir "latest.json")
-}
-
-function Write-NotebookFixture(
-  [string]$WatchDir,
-  [string]$Title,
-  [string]$PlayStyle,
-  [string]$Difficulty,
-  [int]$Score,
-  [int]$Misscount,
-  [string]$FixtureArchiveDir
-) {
-  $summaryPath = Join-Path $WatchDir "records\summary.json"
-  $recentPath = Join-Path $WatchDir "export\recent.json"
-  $timestamp = Build-Timestamp
-
-  $summary = @{
-    musics = @{
-      $Title = @{
-        $PlayStyle = @{
-          $Difficulty = @{
-            latest = @{
-              timestamp = $timestamp
-              score = $Score
-              misscount = $Misscount
-            }
-          }
-        }
-      }
-    }
-  }
-  $recent = @{
-    list = @(
-      @{
-        timestamp = $timestamp
-        difficulty = $Difficulty
-        music = $Title
-        score = $Score
-        misscount = $Misscount
-      }
-    )
-  }
-
-  Ensure-Directory (Split-Path -Parent $summaryPath)
-  Ensure-Directory (Split-Path -Parent $recentPath)
-  Ensure-Directory $FixtureArchiveDir
-  Write-Utf8NoBomFile -Path $summaryPath -Content (($summary | ConvertTo-Json -Depth 20) + "`n")
-  Write-Utf8NoBomFile -Path $recentPath -Content (($recent | ConvertTo-Json -Depth 20) + "`n")
-  Copy-IfExists -SourcePath $summaryPath -TargetPath (Join-Path $FixtureArchiveDir "summary.json")
-  Copy-IfExists -SourcePath $recentPath -TargetPath (Join-Path $FixtureArchiveDir "recent.json")
-}
-
-function Write-NotebookUnresolvedAliasFixture(
-  [string]$WatchDir,
-  [string]$Title,
-  [string]$PlayStyle,
-  [string]$Difficulty,
-  [int]$Score,
-  [int]$Misscount,
-  [string]$FixtureArchiveDir
-) {
-  $summaryPath = Join-Path $WatchDir "records\summary.json"
-  $recentPath = Join-Path $WatchDir "export\recent.json"
-  $timestamp = Build-Timestamp
-
-  $summary = @{
-    musics = @{
-      $Title = @{
-        $PlayStyle = @{
-          $Difficulty = @{
-            latest = @{
-              timestamp = $timestamp
-              score = $Score
-              misscount = $Misscount
-            }
-          }
-        }
-      }
-    }
-  }
-  $recent = @{
-    list = @(
-      @{
-        timestamp = $timestamp
-        difficulty = $Difficulty
-        music = $Title
-        score = $Score
-        misscount = $Misscount
-      }
-    )
-  }
-
-  Ensure-Directory (Split-Path -Parent $summaryPath)
-  Ensure-Directory (Split-Path -Parent $recentPath)
-  Ensure-Directory $FixtureArchiveDir
-  Write-Utf8NoBomFile -Path $summaryPath -Content (($summary | ConvertTo-Json -Depth 20) + "`n")
-  Write-Utf8NoBomFile -Path $recentPath -Content (($recent | ConvertTo-Json -Depth 20) + "`n")
-  Copy-IfExists -SourcePath $summaryPath -TargetPath (Join-Path $FixtureArchiveDir "summary.json")
-  Copy-IfExists -SourcePath $recentPath -TargetPath (Join-Path $FixtureArchiveDir "recent.json")
-}
-
-function Write-DakenCounterV3Payload(
-  [string]$ControlFilePath,
-  [string]$Title,
-  [string]$PlayStyle,
-  [string]$Difficulty,
-  [int]$Score,
-  [int]$Misscount,
-  [string]$FixtureArchiveDir
-) {
-  $script:DakenE2ESequence++
-  $payload = @{
-    version = 1; type = 'result'; session_id = $script:DakenE2ESession
-    play_id = [Guid]::NewGuid().ToString('N'); sequence = $script:DakenE2ESequence
-    timestamp_ms = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
-    data = @{
-      status = 'confirmed'; confirmation_sequence = $script:DakenE2ESequence
-      music = @{ title = $Title; style = $PlayStyle; difficulty = $Difficulty; source = 'result'; level = $null; notes = $null }
-      ex_score = $Score; bp = $Misscount; lamp = 'hard'; dead = $false
-      judge = $null; option = $null; previous = $null; chart_changed = $null
-    }
-  }
-
-  Ensure-Directory (Split-Path -Parent $ControlFilePath)
-  Ensure-Directory $FixtureArchiveDir
-  Write-Utf8NoBomFile -Path $ControlFilePath -Content ($payload | ConvertTo-Json -Depth 5 -Compress)
-  Copy-IfExists -SourcePath $ControlFilePath -TargetPath (Join-Path $FixtureArchiveDir "daken-api-result.json")
-}
-
 function Collect-FailureArtifacts(
   [string]$FailureRoot,
   [hashtable]$PathMap
@@ -412,7 +249,6 @@ function Collect-FailureArtifacts(
 
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 $startClientsScript = Join-Path $repoRoot "scripts\start-local-two-clients.ps1"
-$mockScript = Join-Path $repoRoot "scripts\start-daken-counter-v3-mock.ps1"
 $chartMasterPath = Join-Path $repoRoot "apps\worker\src\master\generated\iidx-song-master.json"
 
 if (-not (Test-Path -LiteralPath $startClientsScript)) {
@@ -482,31 +318,12 @@ if ([string]::IsNullOrWhiteSpace($roomId)) {
 }
 $expectedHistoryMode = Resolve-HistoryMode -RoomMode $Mode
 
-$sourceA = if ($Scenario -eq "reflux-reflux-full") { "reflux" } else { "daken_counter_v3" }
-$sourceB = if ($Scenario -eq "reflux-reflux-full") { "reflux" } else { "inf-notebook" }
-
-& $startClientsScript `
-  -ClientCount 2 `
-  -RuntimeRoot $runtimeRootPath `
-  -CargoTargetRoot $CargoTargetRoot `
-  -E2E `
-  -Scenario $Scenario `
-  -E2EMatchCount $MatchCount `
-  -RoomId $roomId `
-  -JoinCode $roomJoinCode `
-  -ClientASource $sourceA `
-  -ClientBSource $sourceB `
-  -SkipWorker `
-  -SkipFrontend
-
 $clientA = "client-a"
 $clientB = "client-b"
 $eventLogA = Join-Path $runtimeRootPath "logs\$clientA\$clientA.events.jsonl"
 $eventLogB = Join-Path $runtimeRootPath "logs\$clientB\$clientB.events.jsonl"
 $statePathA = Join-Path $runtimeRootPath "runtime\$clientA\$clientA.state.json"
 $statePathB = Join-Path $runtimeRootPath "runtime\$clientB\$clientB.state.json"
-$watchDirA = Join-Path $runtimeRootPath "watch\$clientA"
-$watchDirB = Join-Path $runtimeRootPath "watch\$clientB"
 $tauriLogA = Join-Path $runtimeRootPath "logs\$clientA\$clientA-tauri.log"
 $tauriLogB = Join-Path $runtimeRootPath "logs\$clientB\$clientB-tauri.log"
 $latestShotA = Join-Path $runtimeRootPath "runtime\$clientA\$clientA.latest.png"
@@ -570,7 +387,7 @@ function Resolve-ChartTitle([object]$ExpectedKey) {
   return [string]$ExpectedKey.title_search_key
 }
 
-function Resolve-NotebookUnresolvedAliasTitle([object]$ExpectedKey, [string]$ExpectedTitle) {
+function Resolve-UnresolvedChartTitle([object]$ExpectedKey, [string]$ExpectedTitle) {
   $styleDifficultyKey = "$($ExpectedKey.play_style)|$($ExpectedKey.difficulty)"
   if (-not $chartTitlesByStyleDifficulty.ContainsKey($styleDifficultyKey)) {
     throw "Failed to resolve unresolved_alias fixture title: no charts for $styleDifficultyKey."
@@ -590,22 +407,10 @@ function Resolve-NotebookUnresolvedAliasTitle([object]$ExpectedKey, [string]$Exp
   throw "Failed to resolve unresolved_alias fixture title: no alternate chart for $styleDifficultyKey."
 }
 
-$mockProcess = $null
-$dakenControlPath = Join-Path $runtimeRootPath "runtime\$clientA\daken-control.json"
-$dakenMockLog = Join-Path $runtimeRootPath "logs\$clientA\daken-mock.log"
-if ($sourceA -eq "daken_counter_v3") {
-  $script:DakenE2ESession = [Guid]::NewGuid().ToString('N')
-  $script:DakenE2ESequence = 1
-  $pwsh = (Get-Command pwsh -ErrorAction SilentlyContinue)
-  $shellExe = if ($pwsh) { $pwsh.Source } else { "powershell" }
-  $mockProcess = Start-Process `
-    -WindowStyle Hidden `
-    -FilePath $shellExe `
-    -ArgumentList "-ExecutionPolicy", "Bypass", "-File", $mockScript, "-Port", "18768", "-ControlFile", $dakenControlPath, "-LogPath", $dakenMockLog `
-    -PassThru
-  Wait-PortOpen -Port 18768 -Label "daken_counter_v3 mock"
-}
-
+$dakenControlA = Join-Path $runtimeRootPath "runtime\$clientA\daken-control.json"
+$dakenControlB = Join-Path $runtimeRootPath "runtime\$clientB\daken-control.json"
+$dakenMockLogA = Join-Path $runtimeRootPath "logs\$clientA\daken-mock.log"
+$dakenMockLogB = Join-Path $runtimeRootPath "logs\$clientB\daken-mock.log"
 $normalizeLineA = 0
 $normalizeLineB = 0
 $resultLineA = 0
@@ -614,6 +419,17 @@ $unresolvedChecked = $false
 $observedMatchIds = @()
 
 try {
+  & $startClientsScript `
+    -ClientCount 2 `
+    -RuntimeRoot $runtimeRootPath `
+    -CargoTargetRoot $CargoTargetRoot `
+    -E2E `
+    -Scenario $Scenario `
+    -E2EMatchCount $MatchCount `
+    -RoomId $roomId `
+    -JoinCode $roomJoinCode `
+    -SkipWorker `
+    -SkipFrontend
   Wait-E2EEvent -LogPath $eventLogA -EventName "room_join_succeeded" -WaitSeconds $TimeoutSeconds | Out-Null
   Wait-E2EEvent -LogPath $eventLogB -EventName "room_join_succeeded" -WaitSeconds $TimeoutSeconds | Out-Null
 
@@ -675,32 +491,16 @@ try {
       $roundArchiveA = Join-Path $fixtureArchiveRoot "$clientA\$matchLabel\round-$roundIndex"
       $roundArchiveB = Join-Path $fixtureArchiveRoot "$clientB\$matchLabel\round-$roundIndex"
 
-      if ($Scenario -eq "reflux-reflux-full") {
-        Write-RefluxFixture -WatchDir $watchDirA -Title $title -PlayStyle $expected.play_style -Difficulty $expected.difficulty -Score $scoreA -Misscount $missA -FixtureArchiveDir $roundArchiveA
-        Write-RefluxFixture -WatchDir $watchDirB -Title $title -PlayStyle $expected.play_style -Difficulty $expected.difficulty -Score $scoreB -Misscount $missB -FixtureArchiveDir $roundArchiveB
-      } else {
-        Write-DakenCounterV3Payload -ControlFilePath $dakenControlPath -Title $title -PlayStyle $expected.play_style -Difficulty $expected.difficulty -Score $scoreA -Misscount $missA -FixtureArchiveDir $roundArchiveA
-        if (-not $unresolvedChecked) {
-          $unresolvedTitle = Resolve-NotebookUnresolvedAliasTitle -ExpectedKey $expected -ExpectedTitle $title
-          $unresolvedArchive = Join-Path $fixtureArchiveRoot "$clientB\unresolved_alias"
-          Write-NotebookUnresolvedAliasFixture `
-            -WatchDir $watchDirB `
-            -Title $unresolvedTitle `
-            -PlayStyle $expected.play_style `
-            -Difficulty $expected.difficulty `
-            -Score ($scoreB + 10) `
-            -Misscount ($missB + 10) `
-            -FixtureArchiveDir $unresolvedArchive
-          $unresolvedEvent = Wait-E2EEvent `
-            -LogPath $eventLogB `
-            -EventName "unresolved_alias_dialog_opened" `
-            -AfterLine $normalizeLineB `
-            -WaitSeconds $TimeoutSeconds
-          $normalizeLineB = [Math]::Max($normalizeLineB, $unresolvedEvent.Line)
-          $unresolvedChecked = $true
-        }
-        Write-NotebookFixture -WatchDir $watchDirB -Title $title -PlayStyle $expected.play_style -Difficulty $expected.difficulty -Score $scoreB -Misscount $missB -FixtureArchiveDir $roundArchiveB
+      Write-DakenCounterV3Payload -ControlFilePath $dakenControlA -Title $title -PlayStyle $expected.play_style -Difficulty $expected.difficulty -Score $scoreA -Misscount $missA -FixtureArchiveDir $roundArchiveA
+      if (-not $unresolvedChecked) {
+        $unresolvedTitle = Resolve-UnresolvedChartTitle -ExpectedKey $expected -ExpectedTitle $title
+        $unresolvedArchive = Join-Path $fixtureArchiveRoot "$clientB\unresolved_alias"
+        Write-DakenCounterV3Payload -ControlFilePath $dakenControlB -Title $unresolvedTitle -PlayStyle $expected.play_style -Difficulty $expected.difficulty -Score ($scoreB + 10) -Misscount ($missB + 10) -FixtureArchiveDir $unresolvedArchive
+        $unresolvedEvent = Wait-E2EEvent -LogPath $eventLogB -EventName "unresolved_alias_dialog_opened" -AfterLine $normalizeLineB -WaitSeconds $TimeoutSeconds
+        $normalizeLineB = [Math]::Max($normalizeLineB, $unresolvedEvent.Line)
+        $unresolvedChecked = $true
       }
+      Write-DakenCounterV3Payload -ControlFilePath $dakenControlB -Title $title -PlayStyle $expected.play_style -Difficulty $expected.difficulty -Score $scoreB -Misscount $missB -FixtureArchiveDir $roundArchiveB
 
       $normalizedA = Wait-E2EEvent `
         -LogPath $eventLogA `
@@ -798,9 +598,7 @@ try {
     "- runtime_root: $runtimeRootPath"
     "- result: PASS"
   )
-  if ($Scenario -eq "mixed-daken-v3-notebook") {
-    $summaryLines += "- unresolved_alias_check: PASS"
-  }
+  $summaryLines += "- unresolved_alias_check: PASS"
   Write-Utf8NoBomFile -Path $summaryPath -Content (($summaryLines -join "`n") + "`n")
   Write-Host "E2E passed: $Scenario" -ForegroundColor Green
   Write-Host "Artifacts: $artifactRoot"
@@ -816,19 +614,14 @@ try {
     "client-b.state.json" = $statePathB
     "client-a.latest.png" = $latestShotA
     "client-b.latest.png" = $latestShotB
-    "daken-control.json" = $dakenControlPath
-    "daken-mock.log" = $dakenMockLog
+    "client-a.daken-control.json" = $dakenControlA
+    "client-b.daken-control.json" = $dakenControlB
+    "client-a.daken-mock.log" = $dakenMockLogA
+    "client-b.daken-mock.log" = $dakenMockLogB
   }
   Collect-FailureArtifacts -FailureRoot $failureRoot -PathMap $failureFiles
   throw
 } finally {
-  if ($mockProcess -and -not $mockProcess.HasExited) {
-    try {
-      Stop-Process -Id $mockProcess.Id -Force -ErrorAction SilentlyContinue
-    } catch {
-      # ignore
-    }
-  }
   $launcherRegistry = Join-Path $runtimeRootPath "client-launchers.json"
   if (Test-Path -LiteralPath $launcherRegistry) {
     try {

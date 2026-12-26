@@ -45,6 +45,32 @@ const legacy = {
   last_received_at: "2026-01-01T00:03:00.000Z", completeness: "COMPLETE",
 } satisfies Omit<EventHistoryDocument, "participants"> & { participants: Array<EventHistoryDocument["participants"][number] & { ready: boolean }> };
 
+test("v1 history reads both legacy source IDs and preserves the original JSON", () => {
+  const fixture = installStorage();
+  const sources = ["inf-notebook", "reflux"] as const;
+  const records = sources.map((source) => ({
+    ...legacy,
+    event_id: source,
+    rounds: legacy.rounds.map((item) => ({
+      ...item,
+      results: item.results.map((result) => ({ ...result, source_meta: { source } })),
+    })),
+  }));
+  const json = JSON.stringify(records);
+  fixture.storage.setItem(LEGACY_STORAGE_KEY, json);
+  try {
+    eventHistoryService.clearMemoryForTests();
+    const entries = eventHistoryService.list().filter(isReadableEventHistory);
+    assert.equal(entries.length, records.length);
+    for (const record of records) {
+      const entry = entries.find((item) => item.event_id === record.event_id);
+      assert.equal(entry?.schema_version, 1);
+      assert.deepEqual(entry?.rounds, record.rounds);
+    }
+    assert.equal(fixture.storage.getItem(LEGACY_STORAGE_KEY), json);
+  } finally { eventHistoryService.clearMemoryForTests(); fixture.restore(); }
+});
+
 test("v1 read adapter ignores ready and preserves original bytes, saved targets, ranks, points and completeness", async () => {
   const fixture = installStorage();
   const original = JSON.stringify([legacy, { schema_version: 99, event_id: "future" }], null, 2);

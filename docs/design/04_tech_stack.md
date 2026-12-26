@@ -90,20 +90,18 @@ Ph1 では以下を重視する。
 - ローカル設定保存
 - ローカル結果保存（JSON）
 - 音声再生
-- 監視対象（file / local WebSocket）のイベント検知
-- 監視データの解析結果をフロントへ通知
+- 打鍵カウンタv3 のローカル API v1 からリザルトを取得
+- 接続状態と API の受信内容をフロントへ通知
 
 ### Rust 側の責務
-- file watcher（`inf-notebook` / `reflux` / legacy `inf_daken_counter`）
-- JSON/XML/TSV 読み取り
-- 新規イベント判定
+- ローカル API v1 への接続・再接続と受信イベントの整理
 - フロントエンドへのイベント通知
 
 ### React / TypeScript 側の責務
 - 画面描画
 - 状態管理
 - WebSocket 通信
-- `daken_counter_v3` local WebSocket 監視
+- API から受信したリザルトの譜面照合と対戦への提出
 - 音声通知
 - ローカル設定UI
 - ローカル保存JSONの管理
@@ -143,18 +141,14 @@ Ph1 では以下を重視する。
 
 ## 5. ソース監視方針
 
-Ph1 では **3ソース対応（+legacy互換）** とする。
+Phase 3 の新クライアントは打鍵カウンタv3 に一本化する。
 
 ### 対応ソース
-- `inf-notebook`
-- `daken_counter_v3`
-- `reflux`
-- `inf_daken_counter`（legacy / 設定UIでは通常非表示）
+- 新クライアントは `daken_counter_v3`（ローカル API v1）を使用する。Worker と保存データの旧 source 互換は [定数一覧](07_constants.md) に従う。
 
 ### 制約
-- **1端末1ソース固定**
-- ソースは事前設定で選択
-- ルーム参加中は変更不可
+- 事前に打鍵カウンタv3 のローカル API を有効にし、接続ポートを設定する。
+- ルーム参加中は接続ポートを変更できない。
 
 ### 監視異常時
 - `SOURCE_UNAVAILABLE` を表示

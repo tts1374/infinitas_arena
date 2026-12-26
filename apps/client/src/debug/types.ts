@@ -10,7 +10,7 @@ import {
   type SourceType,
   type WinMetric,
 } from "@infinitas/shared";
-import type { ParsedSourceChangePayload } from "../services/tauri-bridge";
+import type { ParsedSourceChangePayload } from "../services/source-observation";
 
 export interface DebugTargetRoom {
   mode: Mode;

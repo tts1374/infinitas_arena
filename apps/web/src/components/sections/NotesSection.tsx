@@ -3,7 +3,7 @@ import type { FC } from "react";
 
 const notes = [
   "対応OSは Windows のみです。",
-  "外部トラッカーツールとの連携設定が必要です。",
+  "対戦前に連携ツールの打鍵カウンタv3 を起動し、ローカル API を有効にしてください。",
   "beatmania IIDX INFINITAS の非公式ツールです。",
   "既知の制約・注意点は Issues を参照してください。",
 ];

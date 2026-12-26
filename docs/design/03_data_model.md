@@ -56,7 +56,7 @@
 ### 2.3 Player
 - `player_id: string`
 - `display_name: string`
-- `source: inf_daken_counter|inf-notebook|daken_counter_v3|reflux`（端末設定）
+- `source` は入室時の連携ツール。新クライアントの端末設定は `daken_counter_v3` 固定。WS・保存済みデータの列挙は `inf_daken_counter|inf-notebook|daken_counter_v3|reflux` を維持する。
 - `song_unlocks: { bit_unlocked: bool, djp_unlocked: bool, allow_leggendaria: bool, owned_pack_ids: int[] }`（クライアント申告。共通解禁フィルタ計算に使用）
 - `connected: bool`
 - `ready: bool`
@@ -262,56 +262,13 @@ type LobbyRoomSummary = {
 - 同点は勝ち数加算なし
 - 既定ラウンド終了時の総勝ち数で勝敗を決め、同勝ち数なら総合引き分け
 
-## 6. タイトル同定（Ph1 v1）
+## 6. タイトル同定
 
-### 6.1 inf-notebook
-- `records/summary.json.musicname`（DB由来）を同定入力に使う
-- `music_title_alias` の exact 一致のみで解決する
-  - `alias_scope = 'inf' AND alias = ?`
-- `alias_norm` / case-fold / fuzzy は使わない
-- runtime alias API（`/api/chart-aliases/resolve`）が利用可能な場合は trim exact で候補補完し、短TTLキャッシュで追従する
+新クライアントは打鍵カウンタv3 の曲情報を曲マスタで照合する。スタイル・難易度・譜面 ID を含む照合と、一意に特定できない場合の扱いは [連携ツール I/O 仕様](06_source_io_spec.md) に従う。
 
-### 6.2 inf_daken_counter
-従来どおり `normalize_title_input(raw_title)` を同定処理側で実施する。
+## 7. リザルトの抽出
 
-最低限:
-- Unicode NFKC
-- trim
-- 連続空白1つ化
-- `\s+\(` -> `(`（括弧直前空白除去）
-- 英字小文字化
-- 記号の標準化（最小）
-
-解決失敗:
-- UnmatchedTitleLogへ記録
-- Ph1は「未同定＝SKIP/TIMEOUTで割り切り」（手動再割当UIは入れない）
-
-## 7. 監視ソース別の抽出仕様（Ph1）
-
-### 7.1 リザルト手帳（inf-notebook）
-入力:
-- `records/summary.json`
-- `export/recent.json.list[]`（補完専用）
-使用:
-- summary:
-  - `musicname`
-  - `playtype`
-  - `difficulty`
-  - `latest.timestamp`
-- recent:
-  - SCORE: `score`（EX SCORE絶対値）
-  - MISSCOUNT: `misscount`
-同定:
-- summary の `musicname` を alias exact 解決
-- chart は `textage_id + playtype + difficulty` で特定
-新規イベント判定:
-- summary の `latest` 差分のみ抽出
-- recent は `timestamp -> record[]` の multimap で突合
-
-補助:
-- `recent.music` / `recent.difficulty` は warning 用（採否条件には使わない）
-
-### 7.2 打鍵カウンタv3（daken_counter_v3）
+### 7.1 打鍵カウンタv3（daken_counter_v3）
 入力:
 - Tauri がローカル API v1 (`ws://127.0.0.1:{port}/api/v1`、既定 `8769`) に接続
 使用:
@@ -323,34 +280,10 @@ type LobbyRoomSummary = {
 新規イベント判定:
 - PLAYING で観測したプレーの確定通知を候補化し、`session_id` と `data.confirmation_sequence` で重複を除外
 
-### 7.3 Reflux
-入力:
-- `latest.json`
-- `tracker.tsv`
-使用:
-- SCORE: `exscore`
-- MISSCOUNT: `bad + poor`
-同定:
-- `title` 優先、未解決時 `title2` フォールバック
-- `diff` と `playtype` から譜面同定（不整合は warning）
-- `tracker.tsv` から譜面単位 best（score/bp）を補助情報として参照
-新規イベント判定:
-- `latest.json` 内容ハッシュで重複抑止
-
-### 7.4 打鍵カウンタ（legacy: inf_daken_counter）
-入力:
-- `today_update.xml`
-使用:
-- SCORE: `score_cur`
-- MISSCOUNT: `bp`
-同定:
-- `difficulty`（DPH等）を `play_style + difficulty` に変換し統一
-- `title` を normalize
-
-新規イベント判定:
-- fingerprint = `(title_key, chart_difficulty, score_cur, bp)` を last_seen として保持
-
 ## 8. ローカル保存（クライアント）
+
+- 設定読み込みでは旧 source を `daken_counter_v3` として扱い、旧監視パスは参照しない。
+- `schema_version = 1` の対戦アーカイブ・統計・開催履歴に保存された旧 source は、保存時の値のまま読み込む。
 
 ### 8.1 ルーム結果アーカイブ
 - 保存単位: ラウンド確定ごと

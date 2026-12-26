@@ -129,11 +129,11 @@ Ph1で固定するタイマー値、制約値、表示/運用上の定数を整�
 
 ---
 
-## 5. ソース監視定数
+## 5. 連携ツール定数
 
 ## 5.1 source options
-- `SOURCE_OPTIONS = ["inf_daken_counter", "inf-notebook", "daken_counter_v3", "reflux"]`
-- 設定UIでの選択対象は `inf-notebook` / `daken_counter_v3` / `reflux`（`inf_daken_counter` はlegacy非表示）
+- 新クライアントの `SOURCE_OPTIONS = ["daken_counter_v3"]`。
+- Worker の受理列挙と保存データは `SOURCE_TYPES = ["inf_daken_counter", "inf-notebook", "daken_counter_v3", "reflux"]` を使用する。v1.4.0 / v1.5.0 のリザルト手帳・Reflux の入室・提出の互換は Phase 4 まで維持する。
 - `DAKEN_COUNTER_V3_DEFAULT_PORT = 8769`（旧既定値 `8767` は保存済み設定から一度だけ移行）
 - `DEPRECATED_SOURCE_OPTIONS = ["inf_daken_counter"]`
 - `SOURCE_DEPRECATED_JOIN_REJECT = true`（legacy source 無効構成では `ROOM_JOIN` を拒否）

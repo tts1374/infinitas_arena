@@ -45,6 +45,7 @@
 ### 3.1 ルーム
 - `ROOM_JOIN`
   - payload（PLAYER）: `{ session_kind?: "PLAYER", join_code?: string, display_name: string, source: "inf_daken_counter"|"inf-notebook"|"daken_counter_v3"|"reflux", client_version?: string, client_capabilities?: object }`
+  - Phase 3 の新クライアントは `daken_counter_v3` を送る。最低対応版は `1.4.0` のまま、v1.4.0 / v1.5.0 の `inf-notebook` / `reflux` の入室・提出も従来の条件で受理する。旧ツールの強制拒否は Phase 4 で行う。
   - 旧クライアントの拒否対象: `{ session_kind: "SPECTATOR", join_code?: string, client_version?: string }`
   - 備考: WS接続直後に必ず送る（DOがJOIN完了するまでstate配信しない）
   - 備考: `client_capabilities.song_unlocks = { bit_unlocked: boolean, djp_unlocked: boolean, allow_leggendaria: boolean, owned_pack_ids: number[] }` を送ると、`START_MATCH` 時の共通解禁フィルタ計算に利用される

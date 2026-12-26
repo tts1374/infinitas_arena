@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import test, { mock } from "node:test";
 import type { EventRoomSnapshot, EventRoundResult } from "@infinitas/shared";
-import { buildEventNotebookFingerprint, eventNotebookReplayGuard } from "./event-notebook-replay";
 import { EventSocketClient, isSupportedEventSnapshot } from "./event-ws-client";
 
 const snapshot = {
@@ -302,20 +301,18 @@ test("disconnect cleans heartbeat and reconnect timers without acknowledging pen
   }
 });
 
-test("unacknowledged notebook SUBMIT and LEAVE replay with the same request ids after reconnect", async () => {
+test("unacknowledged SUBMIT and LEAVE replay with the same request ids after reconnect", async () => {
   const previous = globalThis.WebSocket;
   globalThis.WebSocket = FakeWebSocket as unknown as typeof WebSocket;
   FakeWebSocket.instances = [];
-  eventNotebookReplayGuard.clearForTests();
   mock.timers.enable({ apis: ["Date", "setInterval", "setTimeout"], now: 1_000 });
   try {
-    const fingerprint = buildEventNotebookFingerprint({ titleSearchKey: "Song", difficulty: "ANOTHER", score: 2000, misscount: 10 });
     const client = new EventSocketClient({
       apiBaseUrl: "https://example.com", roomId: "room", playerId: "player",
       join: { join_code: "secret", display_name: "Player" },
       onMessage: (message) => {
         if (message.type === "EVENT_ACTION_ACK") {
-          eventNotebookReplayGuard.acknowledge((message.payload as { request_id: string }).request_id);
+          client.acknowledge((message.payload as { request_id: string }).request_id);
         }
       },
     });
@@ -323,7 +320,6 @@ test("unacknowledged notebook SUBMIT and LEAVE replay with the same request ids 
     await Promise.resolve();
     const first = FakeWebSocket.instances[0]!;
     client.sendAction({ action: "SUBMIT", request_id: "submit-request", generation: 1, event_id: "event", round_id: "round", observed_key: { play_style: "SP", difficulty: "ANOTHER", title_search_key: "Song" }, metric_value: 2000 });
-    eventNotebookReplayGuard.track("submit-request", { eventId: "event", playerId: "player", timestamp: "20260909-120000", fingerprint });
     client.sendAction({ action: "LEAVE", request_id: "leave-request", generation: 1, event_id: "event" });
     first.close(1006, "ack lost");
 
@@ -333,13 +329,14 @@ test("unacknowledged notebook SUBMIT and LEAVE replay with the same request ids 
     second.dispatchEvent(new MessageEvent("message", { data: JSON.stringify({ type: "EVENT_JOIN_ACCEPTED", payload: { session_role: "PLAYER", event_room_snapshot: snapshot } }) }));
     const replayedIds = second.sent.map((value) => JSON.parse(value) as { client_msg_id: string }).map((message) => message.client_msg_id);
     assert.deepEqual(replayedIds.slice(-2), ["submit-request", "leave-request"]);
-    assert.notEqual(eventNotebookReplayGuard.rejection("event", "player", "20260909-120000", fingerprint), null);
 
     second.dispatchEvent(new MessageEvent("message", { data: JSON.stringify({ type: "EVENT_ACTION_ACK", payload: { request_id: "submit-request" } }) }));
-    assert.notEqual(eventNotebookReplayGuard.rejection("event", "player", "20260909-120000", fingerprint), null);
+    const before = second.sent.length;
+    second.dispatchEvent(new MessageEvent("message", { data: JSON.stringify({ type: "EVENT_JOIN_ACCEPTED", payload: { session_role: "PLAYER", event_room_snapshot: snapshot } }) }));
+    const stillPending = second.sent.slice(before).map((value) => JSON.parse(value).client_msg_id as string);
+    assert.deepEqual(stillPending, ["leave-request"]);
     client.disconnect();
   } finally {
-    eventNotebookReplayGuard.clearForTests();
     mock.timers.reset();
     globalThis.WebSocket = previous;
   }

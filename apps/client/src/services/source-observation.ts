@@ -1,5 +1,24 @@
-import type { ExpectedKey } from "@infinitas/shared";
-import type { ParsedSourceObservationPayload } from "./tauri-bridge";
+import type { ExpectedKey, PlayStyle, SourceType } from "@infinitas/shared";
+
+export interface ParsedSourceObservationPayload {
+  timestamp: string;
+  playStyle: PlayStyle | null;
+  difficulty: string;
+  title: string;
+  titleSearchKey: string;
+  chartId?: number | null;
+  score: number;
+  misscount: number;
+  sourceFingerprint?: string;
+  sourceMetaExtras?: Record<string, string | number | boolean | null>;
+}
+
+export interface ParsedSourceChangePayload {
+  source: SourceType;
+  filePath: string;
+  fileSizeBytes: number;
+  observations: ParsedSourceObservationPayload[];
+}
 
 export function observationMatchesExpected(
   observation: ParsedSourceObservationPayload,
