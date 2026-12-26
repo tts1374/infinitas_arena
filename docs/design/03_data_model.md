@@ -313,17 +313,15 @@ type LobbyRoomSummary = {
 
 ### 7.2 打鍵カウンタv3（daken_counter_v3）
 入力:
-- local WebSocket `ws://localhost:{port}`（default `8767`）
+- Tauri がローカル API v1 (`ws://127.0.0.1:{port}/api/v1`、既定 `8769`) に接続
 使用:
-- SCORE: `score`
-- MISSCOUNT: `bp`
+- SCORE: `data.ex_score`
+- MISSCOUNT: `data.bp`
 同定:
-- `difficulty` 略記を `play_style + difficulty` へ変換
-- `chart_id` が得られる場合は `ExpectedKey.chart_id` と突合
-- `battle == 1` は v1 非対応として破棄
+- `data.music` の曲名・スタイル・難易度で曲マスタから `chart_id` を逆引きし、`ExpectedKey` と照合
+- `data.option.battle == true`、または EX SCORE / BP が `null` の結果は提出しない
 新規イベント判定:
-- `today_updates` の前回スナップショットとの差分のみ候補化
-- LOBBY は採用せず baseline 更新のみ、PLAYING でのみ採用判定を実施
+- PLAYING で観測したプレーの確定通知を候補化し、`session_id` と `data.confirmation_sequence` で重複を除外
 
 ### 7.3 Reflux
 入力:

@@ -76,7 +76,7 @@ const SOURCE_OPTIONS = [
     name: "打鍵カウンタv3",
     usesDirectory: false,
     portLabel: "打鍵カウンタv3 のポート番号",
-    guidance: "打鍵カウンタv3 を起動し、打鍵カウンタv3 側と同じポート番号を入力してください。",
+    guidance: "打鍵カウンタv3 の基本設定で「ローカルAPIを有効にする」をオンにし、同じポート番号を入力してください。",
   },
 ] as const;
 
@@ -836,7 +836,7 @@ export function SettingsPage({ roomJoined, onNavigateToLobby }: SettingsPageProp
                 </ul>
               ) : (
                 <div className="mt-2 space-y-1">
-                  <p>接続先 <code>ws://localhost:{draft.dakenCounterV3Port}</code></p>
+                  <p>接続先 <code>ws://127.0.0.1:{draft.dakenCounterV3Port}/api/v1</code></p>
                   <p>既定のポート番号 <code>{DAKEN_COUNTER_V3_DEFAULT_PORT}</code></p>
                 </div>
               )}

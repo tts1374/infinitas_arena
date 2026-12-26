@@ -1,0 +1,170 @@
+import { CHART_DIFFICULTIES, type ChartDifficulty, type ChartSearchEntry, type PlayStyle } from "@infinitas/shared";
+import { isTauriRuntime, type ParsedSourceObservationPayload } from "./tauri-bridge";
+import { listCharts, resolveChartAlias } from "./worker-api-client";
+
+interface DakenApiResult {
+  version: 1;
+  type: "result";
+  session_id: string;
+  play_id: string | null;
+  sequence: number;
+  timestamp_ms: number;
+  data: {
+    status: "confirmed";
+    confirmation_sequence: number | null;
+    music: {
+      title: string;
+      style: PlayStyle;
+      difficulty: string;
+      level: number | null;
+      notes: number | null;
+    } | null;
+    ex_score: number | null;
+    bp: number | null;
+    lamp: string | null;
+    option: { battle: boolean | null } | null;
+    dead: boolean | null;
+  };
+}
+
+export interface DakenApiStatus {
+  revision: string;
+  connection: number;
+  connected: boolean;
+}
+
+export interface DakenApiResultUpdate {
+  revision: string;
+  connection: number;
+  snapshot: boolean;
+  envelope: DakenApiResult;
+}
+
+export interface DakenApiScreenUpdate {
+  revision: string;
+  connection: number;
+  snapshot: boolean;
+  envelope: {
+    session_id: string;
+    play_id: string | null;
+    data: { mode: string; capture_ready: boolean };
+  };
+}
+
+export function dakenApiEndpoint(port: number): string {
+  return `ws://127.0.0.1:${port}/api/v1?topics=play,result,screen`;
+}
+
+export async function configureDakenApi(port: number | null, revision: string): Promise<void> {
+  const { invoke } = await import("@tauri-apps/api/core");
+  await invoke("configure_daken_api", { port, revision });
+}
+
+export async function listenToDakenApi(
+  onStatus: (payload: DakenApiStatus) => void,
+  onResult: (payload: DakenApiResultUpdate) => void,
+  onScreen: (payload: DakenApiScreenUpdate) => void,
+): Promise<() => void> {
+  if (!isTauriRuntime()) return () => {};
+  const { listen } = await import("@tauri-apps/api/event");
+  const stopStatus = await listen<DakenApiStatus>("daken-api-status", ({ payload }) => onStatus(payload));
+  try {
+    const stopResult = await listen<DakenApiResultUpdate>("daken-api-result", ({ payload }) => onResult(payload));
+    try {
+      const stopScreen = await listen<DakenApiScreenUpdate>("daken-api-screen", ({ payload }) => onScreen(payload));
+      return () => { stopStatus(); stopResult(); stopScreen(); };
+    } catch (error) {
+      stopResult();
+      throw error;
+    }
+  } catch (error) {
+    stopStatus();
+    throw error;
+  }
+}
+
+export function isNonNegativeInteger(value: unknown): value is number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+}
+
+export interface DakenApiObservation extends ParsedSourceObservationPayload {
+  playStyle: PlayStyle;
+  difficulty: ChartDifficulty;
+  level: number | null;
+  notes: number | null;
+}
+
+export function parseDakenApiResult(envelope: DakenApiResult): DakenApiObservation | null {
+  const { data, timestamp_ms } = envelope;
+  const music = data.music;
+  if (data.status !== "confirmed" || data.option?.battle === true || music == null ||
+    typeof music.title !== "string" || !music.title.trim() || (music.style !== "SP" && music.style !== "DP") ||
+    !CHART_DIFFICULTIES.includes(music.difficulty as ChartDifficulty) ||
+    !isNonNegativeInteger(data.ex_score) || !isNonNegativeInteger(data.bp) ||
+    !isNonNegativeInteger(timestamp_ms) || timestamp_ms > 8_640_000_000_000_000) return null;
+
+  const title = music.title.trim();
+  const notes = isNonNegativeInteger(music.notes) ? music.notes : null;
+  return {
+    timestamp: new Date(timestamp_ms).toISOString(),
+    playStyle: music.style,
+    difficulty: music.difficulty as ChartDifficulty,
+    title,
+    titleSearchKey: title,
+    score: data.ex_score,
+    misscount: data.bp,
+    level: isNonNegativeInteger(music.level) ? music.level : null,
+    notes,
+    sourceMetaExtras: {
+      notes,
+      dead: typeof data.dead === "boolean" ? data.dead : null,
+      lamp: typeof data.lamp === "string" ? data.lamp : null,
+    },
+  };
+}
+
+export async function findDakenApiChart(
+  apiBaseUrl: string,
+  observation: DakenApiObservation,
+): Promise<(ChartSearchEntry & { chart_id: number }) | null> {
+  async function search(keyword: string, matches: (chart: ChartSearchEntry) => boolean): Promise<ChartSearchEntry[]> {
+    const charts: ChartSearchEntry[] = [];
+    let cursor: string | undefined;
+    const seen = new Set<string>();
+    do {
+      const response = await listCharts(apiBaseUrl, {
+        play_style: observation.playStyle, difficulty: observation.difficulty, level_filter: "ANY",
+        keyword, limit: 100, ...(cursor === undefined ? {} : { cursor }),
+      });
+      charts.push(...response.charts.filter(chart =>
+        chart.play_style === observation.playStyle && chart.difficulty === observation.difficulty && matches(chart)));
+      cursor = response.next_cursor ?? undefined;
+      if (cursor !== undefined && seen.has(cursor)) throw new Error("Repeated chart search cursor");
+      if (cursor !== undefined) seen.add(cursor);
+    } while (cursor !== undefined);
+    return charts;
+  }
+
+  let candidates = await search(observation.title, chart => {
+    const title = chart.title.trim();
+    const qualifier = chart.title_qualifier.trim();
+    const baseTitle = qualifier && title.endsWith(qualifier) ? title.slice(0, -qualifier.length).trimEnd() : title;
+    return title === observation.title || baseTitle === observation.title;
+  });
+  if (candidates.length === 0) {
+    const aliases = await resolveChartAlias(apiBaseUrl, {
+      alias: observation.title, play_style: observation.playStyle, difficulty: observation.difficulty,
+    });
+    const keys = [...new Set(aliases.title_search_keys)];
+    candidates = (await Promise.all(keys.map(key => search(key, chart => chart.title_search_key === key)))).flat();
+  }
+
+  if (candidates.length > 1) {
+    // An unknown catalog count cannot rule out a same-name chart.
+    candidates = candidates.filter(chart => (observation.level === null || chart.level === observation.level) &&
+      (observation.notes === null || chart.notes == null || chart.notes === observation.notes));
+  }
+  const candidate = candidates.length === 1 ? candidates[0] : undefined;
+  const id = candidate?.chart_id;
+  return candidate && isNonNegativeInteger(id) && id > 0 ? { ...candidate, chart_id: id } : null;
+}

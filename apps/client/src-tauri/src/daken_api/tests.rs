@@ -1,0 +1,202 @@
+use super::*;
+use serde_json::json;
+use tokio::{net::TcpListener, sync::mpsc};
+use tokio_tungstenite::{
+    accept_hdr_async,
+    tungstenite::handshake::server::{Request, Response},
+};
+
+fn frame(topic: &str, sequence: u64, data: Value) -> Message {
+    Message::Text(
+        json!({
+            "version": 1, "type": topic, "sequence": sequence,
+            "session_id": "session", "play_id": "play", "timestamp_ms": 1000 + sequence,
+            "data": data,
+        })
+        .to_string()
+        .into(),
+    )
+}
+
+#[test]
+fn first_note_is_scoped_to_active_play_and_session() {
+    let mut play: Envelope = serde_json::from_value(json!({
+        "version": 1, "type": "play", "session_id": "first", "play_id": "play",
+        "sequence": 1, "timestamp_ms": 850,
+        "data": {"active": true, "valid": true, "judge": {"pr": 1}, "observed_at_ms": 800},
+    }))
+    .unwrap();
+    let mut first = FirstNote::default();
+    assert_eq!(first.observe(&play), Some(800));
+    play.data["observed_at_ms"] = json!(900);
+    assert_eq!(first.observe(&play), Some(800));
+    play.data["active"] = json!(false);
+    assert_eq!(first.observe(&play), Some(800));
+    play.data["active"] = json!(true);
+    assert_eq!(first.observe(&play), Some(900));
+    play.session_id = "second".into();
+    play.data["observed_at_ms"] = json!(1000);
+    assert_eq!(first.observe(&play), Some(1000));
+    play.play_id = Some("another-play".into());
+    play.data["observed_at_ms"] = json!(1100);
+    assert_eq!(first.observe(&play), Some(1100));
+}
+
+async fn listener() -> (TcpListener, u16) {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    (listener, port)
+}
+
+async fn accept(
+    listener: &TcpListener,
+) -> tokio_tungstenite::WebSocketStream<tokio::net::TcpStream> {
+    let (stream, _) = time::timeout(Duration::from_secs(5), listener.accept())
+        .await
+        .unwrap()
+        .unwrap();
+    accept_hdr_async(stream, |request: &Request, response: Response| {
+        assert_eq!(request.uri(), "/api/v1?topics=play,result,screen");
+        assert!(!request.headers().contains_key("origin"));
+        Ok(response)
+    })
+    .await
+    .unwrap()
+}
+
+fn configure(sender: &watch::Sender<Configuration>, revision: &str, port: Option<u16>) {
+    sender
+        .send(Configuration {
+            revision: revision.into(),
+            port,
+        })
+        .unwrap();
+}
+
+async fn next(receiver: &mut mpsc::UnboundedReceiver<Event>) -> Event {
+    time::timeout(Duration::from_secs(5), receiver.recv())
+        .await
+        .unwrap()
+        .unwrap()
+}
+
+#[tokio::test]
+async fn reconnects_and_closes_old_connection_on_port_change_and_stop() {
+    let (first, first_port) = listener().await;
+    let (second, second_port) = listener().await;
+    let (sender, settings) = watch::channel(Configuration::default());
+    let (emit, mut events) = mpsc::unbounded_channel();
+    let runner = tokio::spawn(run(settings, move |event| emit.send(event).unwrap()));
+
+    configure(&sender, "first", Some(first_port));
+    let initial = accept(&first).await;
+    assert!(matches!(
+        next(&mut events).await,
+        Event::Status(Status {
+            connected: true,
+            connection: 1,
+            ..
+        })
+    ));
+    drop(initial);
+    assert!(matches!(
+        next(&mut events).await,
+        Event::Status(Status {
+            connected: false,
+            connection: 1,
+            ..
+        })
+    ));
+    let mut reconnected = accept(&first).await;
+    assert!(matches!(
+        next(&mut events).await,
+        Event::Status(Status {
+            connected: true,
+            connection: 2,
+            ..
+        })
+    ));
+
+    configure(&sender, "second", Some(second_port));
+    let mut switched = accept(&second).await;
+    assert!(
+        matches!(next(&mut events).await, Event::Status(Status { connected: true, connection: 3, revision }) if revision == "second")
+    );
+    assert!(!matches!(
+        time::timeout(Duration::from_secs(2), reconnected.next())
+            .await
+            .unwrap(),
+        Some(Ok(_))
+    ));
+    configure(&sender, "stop", None);
+    assert!(!matches!(
+        time::timeout(Duration::from_secs(2), switched.next())
+            .await
+            .unwrap(),
+        Some(Ok(_))
+    ));
+    drop(sender);
+    runner.await.unwrap();
+}
+
+#[tokio::test]
+async fn coalesces_play_and_keeps_first_valid_note_while_forwarding_screen_and_result_immediately()
+{
+    let (listener, port) = listener().await;
+    let (sender, settings) = watch::channel(Configuration::default());
+    let (emit, mut events) = mpsc::unbounded_channel();
+    let runner = tokio::spawn(run(settings, move |event| emit.send(event).unwrap()));
+    configure(&sender, "play", Some(port));
+    let mut socket = accept(&listener).await;
+    assert!(matches!(
+        next(&mut events).await,
+        Event::Status(Status {
+            connected: true,
+            ..
+        })
+    ));
+    for (sequence, data) in [
+        (
+            1,
+            json!({"active": true, "valid": false, "observed_at_ms": 800, "judge": {"pg": 3}}),
+        ),
+        (
+            2,
+            json!({"active": true, "valid": true, "observed_at_ms": 900, "judge": {"cb": 1}}),
+        ),
+        (
+            3,
+            json!({"active": true, "valid": true, "observed_at_ms": 1000, "judge": {"gd": 1}}),
+        ),
+        (
+            4,
+            json!({"active": true, "valid": true, "observed_at_ms": 1100, "judge": {"pg": 1, "gd": 1}}),
+        ),
+    ] {
+        socket.send(frame("play", sequence, data)).await.unwrap();
+    }
+    socket
+        .send(frame("result", 1, json!({"status": "inactive"})))
+        .await
+        .unwrap();
+    socket
+        .send(frame("screen", 1, json!({"mode": "play"})))
+        .await
+        .unwrap();
+    socket
+        .send(frame("result", 2, json!({"status": "confirmed"})))
+        .await
+        .unwrap();
+    assert!(
+        matches!(next(&mut events).await, Event::Screen(ScreenUpdate { envelope, .. }) if envelope.sequence == 1)
+    );
+    assert!(
+        matches!(next(&mut events).await, Event::Result(ResultUpdate { snapshot: false, envelope, .. }) if envelope.sequence == 2)
+    );
+    assert!(
+        matches!(next(&mut events).await, Event::Play(PlayUpdate { first_note_at_ms: Some(1000), envelope, .. }) if envelope.sequence == 4)
+    );
+    assert!(events.try_recv().is_err());
+    drop(sender);
+    runner.await.unwrap();
+}

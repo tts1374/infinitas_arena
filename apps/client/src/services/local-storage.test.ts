@@ -119,7 +119,8 @@ test("JSON storage keeps malformed data in place, including data corrupted after
 
 test("settings keep the saved value and draft on failed autosave and replacement", async (t) => {
   const { storage, values, warn } = mockStorage(t);
-  values.set(SETTINGS_KEY, JSON.stringify(scenario.settings));
+  const original = JSON.stringify({ ...scenario.settings, dakenCounterV3Port: 9901 });
+  values.set(SETTINGS_KEY, original);
   const { settingsStore } = await import("../stores/settings-store");
   const saved = settingsStore.getState().saved;
   assert.equal(saved.playerId, scenario.settings.playerId);
@@ -131,17 +132,50 @@ test("settings keep the saved value and draft on failed autosave and replacement
   assert.equal(settingsStore.getState().saved, saved);
   assert.equal(settingsStore.getState().draft, draft);
   assert.equal(settingsStore.getState().lastSavedAt, null);
-  assert.equal(values.get(SETTINGS_KEY), JSON.stringify(scenario.settings));
+  assert.equal(values.get(SETTINGS_KEY), original);
   assert.deepEqual(warn.mock.calls[0]?.arguments, ["[local-storage] write failed (QuotaExceededError)", SETTINGS_KEY]);
 
   setItem.mock.restore();
   assert.deepEqual(settingsStore.save(), { status: "saved" });
   assert.equal(settingsStore.getState().saved.displayName, "変更後");
-  assert.equal(values.get(SETTINGS_KEY), JSON.stringify(settingsStore.getState().saved));
+  assert.deepEqual(JSON.parse(values.get(SETTINGS_KEY)!), {
+    ...settingsStore.getState().saved, dakenCounterV3ApiPortMigrated: true,
+  });
 
   values.set(SETTINGS_KEY, MALFORMED);
   assert.deepEqual(settingsStore.save(), { status: "malformed" });
   assert.equal(values.get(SETTINGS_KEY), MALFORMED);
+});
+
+test("settings migrate port 8767 once and preserve the other source settings", async (t) => {
+  const { values } = mockStorage(t);
+  const original = {
+    ...scenario.settings, source: "reflux", dakenCounterV3Port: 8767,
+    sourceDirectories: { dakenDirectory: "", notebookDirectory: "C:/notebook", refluxDirectory: "D:/reflux" },
+  };
+  values.set(SETTINGS_KEY, JSON.stringify(original));
+  const load = async (tag: string) => {
+    const modulePath = `../stores/settings-store.ts?migration-test=${tag}`;
+    return (await import(modulePath) as typeof import("../stores/settings-store")).settingsStore;
+  };
+
+  const migrated = await load("legacy");
+  assert.equal(migrated.getState().saved.dakenCounterV3Port, 8769);
+  assert.equal(migrated.getState().saved.source, "reflux");
+  assert.deepEqual(JSON.parse(values.get(SETTINGS_KEY)!), {
+    ...original, dakenCounterV3Port: 8769, dakenCounterV3ApiPortMigrated: true,
+  });
+
+  migrated.update("dakenCounterV3Port", 8767);
+  assert.equal(migrated.save().status, "saved");
+  const reloaded = await load("reset");
+  assert.equal(reloaded.getState().saved.dakenCounterV3Port, 8767);
+  assert.deepEqual(reloaded.getState().saved.sourceDirectories, original.sourceDirectories);
+
+  values.delete(SETTINGS_KEY);
+  const fresh = (await load("empty")).getState().saved;
+  assert.equal(fresh.source, "daken_counter_v3");
+  assert.equal(fresh.dakenCounterV3Port, 8769);
 });
 
 for (const failure of ["malformed", "SecurityError"] as const) {

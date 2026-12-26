@@ -377,40 +377,27 @@ function Write-DakenCounterV3Payload(
   [string]$Title,
   [string]$PlayStyle,
   [string]$Difficulty,
-  [int]$ChartId = 0,
   [int]$Score,
   [int]$Misscount,
   [string]$FixtureArchiveDir
 ) {
-  $diff = Build-DiffCode -PlayStyle $PlayStyle -Difficulty $Difficulty
-  $item = @{
-    battle = 0
-    title = $Title
-    difficulty = $diff
-    score = $Score
-    bp = $Misscount
-    pre_score = [Math]::Max($Score - 60, 0)
-    pre_bp = $Misscount + 8
-    lamp = "EXH-CLEAR"
-    pre_lamp = "H-CLEAR"
-    opt = "RANDOM"
-    playspeed = "2.50"
-    notes = 2000
-  }
-  if ($ChartId -gt 0) {
-    $item.chart_id = $ChartId
-  }
+  $script:DakenE2ESequence++
   $payload = @{
-    type = "today_updates"
+    version = 1; type = 'result'; session_id = $script:DakenE2ESession
+    play_id = [Guid]::NewGuid().ToString('N'); sequence = $script:DakenE2ESequence
+    timestamp_ms = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
     data = @{
-      items = @($item)
+      status = 'confirmed'; confirmation_sequence = $script:DakenE2ESequence
+      music = @{ title = $Title; style = $PlayStyle; difficulty = $Difficulty; source = 'result'; level = $null; notes = $null }
+      ex_score = $Score; bp = $Misscount; lamp = 'hard'; dead = $false
+      judge = $null; option = $null; previous = $null; chart_changed = $null
     }
   }
 
   Ensure-Directory (Split-Path -Parent $ControlFilePath)
   Ensure-Directory $FixtureArchiveDir
-  Write-Utf8NoBomFile -Path $ControlFilePath -Content (($payload | ConvertTo-Json -Depth 20) + "`n")
-  Copy-IfExists -SourcePath $ControlFilePath -TargetPath (Join-Path $FixtureArchiveDir "today_updates.json")
+  Write-Utf8NoBomFile -Path $ControlFilePath -Content ($payload | ConvertTo-Json -Depth 5 -Compress)
+  Copy-IfExists -SourcePath $ControlFilePath -TargetPath (Join-Path $FixtureArchiveDir "daken-api-result.json")
 }
 
 function Collect-FailureArtifacts(
@@ -607,13 +594,14 @@ $mockProcess = $null
 $dakenControlPath = Join-Path $runtimeRootPath "runtime\$clientA\daken-control.json"
 $dakenMockLog = Join-Path $runtimeRootPath "logs\$clientA\daken-mock.log"
 if ($sourceA -eq "daken_counter_v3") {
-  Write-Utf8NoBomFile -Path $dakenControlPath -Content ('{"type":"today_updates","data":{"items":[]}}' + "`n")
+  $script:DakenE2ESession = [Guid]::NewGuid().ToString('N')
+  $script:DakenE2ESequence = 1
   $pwsh = (Get-Command pwsh -ErrorAction SilentlyContinue)
   $shellExe = if ($pwsh) { $pwsh.Source } else { "powershell" }
   $mockProcess = Start-Process `
     -WindowStyle Hidden `
     -FilePath $shellExe `
-    -ArgumentList "-ExecutionPolicy", "Bypass", "-File", $mockScript, "-Port", "18768", "-ControlFile", $dakenControlPath, "-LogPath", $dakenMockLog, "-SubProtocol", "infinitas-arena-daken-v3" `
+    -ArgumentList "-ExecutionPolicy", "Bypass", "-File", $mockScript, "-Port", "18768", "-ControlFile", $dakenControlPath, "-LogPath", $dakenMockLog `
     -PassThru
   Wait-PortOpen -Port 18768 -Label "daken_counter_v3 mock"
 }
@@ -691,16 +679,7 @@ try {
         Write-RefluxFixture -WatchDir $watchDirA -Title $title -PlayStyle $expected.play_style -Difficulty $expected.difficulty -Score $scoreA -Misscount $missA -FixtureArchiveDir $roundArchiveA
         Write-RefluxFixture -WatchDir $watchDirB -Title $title -PlayStyle $expected.play_style -Difficulty $expected.difficulty -Score $scoreB -Misscount $missB -FixtureArchiveDir $roundArchiveB
       } else {
-        $expectedChartId = 0
-        try {
-          $parsedChartId = [int]$expected.chart_id
-          if ($parsedChartId -gt 0) {
-            $expectedChartId = $parsedChartId
-          }
-        } catch {
-          $expectedChartId = 0
-        }
-        Write-DakenCounterV3Payload -ControlFilePath $dakenControlPath -Title $title -PlayStyle $expected.play_style -Difficulty $expected.difficulty -ChartId $expectedChartId -Score $scoreA -Misscount $missA -FixtureArchiveDir $roundArchiveA
+        Write-DakenCounterV3Payload -ControlFilePath $dakenControlPath -Title $title -PlayStyle $expected.play_style -Difficulty $expected.difficulty -Score $scoreA -Misscount $missA -FixtureArchiveDir $roundArchiveA
         if (-not $unresolvedChecked) {
           $unresolvedTitle = Resolve-NotebookUnresolvedAliasTitle -ExpectedKey $expected -ExpectedTitle $title
           $unresolvedArchive = Join-Path $fixtureArchiveRoot "$clientB\unresolved_alias"

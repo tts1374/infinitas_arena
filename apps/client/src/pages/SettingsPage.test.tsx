@@ -47,8 +47,8 @@ test("打鍵カウンタv3 の設定ポートと既定値は初期状態で閉�
   assert.ok(main && details);
   assert.match(main, /打鍵カウンタv3 のポート番号/);
   assert.doesNotMatch(main, /LOBBY|PLAYING|today_updates|ws:\/\/localhost/);
-  assert.match(details, /ws:\/\/localhost:9001/);
-  assert.match(details, /既定のポート番号 <code>8767<\/code>/);
+  assert.match(details, /ws:\/\/127\.0\.0\.1:9001\/api\/v1/);
+  assert.match(details, /既定のポート番号 <code>8769<\/code>/);
   assert.doesNotMatch(markup, /today_update\.xml/);
 });
 

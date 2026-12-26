@@ -263,7 +263,7 @@
 - SOURCE_STATUS_SET: 本人の source 可用性を更新し、`available=false` が自動再戦中に届いた場合は自動再戦を停止する
 - RESULT_SUBMIT: `observed_key == expected_key` かつ `round_index == current_round_index` のみ採用（accept_window=0）
   - `play_style/difficulty/title_search_key` は常に一致必須
-  - `chart_id` は双方にある場合のみ一致必須。`expected_key.chart_id` がある `daken_counter_v3` 観測で `observed_key.chart_id` 欠落時は不採用
+  - `chart_id` が双方にある場合は一致必須。`daken_counter_v3` はローカル API v1 の結果から曲マスタで `observed_key.chart_id` を逆引きして提出する。通常ルーム・`HOST_EVENT` とも、提出に ID が無くルームに ID がある場合は、照合キーが一致し、DO の曲マスタで同名・同スタイル・同難易度の譜面を一意に特定できる場合のみ受理する
 - ROOM_JOIN: 新規参加・ソケット再接続するプレイヤーは `client_version >= MIN_SUPPORTED_CLIENT_VERSION`（`1.4.0`）が必要。満たさない場合は `ROOM_JOIN_REJECTED` を返す
 - 旧観戦セッションの復元互換として `ROOM_LEAVE/STATE_GET/PING` は従来どおり処理する。`ROOM_JOIN` は `SPECTATOR_DISABLED` を返し、操作系メッセージは `ERROR(code="INVALID_STATE")` で拒否する
 - 復元された旧観戦セッションに配信する `room_state_snapshot` は `settings.join_code=null` に伏せる
