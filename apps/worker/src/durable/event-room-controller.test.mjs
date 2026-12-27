@@ -26,7 +26,7 @@ class Socket {
 function setup() {
   const storage = new Storage();
   const state = { storage, sockets: [], getWebSockets() { return this.sockets; } };
-  const env = { HOST_EVENT_ACCEPT_NEW: "true", MIN_SUPPORTED_CLIENT_VERSION: "1.4.0" };
+  const env = { HOST_EVENT_ACCEPT_NEW: "true", MIN_SUPPORTED_CLIENT_VERSION: "2.0.0" };
   return { controller: new EventRoomController(state, env), state, storage };
 }
 function init(controller, createdAt = new Date().toISOString()) {
@@ -34,7 +34,7 @@ function init(controller, createdAt = new Date().toISOString()) {
     settings: { event_name: "  name  ", event_type: "CASUAL", host_plays: false, play_style: "SP", win_metric: "SCORE", visibility: "PRIVATE", join_code: "ABC123" } });
 }
 function envelope(type, player, payload, id = type === "EVENT_ACTION" ? payload.request_id : crypto.randomUUID()) { return JSON.stringify({ type, client_msg_id: id, room_id: "event-1", player_id: player, payload }); }
-function joinPayload(displayName, source) { return { host_event_protocol: 2, client_version: "1.4.0", join_code: "ABC123", display_name: displayName,
+function joinPayload(displayName, source) { return { host_event_protocol: 2, client_version: "2.0.0", join_code: "ABC123", display_name: displayName,
   ...(source ? { source, song_unlocks: { bit_unlocked: true, djp_unlocked: true, allow_leggendaria: true, owned_pack_ids: [] } } : {}) }; }
 
 test("event controller uses a separate key, keeps name whitespace, and sets the absolute initial deadline", async () => {
@@ -46,7 +46,7 @@ test("event controller uses a separate key, keeps name whitespace, and sets the 
 test("EVENT_JOIN succeeds while normal protocol is rejected before a snapshot", async () => {
   const { controller } = setup(); await init(controller);
   const normal = new Socket(); controller.registerSocket(normal);
-  await controller.message(normal, envelope("ROOM_JOIN", "host", { display_name: "Host", source: "inf-notebook" }));
+  await controller.message(normal, envelope("ROOM_JOIN", "host", { display_name: "Host", source: "daken_counter_v3" }));
   assert.equal(normal.sent.at(-1).type, "EVENT_ERROR"); assert.equal(normal.sent.some((e) => e.type === "EVENT_STATE"), false);
   const host = new Socket(); controller.registerSocket(host); await controller.message(host, envelope("EVENT_JOIN", "host", joinPayload("Host")));
   assert.equal(host.sent.some((e) => e.type === "EVENT_JOIN_ACCEPTED"), true);
@@ -56,7 +56,7 @@ test("EVENT_JOIN succeeds while normal protocol is rejected before a snapshot", 
 test("empty envelope/action identifiers and client_msg_id/request_id mismatch are rejected", async () => {
   const { controller } = setup(); await init(controller);
   const socket = new Socket(); controller.registerSocket(socket);
-  await controller.message(socket, envelope("EVENT_JOIN", " ", joinPayload("Guest", "inf-notebook")));
+  await controller.message(socket, envelope("EVENT_JOIN", " ", joinPayload("Guest", "daken_counter_v3")));
   assert.equal(socket.sent.at(-1).payload.code, "INVALID_MESSAGE");
   await controller.message(socket, envelope("EVENT_JOIN", "host", joinPayload("Host"), " "));
   assert.equal(socket.sent.at(-1).payload.code, "INVALID_MESSAGE");
@@ -69,9 +69,9 @@ test("empty envelope/action identifiers and client_msg_id/request_id mismatch ar
 test("failed join persistence rolls back and sends no accepted snapshot", async () => {
   const { controller, storage } = setup(); await init(controller);
   const guest = new Socket(); controller.registerSocket(guest); storage.failPut = true;
-  await controller.message(guest, envelope("EVENT_JOIN", "guest", joinPayload("Guest", "inf-notebook")));
+  await controller.message(guest, envelope("EVENT_JOIN", "guest", joinPayload("Guest", "daken_counter_v3")));
   assert.equal(guest.sent.at(-1).payload.code, "STORAGE_FAILURE"); assert.equal(guest.sent.some((e) => e.type === "EVENT_JOIN_ACCEPTED"), false);
-  storage.failPut = false; await controller.message(guest, envelope("EVENT_JOIN", "guest", joinPayload("Guest", "inf-notebook")));
+  storage.failPut = false; await controller.message(guest, envelope("EVENT_JOIN", "guest", joinPayload("Guest", "daken_counter_v3")));
   assert.equal(guest.sent.some((e) => e.type === "EVENT_JOIN_ACCEPTED"), true);
 });
 test("new connection replaces old socket and stale socket cannot act", async () => {
@@ -86,7 +86,7 @@ test("failed action persistence rolls back idempotency and mutation before retry
   const { controller, storage } = setup(); await init(controller);
   const host = new Socket(); const guest = new Socket(); controller.registerSocket(host); controller.registerSocket(guest);
   await controller.message(host, envelope("EVENT_JOIN", "host", joinPayload("Host")));
-  await controller.message(guest, envelope("EVENT_JOIN", "guest", joinPayload("Guest", "inf-notebook")));
+  await controller.message(guest, envelope("EVENT_JOIN", "guest", joinPayload("Guest", "daken_counter_v3")));
   const action = { action: "START_EVENT", request_id: "start-fail", generation: 1 };
   storage.failPut = true; await controller.message(host, envelope("EVENT_ACTION", "host", action));
   assert.equal(host.sent.at(-1).payload.code, "STORAGE_FAILURE");
@@ -97,13 +97,13 @@ test("alarm failure compensates durable action state and restart can retry the s
   const { controller, storage } = setup(); await init(controller);
   const host = new Socket(); const guest = new Socket(); controller.registerSocket(host); controller.registerSocket(guest);
   await controller.message(host, envelope("EVENT_JOIN", "host", joinPayload("Host")));
-  await controller.message(guest, envelope("EVENT_JOIN", "guest", joinPayload("Guest", "inf-notebook")));
+  await controller.message(guest, envelope("EVENT_JOIN", "guest", joinPayload("Guest", "daken_counter_v3")));
   const action = { action: "START_EVENT", request_id: "alarm-fail", generation: 1 };
   storage.failAlarm = true; await controller.message(host, envelope("EVENT_ACTION", "host", action));
   assert.equal(host.sent.at(-1).payload.code, "STORAGE_FAILURE"); assert.equal(storage.values.get(EVENT_ROOM_RECORD_STORAGE_KEY).event_id, null);
   storage.failAlarm = false;
   const restartedState = { storage, sockets: [], getWebSockets() { return this.sockets; } };
-  const restarted = new EventRoomController(restartedState, { HOST_EVENT_ACCEPT_NEW: "true", MIN_SUPPORTED_CLIENT_VERSION: "1.4.0" });
+  const restarted = new EventRoomController(restartedState, { HOST_EVENT_ACCEPT_NEW: "true", MIN_SUPPORTED_CLIENT_VERSION: "2.0.0" });
   await restarted.restore(storage.values.get(EVENT_ROOM_RECORD_STORAGE_KEY));
   const reconnect = new Socket(); restarted.registerSocket(reconnect); await restarted.message(reconnect, envelope("EVENT_JOIN", "host", joinPayload("Host")));
   await restarted.message(reconnect, envelope("EVENT_ACTION", "host", action));
@@ -127,7 +127,7 @@ test("actions publish scores only after finalization and results cursors resync 
   const { controller } = setup(); await init(controller);
   const host = new Socket(); const guest = new Socket(); controller.registerSocket(host); controller.registerSocket(guest);
   await controller.message(host, envelope("EVENT_JOIN", "host", joinPayload("Host")));
-  await controller.message(guest, envelope("EVENT_JOIN", "guest", joinPayload("Guest", "inf-notebook")));
+  await controller.message(guest, envelope("EVENT_JOIN", "guest", joinPayload("Guest", "daken_counter_v3")));
   const act = async (socket, player, payload) => controller.message(socket, envelope("EVENT_ACTION", player, payload));
   const startAction = { action: "START_EVENT", request_id: "start", generation: 1 };
   await act(host, "host", startAction);
@@ -175,7 +175,7 @@ test("terminal event record is retained for 1800 seconds and then deleted", asyn
 for (const outcome of ["saved", "put-failure", "cleanup-alarm-failure"]) test(`overdue restore notifies hibernated sockets only after durable expiry: ${outcome}`, async () => {
   const original = setup(); await init(original.controller);
   const guest = new Socket(); original.controller.registerSocket(guest);
-  await original.controller.message(guest, envelope("EVENT_JOIN", "guest", joinPayload("Guest", "inf-notebook")));
+  await original.controller.message(guest, envelope("EVENT_JOIN", "guest", joinPayload("Guest", "daken_counter_v3")));
   const record = structuredClone(original.storage.values.get(EVENT_ROOM_RECORD_STORAGE_KEY));
   const created = new Date(Date.now() - 600_000);
   record.created_at = created.toISOString(); record.host_initial_connect_deadline = new Date(created.getTime() + 300_000).toISOString();
@@ -220,7 +220,7 @@ test("persistent alarm failure preserves the absolute deadline and closes only w
   const { controller, storage } = setup(); await init(controller);
   const host = new Socket(); const guest = new Socket(); controller.registerSocket(host); controller.registerSocket(guest);
   await controller.message(host, envelope("EVENT_JOIN", "host", joinPayload("Host")));
-  await controller.message(guest, envelope("EVENT_JOIN", "guest", joinPayload("Guest", "inf-notebook")));
+  await controller.message(guest, envelope("EVENT_JOIN", "guest", joinPayload("Guest", "daken_counter_v3")));
   storage.failAlarm = true; await controller.close(host);
   const disconnected = storage.values.get(EVENT_ROOM_RECORD_STORAGE_KEY);
   const deadline = disconnected.host_disconnect_deadline;
@@ -240,7 +240,7 @@ test("persistent alarm failure preserves the absolute deadline and closes only w
   assert.equal(terminal.ended_at, deadline);
   storage.failAlarm = false;
   const restartedState = { storage, sockets: [], getWebSockets() { return this.sockets; } };
-  const restarted = new EventRoomController(restartedState, { HOST_EVENT_ACCEPT_NEW: "true", MIN_SUPPORTED_CLIENT_VERSION: "1.4.0" });
+  const restarted = new EventRoomController(restartedState, { HOST_EVENT_ACCEPT_NEW: "true", MIN_SUPPORTED_CLIENT_VERSION: "2.0.0" });
   await restarted.restore(terminal);
   const reconnect = new Socket(); restarted.registerSocket(reconnect); await restarted.message(reconnect, envelope("EVENT_JOIN", "host", joinPayload("Host")));
   assert.equal(reconnect.sent.find((entry) => entry.type === "EVENT_JOIN_ACCEPTED").payload.event_room_snapshot.host_disconnect_deadline, null);
@@ -250,7 +250,7 @@ test("Host disconnect does not broadcast when its durable record put fails", asy
   const { controller, storage } = setup(); await init(controller);
   const host = new Socket(); const guest = new Socket(); controller.registerSocket(host); controller.registerSocket(guest);
   await controller.message(host, envelope("EVENT_JOIN", "host", joinPayload("Host")));
-  await controller.message(guest, envelope("EVENT_JOIN", "guest", joinPayload("Guest", "inf-notebook")));
+  await controller.message(guest, envelope("EVENT_JOIN", "guest", joinPayload("Guest", "daken_counter_v3")));
   const statesBeforeClose = guest.sent.filter((entry) => entry.type === "EVENT_STATE").length;
   storage.failPut = true;
   await controller.close(host);
@@ -274,7 +274,7 @@ test("terminal timeout is broadcast even when cleanup alarm scheduling fails", a
   const { controller, storage } = setup(); await init(controller);
   const host = new Socket(); const guest = new Socket(); controller.registerSocket(host); controller.registerSocket(guest);
   await controller.message(host, envelope("EVENT_JOIN", "host", joinPayload("Host")));
-  await controller.message(guest, envelope("EVENT_JOIN", "guest", joinPayload("Guest", "inf-notebook")));
+  await controller.message(guest, envelope("EVENT_JOIN", "guest", joinPayload("Guest", "daken_counter_v3")));
   await controller.close(host);
   const deadline = storage.values.get(EVENT_ROOM_RECORD_STORAGE_KEY).host_disconnect_deadline;
   storage.failAlarm = true;
@@ -289,14 +289,14 @@ test("lost LEAVE ACK followed by reconnect and duplicate replay restores authori
   const { controller, storage } = setup(); await init(controller);
   const host = new Socket(); const guest = new Socket(); controller.registerSocket(host); controller.registerSocket(guest);
   await controller.message(host, envelope("EVENT_JOIN", "host", joinPayload("Host")));
-  await controller.message(guest, envelope("EVENT_JOIN", "guest", joinPayload("Guest", "inf-notebook")));
+  await controller.message(guest, envelope("EVENT_JOIN", "guest", joinPayload("Guest", "daken_counter_v3")));
   const leave = { action: "LEAVE", request_id: "leave-lost-ack", generation: 1 };
   await controller.message(guest, envelope("EVENT_ACTION", "guest", leave));
   assert.equal(storage.values.get(EVENT_ROOM_RECORD_STORAGE_KEY).participants.find((entry) => entry.player_id === "guest").connection_state, "LEFT");
   await controller.close(guest);
   await controller.close(host);
   const reconnect = new Socket(); controller.registerSocket(reconnect);
-  await controller.message(reconnect, envelope("EVENT_JOIN", "guest", joinPayload("Guest", "inf-notebook")));
+  await controller.message(reconnect, envelope("EVENT_JOIN", "guest", joinPayload("Guest", "daken_counter_v3")));
   assert.equal(storage.values.get(EVENT_ROOM_RECORD_STORAGE_KEY).participants.find((entry) => entry.player_id === "guest").connection_state, "CONNECTED");
   await controller.message(reconnect, envelope("EVENT_ACTION", "guest", leave));
   assert.equal(reconnect.sent.filter((entry) => entry.type === "EVENT_ACTION_ACK").at(-1).payload.duplicate, true);
@@ -307,12 +307,12 @@ test("pre-start KICK is allowed only to Host and started actions require matchin
   const { controller } = setup(); await init(controller);
   const host = new Socket(); const guest = new Socket(); controller.registerSocket(host); controller.registerSocket(guest);
   await controller.message(host, envelope("EVENT_JOIN", "host", joinPayload("Host")));
-  await controller.message(guest, envelope("EVENT_JOIN", "guest", joinPayload("Guest", "inf-notebook")));
+  await controller.message(guest, envelope("EVENT_JOIN", "guest", joinPayload("Guest", "daken_counter_v3")));
   await controller.message(guest, envelope("EVENT_ACTION", "guest", { action: "KICK", request_id: "guest-kick", generation: 1, target_player_id: "host" }));
   assert.equal(guest.sent.at(-1).type, "EVENT_ERROR");
   await controller.message(host, envelope("EVENT_ACTION", "host", { action: "KICK", request_id: "host-kick", generation: 1, target_player_id: "guest" }));
   assert.equal(host.sent.filter((entry) => entry.type === "EVENT_ACTION_ACK").at(-1).payload.request_id, "host-kick");
-  const guest2 = new Socket(); controller.registerSocket(guest2); await controller.message(guest2, envelope("EVENT_JOIN", "guest-2", joinPayload("Guest2", "inf-notebook")));
+  const guest2 = new Socket(); controller.registerSocket(guest2); await controller.message(guest2, envelope("EVENT_JOIN", "guest-2", joinPayload("Guest2", "daken_counter_v3")));
   await controller.message(host, envelope("EVENT_ACTION", "host", { action: "START_EVENT", request_id: "start-event-id", generation: 1 }));
   const eventId = host.sent.filter((entry) => entry.type === "EVENT_STATE").at(-1).payload.event_room_snapshot.event_id;
   const samples = [
@@ -344,7 +344,7 @@ async function playingHarness() {
   harness.state.sockets = [host, ...guests];
   for (const [socket, id] of [[host, "host"], [guests[0], "p1"], [guests[1], "p2"]]) {
     harness.controller.registerSocket(socket);
-    await harness.controller.message(socket, envelope("EVENT_JOIN", id, joinPayload(id, id === "host" ? undefined : "inf-notebook")));
+    await harness.controller.message(socket, envelope("EVENT_JOIN", id, joinPayload(id, id === "host" ? undefined : "daken_counter_v3")));
   }
   const act = async (socket, id, payload) => harness.controller.message(socket, envelope("EVENT_ACTION", id, payload));
   await act(host, "host", { action: "START_EVENT", request_id: "start", generation: 1 });
@@ -411,6 +411,21 @@ test("EVENT_JOIN rejects protocol1 and unknown protocols before any accepted sta
   }
 });
 
+test("EVENT_JOIN rejects outdated clients and deprecated sources before exposing a snapshot", async () => {
+  const { controller, storage } = setup(); await init(controller);
+  const before = structuredClone(storage.values.get(EVENT_ROOM_RECORD_STORAGE_KEY));
+  for (const [version, source, reason] of [
+    ["1.5.0", "daken_counter_v3", "EVENT_JOIN_REJECTED"],
+    ["2.0.0", "inf-notebook", "SOURCE_DEPRECATED"],
+    ["2.0.0", "reflux", "SOURCE_DEPRECATED"],
+  ]) {
+    const socket = new Socket();
+    await controller.message(socket, envelope("EVENT_JOIN", "guest", { ...joinPayload("Guest", source), client_version: version }));
+    assert.deepEqual(socket.sent.map(({ type, payload }) => [type, payload.code]), [["EVENT_ERROR", reason]]);
+    assert.deepEqual(storage.values.get(EVENT_ROOM_RECORD_STORAGE_KEY), before);
+  }
+});
+
 test("removed SET_READY is rejected without a mutation or ACK", async () => {
   const { controller, storage } = setup(); await init(controller);
   const host = new Socket(); controller.registerSocket(host);
@@ -441,9 +456,9 @@ test("all unpublished channels remain private through ACK/error/read/reJOIN/hibe
     assert.deepEqual(socket.sent.at(-1).payload.rounds, []);
   }
   const reconnect = new Socket(); h.controller.registerSocket(reconnect);
-  await h.controller.message(reconnect, envelope("EVENT_JOIN", "p1", joinPayload("p1", "inf-notebook")));
+  await h.controller.message(reconnect, envelope("EVENT_JOIN", "p1", joinPayload("p1", "daken_counter_v3")));
   h.state.sockets = [h.host, reconnect, h.guests[1]];
-  const restarted = new EventRoomController(h.state, { HOST_EVENT_ACCEPT_NEW: "false", MIN_SUPPORTED_CLIENT_VERSION: "1.4.0" });
+  const restarted = new EventRoomController(h.state, { HOST_EVENT_ACCEPT_NEW: "false", MIN_SUPPORTED_CLIENT_VERSION: "2.0.0" });
   await restarted.restore(h.storage.values.get(EVENT_ROOM_RECORD_STORAGE_KEY));
   await restarted.message(reconnect, envelope("EVENT_ACTION", "p1", { ...context, action: "STATE_GET", request_id: "restore-state" }));
   assert.equal(reconnect.sent.at(-1).payload.event_room_snapshot.participants.find((p) => p.player_id === "p1").round_status, "SUBMITTED");
@@ -468,7 +483,7 @@ for (const elapsed of [299999, 300000, 300001]) {
     await h.act(h.guests[0], "p1", { action: "SUBMIT", request_id: "p1", generation: 1, event_id: h.snapshot.event_id, round_id: h.snapshot.current_round_id, observed_key: h.snapshot.selected_chart.expected_key, metric_value: 314159 });
     await h.act(h.guests[1], "p2", { action: "SUBMIT", request_id: "p2", generation: 1, event_id: h.snapshot.event_id, round_id: h.snapshot.current_round_id, observed_key: h.snapshot.selected_chart.expected_key, metric_value: 271828 });
     t.mock.timers.setTime(base + elapsed);
-    const restarted = new EventRoomController(h.state, { HOST_EVENT_ACCEPT_NEW: "false", MIN_SUPPORTED_CLIENT_VERSION: "1.4.0" });
+    const restarted = new EventRoomController(h.state, { HOST_EVENT_ACCEPT_NEW: "false", MIN_SUPPORTED_CLIENT_VERSION: "2.0.0" });
     await restarted.restore(h.storage.values.get(EVENT_ROOM_RECORD_STORAGE_KEY));
     const host = new Socket(); restarted.registerSocket(host);
     await restarted.message(host, envelope("EVENT_JOIN", "host", joinPayload("Host")));

@@ -1,4 +1,5 @@
 import {
+  SOURCE_TYPES,
   EVENT_MAX_PLAYERS,
   HOST_EVENT_DISCONNECT_GRACE_SECONDS,
   HOST_EVENT_MISSCOUNT_ABSENT_VALUE,
@@ -273,7 +274,7 @@ function isParticipant(value: unknown): value is EventParticipantRecord {
     typeof value.player_id === "string" &&
     typeof value.display_name === "string" &&
     ["CONNECTED", "DISCONNECTED", "LEFT", "KICKED"].includes(String(value.connection_state)) &&
-    ["inf_daken_counter", "inf-notebook", "daken_counter_v3", "reflux"].includes(String(value.source)) &&
+    SOURCE_TYPES.some((source) => source === value.source) &&
     typeof value.song_unlocks.bit_unlocked === "boolean" &&
     typeof value.song_unlocks.djp_unlocked === "boolean" &&
     typeof value.song_unlocks.allow_leggendaria === "boolean" &&
@@ -640,6 +641,9 @@ export class EventRoomState {
 
   join(input: EventParticipantJoinInput): EventStateResult {
     this.assertInitialized();
+    if (input.source !== undefined && input.source !== "daken_counter_v3") {
+      return { ok: false, reason: "SOURCE_DEPRECATED" };
+    }
     if (this.expireHostDeadline(input.now)) return { ok: false, reason: "HOST_DISCONNECTED" };
     if (this.phase === "CLOSED" || this.endedAt !== null) return { ok: false, reason: "EVENT_ENDED" };
 

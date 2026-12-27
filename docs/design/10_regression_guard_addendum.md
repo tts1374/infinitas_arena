@@ -19,7 +19,7 @@
 - `reflux`
 
 ### 1.2 運用プロファイル
-- Phase 3 の新クライアントは `daken_counter_v3` 固定。Phase 4 まで Worker は v1.4.0 / v1.5.0 の `inf-notebook` / `reflux` の入室と提出を受理する。保存済みの source 値も引き続き読み込む。
+- v2.0.0 から通常ルームと開催の入室は `daken_counter_v3` に限定する。保存・復元では旧 source 値を維持し、切替前の対戦で進行中の確定結果提出は従来どおり処理する。
 - ルーム参加中の source 変更は禁止。
 - `inf_daken_counter` は legacy/deprecated とし、運用有効化しない構成では `ROOM_JOIN` を拒否できる。
 - legacy source の有効/無効を切り替える場合は、`02/03/06/07` と `QUALITY.md` を同一PRで更新する。
@@ -78,12 +78,14 @@
 - `CloseReason` 変更: `01/02/07` + client 表示仕様
 - `RESULT_READY` 変更: `02/03` + shared 型 + worker/client 利用箇所
 
-## 6. 通常ルームの参加上限と旧観戦セッションの互換（Issue #277）
+## 6. 通常ルームの参加上限とライブスコア（Issue #277・#280）
 
 - 通常ルームはホストを含めプレイヤー最大4人。各ルームの `max_players` は `2 | 3 | 4` とする。
-- `ROOM_JOIN.payload.session_kind` の既定は `PLAYER`。観戦要求は `ROOM_JOIN_REJECTED`（`reason="SPECTATOR_DISABLED"`）を返し、参加枠を割り当てず、snapshot を送らない。
-- 最小対応クライアント版は `1.4.0`。v1.4.0 / v1.5.0 のプレイヤー入室・再接続・`STATE_GET`・`PING` を維持する。
-- v2.0.0 切替（Phase 4）まで、旧観戦要求の型と既存 WS セッションの復元互換を保持する。復元された旧観戦セッションは `settings.join_code=null` の snapshot のみ受け取り、操作系メッセージは `INVALID_STATE` で拒否される。
+- `ROOM_JOIN.payload.session_kind` の既定は `PLAYER`。旧観戦要求は `INVALID_JOIN_PAYLOAD` で拒否し、旧観戦接続属性は復元時に未入室として扱う。
+- v2.0.0 クライアントを先に配布し、旧クライアントの進行中対戦の終了後に Worker の最小対応版を `2.0.0` に切り替える。通常・開催の保存スキーマは維持する。
+- `LIVE_SCORE_UPDATE` は通常ルームの現在の参加ソケット・ラウンド・世代だけを対象に即時中継する。 `ws.recv`、重複排除、期限処理、状態の更新、Storage 書込を経ない。
+- Client は双方の最新経過時間の小さい方でスコアを線形補間して点差を計算する。開始差は各観測の受信時刻と経過時間から推定するため、通信と観測の遅れを含む。取得停止・プレー中の5秒無更新ではライブ値を消し、正常終了の有効値は確定受理かラウンド終了まで暫定表示する。
+- 最終結果・勝敗・統計・履歴は DO が受理した確定結果を使用する。
 
 ## 7. Host開催の分離契約（Issue #188）
 
@@ -96,9 +98,9 @@
 | 保存 | 通常room record/archive/stats | 別keyのevent record、別event history schema |
 | lobby | 既存条件で公開 | PRIVATE固定、LobbyDirectory/auto-match/share非掲載 |
 
-- `PLAYING`中の開催message、snapshot、再接続、ACK、ERROR、debug、RESULTS取得には未確定metric/source/rankを含めない。内部提出型と公開結果型を分離する。
-- 旧clientの通常対戦は新serverで維持する。旧clientの開催入室はsnapshot前に拒否する。新clientは旧server/未知capabilitiesで開催だけを無効にする。
-- 開催のReady撤去・START_ROUNDの意味変更はbreaking。protocol2/live snapshot2/DO record2/history2を同一変更で固定し、通常protocol/最低client版/通常Readyを維持する。capabilities/HTTP create/WS join/client支持判定はprotocol2に厳格一致し、未知snapshotを新方式でrenderしない。開催SET_READY/readyを残して自動trueにする代替は採らない。
+- `PLAYING`中の開催message、snapshot、再接続、ACK、ERROR、debug、RESULTS取得には未確定metric/source/rankを含めない。内部提出型と公開結果型を分離する。開催の `LIVE_SCORE_UPDATE` は期限処理や保存の前に破棄し、専任・兼任Hostにも中継しない。Client は開催参加中にライブスコアを送信・保持しない。
+- v2.0.0 未満の通常・開催の新規入室とソケット再接続は snapshot を送る前に拒否する。新clientは旧server/未知capabilitiesで開催だけを無効にする。
+- 開催のReady撤去・START_ROUNDの意味変更はbreaking。protocol2/live snapshot2/DO record2/history2を同一変更で固定し、通常Readyを維持する。capabilities/HTTP create/WS join/client支持判定はprotocol2に厳格一致し、未知snapshotを新方式でrenderしない。開催SET_READY/readyを残して自動trueにする代替は採らない。
 - `room_kind`欠落recordは通常として従来hydrateする。event recordを通常roomへhydrateせず、不正event recordは`ROOM_STATE_LOST`とする。ローカルpartial履歴は受信済み表示用であり、server確定結果や再開の代用にしない。
 - 開催は既存`ROOM_DO` bindingを使い、新binding/migrationを追加しない。通常recordと開催recordのstorage keyを分ける。
 - Hostの300秒期限は絶対時刻で保持し、再接続試行、alarm、再起動で延長しない。保存成功前にACK/公開しない。

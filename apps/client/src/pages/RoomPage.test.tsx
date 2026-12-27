@@ -29,8 +29,8 @@ function renderScenario(
   }
 }
 
-test("ARENA の対戦カードは結果待ち、確定、スキップ、タイムアウトを区別する", () => {
-  const labels = ["結果待ち", "確定済み", "スキップ", "タイムアウト"];
+test("ARENA のライブスコアは開始待ち、確定、スキップ、タイムアウトを区別する", () => {
+  const labels = ["開始待ち", "✓ 確定", "スキップ", "タイムアウト"];
   const markup = renderScenario("arena-playing", (snapshot) => {
     const currentRound = snapshot.current_round;
     const entry = currentRound?.confirmed[0];
@@ -44,6 +44,7 @@ test("ARENA の対戦カードは結果待ち、確定、スキップ、タイ�
     return { ...snapshot, current_round: { ...currentRound, confirmed } };
   });
   for (const label of labels) assert.ok(markup.includes(`>${label}<`), label);
+  assert.match(markup, /aria-label="EX SCORE ライブスコア"/);
   assert.match(markup, /IN PLAY/);
   assert.doesNotMatch(markup, />(?:UNCONFIRMED|PLAYED|SKIPPED|TIMEOUT)</);
 });
@@ -59,8 +60,8 @@ test("BPL は選曲の残り時間とプレイヤーの結果名を表示する"
       settings: { ...snapshot.settings, win_metric: "MISSCOUNT" },
     };
   });
-  assert.match(markup, /MUSIC SELECT.*>6<.*>sec<.*開始まであと少し/);
-  assert.match(markup, />確定済み<.*>BP<.*>結果待ち</);
+  assert.match(markup, /MUSIC SELECT.*>6<span>sec<.*開始まであと少し/);
+  assert.match(markup, /aria-label="BP ライブスコア".*>✓ 確定<.*>開始待ち</);
   assert.doesNotMatch(markup, /TIME SYNC BEEP|>(?:UNCONFIRMED|PLAYED|MISS COUNT)</);
 });
 

@@ -32,7 +32,7 @@ class Socket {
 function createHarness(settings) {
   const storage = new Storage();
   const durableState = { storage, sockets: [], getWebSockets() { return this.sockets; } };
-  const controller = new EventRoomController(durableState, { HOST_EVENT_ACCEPT_NEW: "true", MIN_SUPPORTED_CLIENT_VERSION: "1.4.0" });
+  const controller = new EventRoomController(durableState, { HOST_EVENT_ACCEPT_NEW: "true", MIN_SUPPORTED_CLIENT_VERSION: "2.0.0" });
   return { controller, storage, settings };
 }
 
@@ -55,7 +55,7 @@ async function initialize(harness) {
 }
 
 class ProtocolClient {
-  constructor(harness, playerId, source = "inf-notebook") {
+  constructor(harness, playerId, source = "daken_counter_v3") {
     this.harness = harness;
     this.playerId = playerId;
     this.source = source;
@@ -66,7 +66,7 @@ class ProtocolClient {
   async join() {
     const payload = {
       host_event_protocol: 2,
-      client_version: "1.4.0",
+      client_version: "2.0.0",
       join_code: JOIN_CODE,
       display_name: this.playerId,
       ...(this.source === null ? {} : { source: this.source, song_unlocks: UNLOCKS }),
@@ -127,7 +127,7 @@ async function selectAndStart(host, players, chart) {
   return host.snapshot();
 }
 
-test("CASUAL two-round protocol clients keep scores private, auto-finalize, advance, and recover Host disconnect", async () => {
+test("CASUAL two-round protocol clients keep scores private, auto-finalize, advance, and recover Host disconnect", async (t) => {
   const harness = createHarness(fixture.casual);
   await initialize(harness);
   const host = new ProtocolClient(harness, "host", null);
@@ -138,6 +138,16 @@ test("CASUAL two-round protocol clients keep scores private, auto-finalize, adva
   const chart = await firstChart(harness.controller);
 
   let snapshot = await selectAndStart(host, players, chart);
+  const sentCounts = [host, ...players].map(({ socket }) => socket.sent.length);
+  const put = t.mock.method(harness.storage, "put");
+  const setAlarm = t.mock.method(harness.storage, "setAlarm");
+  await players[0].send("LIVE_SCORE_UPDATE", {
+    round_index: 0, generation: snapshot.generation, elapsed_ms: 750, ex_score: 55_555, bp: 1,
+  });
+  await players[0].send("LIVE_SCORE_UPDATE", null);
+  assert.deepEqual([host, ...players].map(({ socket }) => socket.sent.length), sentCounts);
+  assert.equal(put.mock.callCount(), 0);
+  assert.equal(setAlarm.mock.callCount(), 0);
   await players[0].action("SUBMIT", { round_id: snapshot.current_round_id, observed_key: snapshot.selected_chart.expected_key, metric_value: fixture.casual.round_metrics[0][0] });
   assert.equal(JSON.stringify(host.snapshot()).includes(String(fixture.casual.round_metrics[0][0])), false, "unfinalized score leaked to Host");
   await players[1].action("SKIP", { round_id: snapshot.current_round_id });
@@ -196,13 +206,13 @@ test("capacity integration supports 20 participants with a dedicated Host and 19
   for (const hostPlays of [false, true]) {
     const harness = createHarness({ event_type: "CASUAL", host_plays: hostPlays });
     await initialize(harness);
-    const host = new ProtocolClient(harness, "host", hostPlays ? "inf-notebook" : null);
+    const host = new ProtocolClient(harness, "host", hostPlays ? "daken_counter_v3" : null);
     await host.join();
     const playerCount = hostPlays ? EVENT_MAX_PLAYERS - 1 : EVENT_MAX_PLAYERS;
     for (let index = 0; index < playerCount; index += 1) await new ProtocolClient(harness, `p-${hostPlays}-${index}`).join();
     assert.equal(host.snapshot().participants.length, EVENT_MAX_PLAYERS);
     const overflow = new ProtocolClient(harness, `overflow-${hostPlays}`);
-    await overflow.send("EVENT_JOIN", { host_event_protocol: 2, client_version: "1.4.0", join_code: JOIN_CODE, display_name: "Overflow", source: "inf-notebook", song_unlocks: UNLOCKS });
+    await overflow.send("EVENT_JOIN", { host_event_protocol: 2, client_version: "2.0.0", join_code: JOIN_CODE, display_name: "Overflow", source: "daken_counter_v3", song_unlocks: UNLOCKS });
     assert.equal(overflow.last("EVENT_ERROR").payload.code, "ROOM_FULL");
   }
 });
@@ -252,7 +262,7 @@ test("protocol 1 cannot JOIN protocol 2 and deprecated event Ready is rejected",
   const harness = createHarness(fixture.casual);
   await initialize(harness);
   const old = new ProtocolClient(harness, "old");
-  await old.send("EVENT_JOIN", { host_event_protocol: 1, client_version: "1.4.0", join_code: JOIN_CODE, display_name: "Old", source: "inf-notebook", song_unlocks: UNLOCKS });
+  await old.send("EVENT_JOIN", { host_event_protocol: 1, client_version: "2.0.0", join_code: JOIN_CODE, display_name: "Old", source: "daken_counter_v3", song_unlocks: UNLOCKS });
   assert.ok(old.last("EVENT_ERROR"));
   assert.equal(old.last("EVENT_JOIN_ACCEPTED"), undefined);
   const host = new ProtocolClient(harness, "host", null);

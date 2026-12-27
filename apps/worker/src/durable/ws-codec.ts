@@ -4,6 +4,7 @@ import { isRecord } from "../utils/validation";
 export interface DecodeClientMessageFailure {
   ok: false;
   error: string;
+  ignore?: boolean;
 }
 
 export interface DecodeClientMessageSuccess {
@@ -48,6 +49,7 @@ export function decodeClientMessage(rawData: string): DecodeClientMessageResult 
     return {
       ok: false,
       error: "Message does not match envelope schema.",
+      ...(messageType === "LIVE_SCORE_UPDATE" ? { ignore: true } : {}),
     };
   }
 

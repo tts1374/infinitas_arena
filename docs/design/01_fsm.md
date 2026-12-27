@@ -99,7 +99,7 @@
 
 ## 6. LOBBY（参加・設定閲覧）
 - 参加/退出は自由（最大 `max_players`）
-- 観戦入室はルーム状態にかかわらず受け付けない。旧クライアントへの応答と既存接続の復元は `02_ws_protocol.md` を参照する。
+- 通常ルームの入室はプレイヤーに限定する。v2.0.0 の入室条件と旧接続属性の扱いは `02_ws_protocol.md` を参照する。
 - ready 管理は `LOBBY` の内部状態として扱う
 - 全員が `ready=true` になって初めて `START_MATCH` 条件を満たせる
 - ホスト自身も `ready=true` 必須
@@ -149,6 +149,8 @@
   - `chart_id` が確定できる場合は優先し、欠落時は従来キーで後方互換運用する
 
 ## 9. PLAYING（ラウンド進行）
+
+通常ルームのライブスコアは現行ラウンドと世代に対する一時的な表示情報とする。受信で FSM、期限、提出状況や集計を更新しない。勝敗は確定結果で決める。開催ではライブスコアを中継しない。
 ### 9.1 ラウンド確定状態（PlayerRoundState）
 各ラウンドで各プレイヤーは次のいずれかに到達したら確定:
 - `PLAYED`（リザルト採用）
@@ -270,7 +272,7 @@
 
 ## 12. Host開催モード（Issue #188）
 
-本節は `room_kind=HOST_EVENT` 専用であり、前節までの通常ARENA/BPL/BPL4の人数、FSM、TTL、自動進行、成績を変更しない。開催は `event_type=CASUAL|TOURNAMENT`、`event_name`、`host_plays:boolean` を作成時に固定し、`PRIVATE` のみとする。`event_name`の入力契約は通常`room_comment`と同じく空欄可・最大80文字・改行不可で、保存時に自動trimしない。表示時はtrim後が空なら開催タイプとプレースタイルから規定名を生成する。プレー参加者は最大20人で、兼任Hostは人数に含み、専任Hostは別枠とする。開催は `LobbyDirectoryDO`、自動マッチ、公開募集、spectatorへ登録しない。
+本節は `room_kind=HOST_EVENT` 専用であり、前節までの通常ARENA/BPL/BPL4の人数、FSM、TTL、自動進行、成績を変更しない。開催は `event_type=CASUAL|TOURNAMENT`、`event_name`、`host_plays:boolean` を作成時に固定し、`PRIVATE` のみとする。`event_name`の入力契約は通常`room_comment`と同じく空欄可・最大80文字・改行不可で、保存時に自動trimしない。表示時はtrim後が空なら開催タイプとプレースタイルから規定名を生成する。プレー参加者は最大20人で、兼任Hostは人数に含み、専任Hostは別枠とする。開催は `LobbyDirectoryDO`、自動マッチ、公開募集へ登録しない。
 
 ### 12.1 状態と集合
 

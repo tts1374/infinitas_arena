@@ -85,6 +85,7 @@ import {
 } from "../services/voice-announcer";
 import { openExternalUrl } from "../services/tauri-bridge";
 import { roomStore, useRoomStore, type RoomConnectionStatus } from "../stores/room-store";
+import { RoomLiveScore } from "../components/RoomLiveScore";
 import { isVoicePlaybackEnabled, useSettingsStore } from "../stores/settings-store";
 import { formatDateTime, stringifyJson } from "../utils/format";
 
@@ -2596,6 +2597,11 @@ export function RoomPage() {
 
       roomStore.skipSelf(currentRound.round_index, "OTHER");
     };
+    const playingContent = snapshot.room_state === "PLAYING" && currentRound && orderedPlayers.length > 0 ? (
+      <RoomLiveScore players={orderedPlayers} selfId={selfActualPlayerId} isBpl={isBpl}
+        chartNotes={currentResolvedChart?.notes ?? null}
+        onSkip={() => { if (selfMockPlayerId !== null) onMockSkip(selfMockPlayerId); }} />
+    ) : null;
     const onPrimaryRoomAction = () => {
       if (snapshot.room_state !== "LOBBY") {
         return;
@@ -2710,7 +2716,7 @@ export function RoomPage() {
         roundPickerNames: bplRoundPickerNames,
       });
 
-      return <RoomBPLPresentational {...controlledProps} />;
+      return <RoomBPLPresentational {...controlledProps} playingContent={playingContent} playingMatchInfo={arenaMatchInfoItems} />;
     }
 
     const arenaRoomStatus: RoomArenaControlledState["roomStatus"] =
@@ -2802,7 +2808,7 @@ export function RoomPage() {
       onToggleReady: onPrimaryRoomAction,
     });
 
-    return <RoomArenaPresentational {...controlledProps} />;
+    return <RoomArenaPresentational {...controlledProps} playingContent={playingContent} />;
   })();
 
   return (

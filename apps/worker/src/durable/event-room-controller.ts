@@ -5,7 +5,6 @@ import {
   HOST_EVENT_PROTOCOL,
   HOST_EVENT_RESULTS_PAGE_SIZE,
   LEVEL_FILTERS,
-  SOURCE_TYPES,
   type ClientMessage,
   type EventJoinPayload,
   type EventRoomAction,
@@ -159,11 +158,15 @@ export class EventRoomController {
   }
 
   async message(socket: WebSocket, raw: string | ArrayBuffer | ArrayBufferView): Promise<void> {
-    const session = this.sessions.get(socket) ?? (this.registerSocket(socket), this.sessions.get(socket)!);
     if (typeof raw !== "string") return this.error(socket, "INVALID_MESSAGE", "Only text messages are supported.");
     const decoded = decodeClientMessage(raw);
-    if (!decoded.ok) return this.error(socket, "INVALID_MESSAGE", decoded.error);
+    if (!decoded.ok) {
+      if (!decoded.ignore) this.error(socket, "INVALID_MESSAGE", decoded.error);
+      return;
+    }
     const message = decoded.message;
+    if (message.type === "LIVE_SCORE_UPDATE") return;
+    const session = this.sessions.get(socket) ?? (this.registerSocket(socket), this.sessions.get(socket)!);
     if (!nonEmpty(message.client_msg_id) || !nonEmpty(message.player_id) || !nonEmpty(message.room_id)) {
       return this.error(socket, "INVALID_MESSAGE", "Envelope identifiers must not be empty.");
     }
@@ -260,11 +263,16 @@ export class EventRoomController {
   private async join(session: Session, message: ClientMessage<"EVENT_JOIN">): Promise<void> {
     if (session.playerId !== null) return this.error(session.socket, "ALREADY_JOINED", "Socket already joined.");
     const payload = message.payload as EventJoinPayload;
-    const source = asEnumValue(payload.source, SOURCE_TYPES);
+    const { source } = payload;
+    if (source !== undefined && source !== "daken_counter_v3") {
+      return typeof source === "string"
+        ? this.error(session.socket, "SOURCE_DEPRECATED", "An updated score source is required.")
+        : this.error(session.socket, "EVENT_JOIN_REJECTED", "Invalid EVENT_JOIN.");
+    }
     if (payload.host_event_protocol !== HOST_EVENT_PROTOCOL || typeof payload.client_version !== "string" ||
         !supportedEventClientVersion(payload.client_version, this.env.MIN_SUPPORTED_CLIENT_VERSION) ||
         typeof payload.join_code !== "string" || typeof payload.display_name !== "string" || payload.display_name.trim().length === 0 ||
-        (payload.source !== undefined && source === undefined) || payload.join_code.toUpperCase() !== this.stateMachine.toSnapshot().settings.join_code) {
+        payload.join_code.toUpperCase() !== this.stateMachine.toSnapshot().settings.join_code) {
       return this.error(session.socket, "EVENT_JOIN_REJECTED", "Invalid EVENT_JOIN.");
     }
     const unlocks = payload.song_unlocks === undefined ? undefined : parseUnlocks(payload.song_unlocks);

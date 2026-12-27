@@ -1,5 +1,6 @@
 @import "tailwindcss";
 @import "./tailwind-compat.css";
+@import "./components/room-live-score.css";
 
 @layer base {
   body {

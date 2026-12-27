@@ -17,25 +17,25 @@ export interface GenerationPayload {
 
 export interface RequestIdWithGenerationPayload extends RequestIdPayload, GenerationPayload {}
 
-export type RoomJoinSessionKind = "PLAYER" | "SPECTATOR";
-
-interface BaseRoomJoinPayload {
+export interface RoomJoinPayload {
   join_code?: string;
   client_version?: string;
   client_capabilities?: JsonObject;
-}
-
-export interface PlayerRoomJoinPayload extends BaseRoomJoinPayload {
   session_kind?: "PLAYER";
   display_name: string;
   source: SourceType;
 }
 
-export interface SpectatorRoomJoinPayload extends BaseRoomJoinPayload {
-  session_kind: "SPECTATOR";
+export interface LiveScoreUpdatePayload extends GenerationPayload {
+  round_index: number;
+  elapsed_ms: number;
+  ex_score: number;
+  bp: number;
+  notes_judged?: number;
+  notes?: number;
+  active?: boolean;
+  valid?: boolean;
 }
-
-export type RoomJoinPayload = PlayerRoomJoinPayload | SpectatorRoomJoinPayload;
 
 export interface ReadySetPayload extends GenerationPayload {
   ready: boolean;
@@ -81,6 +81,7 @@ export interface ClientMessagePayloadMap {
   QUICK_CHAT_POST: QuickChatPostPayload;
   PICK_SUBMIT: PickSubmitPayload;
   RESULT_SUBMIT: ResultSubmitPayload;
+  LIVE_SCORE_UPDATE: LiveScoreUpdatePayload;
   SKIP_SELF: SkipPayload;
   SKIP_HOST_ASSIGN: SkipHostAssignPayload;
   FORCE_ADVANCE: RequestIdPayload;

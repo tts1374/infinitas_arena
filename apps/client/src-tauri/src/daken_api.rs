@@ -175,7 +175,9 @@ async fn reconnect(port: u16, revision: &str, connection: &mut u64, emit: &impl 
             let mut first_note = FirstNote::default();
             let mut first_result = true;
             let mut first_screen = true;
+            let mut pending_start = None;
             let mut pending_play = None;
+            let mut play_is_usable = false;
             let connected_at = time::Instant::now();
             let mut tick = time::interval_at(connected_at + PLAY_INTERVAL, PLAY_INTERVAL);
             tick.set_missed_tick_behavior(time::MissedTickBehavior::Skip);
@@ -183,7 +185,7 @@ async fn reconnect(port: u16, revision: &str, connection: &mut u64, emit: &impl 
                 tokio::select! {
                     biased;
                     _ = tick.tick() => {
-                        if let Some(update) = pending_play.take() {
+                        if let Some(update) = pending_start.take().or_else(|| pending_play.take()) {
                             emit(Event::Play(update));
                         }
                     }
@@ -193,10 +195,34 @@ async fn reconnect(port: u16, revision: &str, connection: &mut u64, emit: &impl 
                                 let Ok(envelope) = serde_json::from_str::<Envelope>(&text) else { continue };
                                 if envelope.version != 1 || !envelope.data.is_object() { continue; }
                                 match envelope.topic.as_str() {
-                                    "play" => pending_play = Some(PlayUpdate {
-                                        revision: revision.into(), connection: *connection,
-                                        first_note_at_ms: first_note.observe(&envelope), envelope,
-                                    }),
+                                    "play" => {
+                                        let previous_start = first_note.at_ms;
+                                        let first_note_at_ms = first_note.observe(&envelope);
+                                        let usable = envelope.data["active"].as_bool() == Some(true)
+                                            && envelope.data["valid"].as_bool() == Some(true);
+                                        let update = PlayUpdate {
+                                            revision: revision.into(), connection: *connection,
+                                            first_note_at_ms, envelope,
+                                        };
+                                        if !usable {
+                                            pending_start = None;
+                                            pending_play = None;
+                                            let finished = update.envelope.data["active"].as_bool()
+                                                == Some(false)
+                                                && update.envelope.data["valid"].as_bool() == Some(true)
+                                                && first_note_at_ms.is_some();
+                                            if play_is_usable || finished {
+                                                emit(Event::Play(update));
+                                            }
+                                        } else if first_note_at_ms.is_some() && previous_start != first_note_at_ms {
+                                            // Preserve the sample at the origin even if a newer sample arrives before the tick.
+                                            pending_start = Some(update);
+                                            pending_play = None;
+                                        } else {
+                                            pending_play = Some(update);
+                                        }
+                                        play_is_usable = usable;
+                                    }
                                     "result" => {
                                         let snapshot = std::mem::take(&mut first_result);
                                         if envelope.data["status"] == "confirmed" {

@@ -2,8 +2,8 @@
 
 ## 0. 対応範囲
 
-- Phase 3 の新クライアントは打鍵カウンタv3（ローカル API v1）を使用する。
-- Worker は Phase 4 まで v1.4.0 / v1.5.0 のリザルト手帳・Reflux による入室および提出を従来の条件で受理する。`inf_daken_counter` の既存拒否方針も維持する。
+- v2.0.0 のクライアントは打鍵カウンタv3（ローカル API v1）を使用する。
+- Worker は通常ルーム・開催への入室で打鍵カウンタv3 のみ受理する。
 - ファイル監視を使った過去の対戦・統計・開催履歴は保存時の source として読み込める。
 
 ## 1. 共通方針
@@ -59,7 +59,12 @@
 - Tauri の Rust 側から `ws://127.0.0.1:{port}/api/v1?topics=play,result,screen`（既定 `8769`）へ `Origin` 無しで接続する。切断時は指数バックオフで再接続する
 
 受信:
-- `screen` と `result.data.status == "confirmed"` はすぐ通知する。`play` は最新値を 750 ms 間隔で通知し、有効な累積判定（PG/GR/GD/BD/PR）が最初に増えた観測時刻を保持する
+- `screen` と `result.data.status == "confirmed"` はすぐ通知する。`play` は 750 ms 間隔で通知する。有効な累積判定（PG/GR/GD/BD/PR）が最初に増えた観測時刻とサンプルを保持し、後続値は最新値に集約する。停止・無効化は間引きを待たず通知する
+
+ライブスコア:
+- 通常ルームの現行ラウンドにひもづく `active && valid` のプレーから EX SCORE、BP、取得可能なら PG/GR/GD/BD/PR の合計を送信する。最初の判定の観測時刻を経過時間 0 とし、同じ値の反復送信は省く。
+- `active=false && valid=true` の曲終了フレームの EX SCORE / BP は即時中継する。取得不可、`valid=false`、切断ではライブ表示を停止する。同一ラウンドでも古い接続の初回判定時刻を復元できないプレーは、新しいプレーとしてライブ中継しない。[開発者向けローカル API v1](https://github.com/dj-kata/inf_daken_counter_obsw/blob/main/docs/developer-api.md#play)
+- 開催への参加中はライブ中継を行わず、確定リザルトの取込だけを使用する。
 
 採用:
 - PLAYING 中に観測したプレーをセッション・プレー ID で確定リザルトと対応づける。接続直後の再送や、プレーとの対応が確認できない結果は提出しない。対戦中の接続不可と映像の取得不可は `SOURCE_UNAVAILABLE` で知らせる

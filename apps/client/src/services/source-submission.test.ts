@@ -37,7 +37,7 @@ test("normal SOURCE_UNAVAILABLE points to SKIP and preserves the active round an
   globalThis.WebSocket = Socket as unknown as typeof WebSocket;
   try {
     settingsStore.save({ ...scenario.settings, displayName: "TEST" });
-    assert.equal(roomStore.connect({ roomId: scenario.room.roomId!, joinCode: scenario.room.joinCode }, { ...scenario.settings, displayName: "TEST", source: "reflux" }), true);
+    assert.equal(roomStore.connect({ roomId: scenario.room.roomId!, joinCode: scenario.room.joinCode }, { ...scenario.settings, displayName: "TEST", source: "daken_counter_v3" }), true);
     await Promise.resolve();
     const socket = Socket.latest;
     socket.receive("ROOM_JOIN_ACCEPTED", { room_state_snapshot: snapshot });

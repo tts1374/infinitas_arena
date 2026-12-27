@@ -11,6 +11,7 @@ import {
   ROOM_RECREATE_WINDOW_MINUTES,
   SKIP_REASONS,
   SOURCE_TYPES,
+  type RoomJoinAcceptedSessionRole,
   WIN_METRICS,
   type ClientMessage,
   type ErrorCode,
@@ -41,8 +42,7 @@ import { workerChartMaster } from "../master/chart-master";
 import { EVENT_ROOM_RECORD_STORAGE_KEY, EventRoomController } from "./event-room-controller";
 import type { EventRoomStatePersistenceRecord } from "./event-room-state";
 
-type RoomSocketRole = "HOST" | "PLAYER" | "SPECTATOR";
-type JoinAcceptedSessionRole = "HOST" | "PLAYER" | "SPECTATOR";
+type RoomSocketRole = RoomJoinAcceptedSessionRole;
 
 type RoomSocketAttachment = {
   playerId: string | null;
@@ -93,13 +93,11 @@ const REQUEST_ID_LOG_LIMIT = 300;
 const OPEN_WEBSOCKET_STATE = 1;
 const SWITCHING_PROTOCOLS_STATUS = 101;
 const ROOM_RECORD_STORAGE_KEY = "room-record";
-const DEFAULT_MIN_SUPPORTED_CLIENT_VERSION = "1.4.0";
+const DEFAULT_MIN_SUPPORTED_CLIENT_VERSION = "2.0.0";
 const CLIENT_VERSION_UNSUPPORTED_REASON = "CLIENT_VERSION_UNSUPPORTED";
 const CLIENT_VERSION_PATTERN = /^v?(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
 const ROOM_RECREATE_WINDOW_MS = ROOM_RECREATE_WINDOW_MINUTES * 60_000;
 const ROOM_STATE_CHANGED_ERROR_MESSAGE = "部屋の状態が変わりました。一覧に戻ってください。";
-const SPECTATOR_READ_ONLY_ERROR_MESSAGE = "Spectator sessions are read-only.";
-const ROOM_JOIN_SESSION_KINDS = ["PLAYER", "SPECTATOR"] as const;
 
 interface ParsedClientVersion {
   major: number;
@@ -399,22 +397,13 @@ function parseRecreateInput(payload: unknown): ParsedRecreateInput | null {
   };
 }
 
-interface ParsedPlayerJoinPayload {
-  session_kind: "PLAYER";
+interface ParsedRoomJoinPayload {
   display_name: string;
-  source: RoomStateSnapshot["players"][number]["source"];
+  source: string;
   join_code?: string;
   client_version?: string;
   song_unlocks: SongUnlockSettings;
 }
-
-interface ParsedSpectatorJoinPayload {
-  session_kind: "SPECTATOR";
-  join_code?: string;
-  client_version?: string;
-}
-
-type ParsedRoomJoinPayload = ParsedPlayerJoinPayload | ParsedSpectatorJoinPayload;
 
 function parseClientVersion(rawValue: string): ParsedClientVersion | null {
   const match = CLIENT_VERSION_PATTERN.exec(rawValue.trim());
@@ -519,38 +508,31 @@ function parseSongUnlockSettings(rawClientCapabilities: unknown): SongUnlockSett
 }
 
 function parseRoomJoinPayload(payload: unknown): ParsedRoomJoinPayload | null {
-  if (!isRecord(payload)) {
+  if (!isRecord(payload) || (payload.session_kind !== undefined && payload.session_kind !== "PLAYER")) {
     return null;
   }
-
-  const sessionKind = asEnumValue(payload.session_kind, ROOM_JOIN_SESSION_KINDS) ?? "PLAYER";
   const joinCode = asOptionalString(payload.join_code);
   const clientVersionRaw = asOptionalString(payload.client_version);
   const clientVersion = clientVersionRaw?.trim() ?? "";
 
-  if (sessionKind === "SPECTATOR") {
-    return {
-      session_kind: "SPECTATOR",
-      ...(clientVersion.length === 0 ? {} : { client_version: clientVersion }),
-      ...(joinCode === undefined ? {} : { join_code: joinCode }),
-    };
-  }
-
   const displayNameRaw = asOptionalString(payload.display_name);
-  const source = asEnumValue(payload.source, SOURCE_TYPES);
+  const source = asOptionalString(payload.source);
   const displayName = displayNameRaw?.trim() ?? "";
   if (displayName.length === 0 || source === undefined) {
     return null;
   }
 
   return {
-    session_kind: "PLAYER",
     display_name: displayName,
     source,
     ...(clientVersion.length === 0 ? {} : { client_version: clientVersion }),
     song_unlocks: parseSongUnlockSettings(payload.client_capabilities),
     ...(joinCode === undefined ? {} : { join_code: joinCode }),
   };
+}
+
+function isNonNegativeInteger(value: unknown): value is number {
+  return typeof value === "number" && Number.isInteger(value) && value >= 0;
 }
 
 function parseGeneration(value: unknown): number | null {
@@ -775,7 +757,7 @@ function parseSkipPayload(payload: unknown): { request_id: string; round_index: 
 }
 
 function parseRoomSocketRole(value: unknown): RoomSocketRole | null {
-  if (value === "HOST" || value === "PLAYER" || value === "SPECTATOR") {
+  if (value === "HOST" || value === "PLAYER") {
     return value;
   }
 
@@ -1373,42 +1355,6 @@ export class RoomDurableObject {
     return this.roomState.getHostPlayerId() === playerId ? "HOST" : "PLAYER";
   }
 
-  private isSpectatorAllowedMessage(type: string): boolean {
-    return type === "ROOM_JOIN" || type === "ROOM_LEAVE" || type === "STATE_GET" || type === "PING";
-  }
-
-  private redactSnapshotForSpectator(snapshot: RoomStateSnapshot): RoomStateSnapshot {
-    if (snapshot.settings.join_code === null) {
-      return snapshot;
-    }
-
-    return {
-      ...snapshot,
-      settings: {
-        ...snapshot.settings,
-        join_code: null,
-      },
-    };
-  }
-
-  private buildSnapshotForSession(
-    session: RoomSocketSession | undefined,
-    baseSnapshot: RoomStateSnapshot,
-  ): RoomStateSnapshot {
-    return session?.role === "SPECTATOR" ? this.redactSnapshotForSpectator(baseSnapshot) : baseSnapshot;
-  }
-
-  private resolveJoinAcceptedSessionRole(
-    session: RoomSocketSession,
-    fallbackPlayerId: string,
-  ): JoinAcceptedSessionRole {
-    if (session.role === "HOST" || session.role === "PLAYER" || session.role === "SPECTATOR") {
-      return session.role;
-    }
-
-    return this.resolveSocketRole(fallbackPlayerId);
-  }
-
   private parseAttachmentTimestamp(value: string | null): number {
     if (typeof value !== "string") {
       return Number.NEGATIVE_INFINITY;
@@ -1423,7 +1369,7 @@ export class RoomDurableObject {
     const newestAttachedAtByPlayerId = new Map<string, number>();
 
     for (const session of this.sessionsBySocket.values()) {
-      if (session.playerId === null || session.role === "SPECTATOR") {
+      if (session.playerId === null) {
         continue;
       }
 
@@ -1469,20 +1415,6 @@ export class RoomDurableObject {
     this.activeSocketByPlayerId.set(playerId, session.socket);
   }
 
-  // Retained with the legacy spectator code until the v2.0.0 cleanup.
-  private assignSessionToSpectator(
-    session: RoomSocketSession,
-    spectatorId: string,
-    attachedAt: string,
-  ): void {
-    session.playerId = spectatorId;
-    session.joinedAt = attachedAt;
-    session.role = "SPECTATOR";
-    session.connectionId = crypto.randomUUID();
-    session.attachedAt = attachedAt;
-    this.syncSocketAttachment(session);
-  }
-
   private replacePlayerSocket(playerId: string, currentSession: RoomSocketSession): void {
     for (const session of this.sessionsBySocket.values()) {
       if (session.socket === currentSession.socket || session.playerId !== playerId) {
@@ -1494,16 +1426,60 @@ export class RoomDurableObject {
     }
   }
 
+  private relayLiveScore(socket: WebSocket, message: ClientMessage<"LIVE_SCORE_UPDATE">): void {
+    const { player_id, room_id, payload } = message;
+    const roundIndex = this.roomState.getCurrentRoundIndex();
+    if (
+      this.eventController.ownsRoom() ||
+      this.sessionsBySocket.get(socket)?.playerId !== player_id ||
+      !this.isCurrentSocketForPlayer(player_id, socket) ||
+      !this.roomState.isInitialized() ||
+      this.roomState.getRoomState() !== "PLAYING" ||
+      message.client_msg_id.trim().length === 0 ||
+      room_id !== this.roomState.getRoomId() ||
+      !this.roomState.isPlayerConnected(player_id) ||
+      roundIndex === null ||
+      payload.round_index !== roundIndex ||
+      payload.generation !== this.roomState.getGeneration()
+    ) return;
+
+    const { elapsed_ms, ex_score, bp, notes_judged, notes, active, valid } = payload;
+    if (
+      !isNonNegativeInteger(elapsed_ms) || !isNonNegativeInteger(ex_score) || !isNonNegativeInteger(bp) ||
+      (notes_judged !== undefined && !isNonNegativeInteger(notes_judged)) ||
+      (notes !== undefined && (!isNonNegativeInteger(notes) || notes === 0)) ||
+      (active !== undefined && typeof active !== "boolean") ||
+      (valid !== undefined && typeof valid !== "boolean")
+    ) return;
+
+    const text = JSON.stringify(createServerEnvelope(room_id, "LIVE_SCORE_UPDATED", {
+      player_id, round_index: roundIndex, generation: payload.generation,
+      elapsed_ms, ex_score, bp,
+      ...(notes_judged === undefined ? {} : { notes_judged }),
+      ...(notes === undefined ? {} : { notes }),
+      ...(active === undefined ? {} : { active }),
+      ...(valid === undefined ? {} : { valid }),
+    } satisfies ServerMessagePayloadMap["LIVE_SCORE_UPDATED"]));
+    for (const [recipientId, recipient] of this.activeSocketByPlayerId) {
+      if (recipientId === player_id || !this.roomState.isPlayerConnected(recipientId) ||
+          recipient.readyState !== OPEN_WEBSOCKET_STATE) continue;
+      try {
+        recipient.send(text);
+      } catch {
+        // A closing recipient does not prevent delivery to other players.
+      }
+    }
+  }
+
   private async handleSocketMessage(
     socket: WebSocket,
     data: string | ArrayBuffer | ArrayBufferView,
   ): Promise<void> {
-    const session = this.getOrCreateSocketSession(socket);
     let messageContext: ClientEnvelopeLogContext | null = null;
     try {
       if (typeof data !== "string") {
         this.sendError(socket, "INVALID_STATE", "Only text messages are supported.", {
-          player_id: session.playerId,
+          player_id: this.getOrCreateSocketSession(socket).playerId,
           detail: {
             validation: "non_text_payload",
           },
@@ -1513,8 +1489,9 @@ export class RoomDurableObject {
 
       const decoded = decodeClientMessage(data);
       if (!decoded.ok) {
+        if (decoded.ignore) return;
         this.sendError(socket, "INVALID_STATE", decoded.error, {
-          player_id: session.playerId,
+          player_id: this.getOrCreateSocketSession(socket).playerId,
           detail: {
             validation: "decode_failed",
           },
@@ -1523,7 +1500,13 @@ export class RoomDurableObject {
       }
 
       const message = decoded.message;
+      if (message.type === "LIVE_SCORE_UPDATE") {
+        this.relayLiveScore(socket, message as ClientMessage<"LIVE_SCORE_UPDATE">);
+        return;
+      }
+
       messageContext = message;
+      const session = this.getOrCreateSocketSession(socket);
       if (
         message.client_msg_id.trim().length === 0 ||
         message.player_id.trim().length === 0 ||
@@ -1579,16 +1562,6 @@ export class RoomDurableObject {
 
       if (message.type !== "ROOM_JOIN" && session.playerId === null) {
         this.sendError(socket, "INVALID_STATE", "Send ROOM_JOIN before this message.", this.buildMessageLogInput(message));
-        return;
-      }
-
-      if (session.role === "SPECTATOR" && !this.isSpectatorAllowedMessage(message.type)) {
-        this.sendError(socket, "INVALID_STATE", SPECTATOR_READ_ONLY_ERROR_MESSAGE, this.buildMessageLogInput(message, {
-          detail: {
-            validation: "spectator_read_only",
-            rejected_type: message.type,
-          },
-        }));
         return;
       }
 
@@ -1655,7 +1628,7 @@ export class RoomDurableObject {
         this.sendError(socket, "INVALID_STATE", "Failed to process message.", {
           level: "ERROR",
           outcome: "error",
-          player_id: session.playerId,
+          player_id: this.sessionsBySocket.get(socket)?.playerId ?? null,
           detail: {
             error: normalizeUnknownError(error),
           },
@@ -1700,10 +1673,6 @@ export class RoomDurableObject {
     });
 
     this.sessionsBySocket.delete(socket);
-    if (session.role === "SPECTATOR") {
-      return;
-    }
-
     if (playerId === null || !isCurrentSocket) {
       return;
     }
@@ -1739,33 +1708,6 @@ export class RoomDurableObject {
     }
 
     const payload = parseRoomJoinPayload(message.payload);
-    if (payload?.session_kind === "SPECTATOR" || session.role === "SPECTATOR") {
-      this.sendJoinRejected(session.socket, "SPECTATOR_DISABLED", this.buildMessageLogInput(message));
-      return;
-    }
-
-    const isCurrentPlayerSession =
-      session.playerId === message.player_id &&
-      this.roomState.isPlayerConnected(message.player_id) &&
-      this.isCurrentSocketForPlayer(message.player_id, session.socket);
-
-    if (isCurrentPlayerSession) {
-      const snapshot = this.roomState.toSnapshot();
-      this.send(session.socket, "ROOM_JOIN_ACCEPTED", {
-        room_state_snapshot: this.buildSnapshotForSession(session, snapshot),
-        session_role: session.role ?? this.resolveSocketRole(message.player_id),
-      });
-      this.sendResultReadyIfAvailable(session.socket);
-      this.logRoomEvent(this.buildMessageLogInput(message, {
-        event: "room.join",
-        outcome: "ignored",
-        detail: {
-          join_type: "CURRENT_SESSION",
-        },
-      }));
-      return;
-    }
-
     if (payload === null) {
       this.sendJoinRejected(session.socket, "INVALID_JOIN_PAYLOAD", this.buildMessageLogInput(message, {
         detail: {
@@ -1775,12 +1717,12 @@ export class RoomDurableObject {
       return;
     }
 
-    if (payload.source === "inf_daken_counter") {
+    if (payload.source !== "daken_counter_v3") {
       this.sendJoinRejected(
         session.socket,
         "SOURCE_DEPRECATED",
         this.buildMessageLogInput(message, {
-          source: payload.source,
+          source: asEnumValue(payload.source, SOURCE_TYPES) ?? null,
           detail: {
             validation: "source_deprecated",
           },
@@ -1807,6 +1749,29 @@ export class RoomDurableObject {
           },
         }),
       );
+      return;
+    }
+
+    const isCurrentPlayerSession =
+      session.playerId === message.player_id &&
+      this.roomState.isPlayerConnected(message.player_id) &&
+      this.isCurrentSocketForPlayer(message.player_id, session.socket);
+
+    if (isCurrentPlayerSession) {
+      const snapshot = this.roomState.toSnapshot();
+      this.send(session.socket, "ROOM_JOIN_ACCEPTED", {
+        room_state_snapshot: snapshot,
+        session_role: session.role ?? this.resolveSocketRole(message.player_id),
+        live_score_supported: true,
+      });
+      this.sendResultReadyIfAvailable(session.socket);
+      this.logRoomEvent(this.buildMessageLogInput(message, {
+        event: "room.join",
+        outcome: "ignored",
+        detail: {
+          join_type: "CURRENT_SESSION",
+        },
+      }));
       return;
     }
 
@@ -1862,7 +1827,8 @@ export class RoomDurableObject {
 
     this.send(session.socket, "ROOM_JOIN_ACCEPTED", {
       room_state_snapshot: snapshot,
-      session_role: this.resolveJoinAcceptedSessionRole(session, message.player_id),
+      session_role: this.resolveSocketRole(message.player_id),
+      live_score_supported: true,
     });
     this.sendResultReadyIfAvailable(session.socket);
     if (previousState === "LOBBY" && snapshot.room_state === "PICKING" && snapshot.settings.auto_match === true) {
@@ -1901,11 +1867,6 @@ export class RoomDurableObject {
       return;
     }
 
-    if (session.role === "SPECTATOR") {
-      await this.handleRoomLeave(session, true);
-      return;
-    }
-
     const payload = parseRoomLeavePayload(message.payload);
     if (payload === null) {
       this.sendError(session.socket, "INVALID_STATE", "ROOM_LEAVE payload is invalid.", this.buildMessageLogInput(message, {
@@ -1925,29 +1886,10 @@ export class RoomDurableObject {
 
   private async handleRoomLeave(session: RoomSocketSession, closeSocket: boolean): Promise<void> {
     const playerId = session.playerId;
-    const role = session.role;
     const previousState = this.roomState.isInitialized() ? this.roomState.getRoomState() : "(uninitialized)";
     this.clearSessionPlayerBinding(session);
 
     if (playerId === null) {
-      if (closeSocket) {
-        this.safeCloseSocket(session.socket, 1000, "Left room.");
-      }
-      return;
-    }
-
-    if (role === "SPECTATOR") {
-      this.logRoomEvent({
-        event: "room.leave",
-        player_id: playerId,
-        outcome: "ok",
-        detail: {
-          close_socket: closeSocket,
-          leave_reason: "SPECTATOR_LEFT",
-          was_host: false,
-          room_was_closed: false,
-        },
-      });
       if (closeSocket) {
         this.safeCloseSocket(session.socket, 1000, "Left room.");
       }
@@ -2901,25 +2843,15 @@ export class RoomDurableObject {
   }
 
   private sendStateSnapshot(socket: WebSocket): void {
-    const session = this.getOrCreateSocketSession(socket);
     const snapshot = this.roomState.toSnapshot();
     this.send(socket, "STATE_SNAPSHOT", {
-      room_state_snapshot: this.buildSnapshotForSession(session, snapshot),
+      room_state_snapshot: snapshot,
     });
     this.sendResultReadyIfAvailable(socket);
   }
 
   private broadcastRoomUpdated(): void {
-    const snapshot = this.roomState.toSnapshot();
-    for (const session of this.sessionsBySocket.values()) {
-      if (session.playerId === null) {
-        continue;
-      }
-
-      this.send(session.socket, "ROOM_UPDATED", {
-        room_state_snapshot: this.buildSnapshotForSession(session, snapshot),
-      });
-    }
+    this.broadcast("ROOM_UPDATED", { room_state_snapshot: this.roomState.toSnapshot() });
   }
 
   private broadcastAcceptedPick(acceptedPick: {
@@ -2986,13 +2918,6 @@ export class RoomDurableObject {
   ): void {
     for (const session of this.sessionsBySocket.values()) {
       if (!includeUnjoined && session.playerId === null) {
-        continue;
-      }
-      if (session.role === "SPECTATOR" && type === "ROOM_UPDATED") {
-        const roomUpdatedPayload = payload as ServerMessagePayloadMap["ROOM_UPDATED"];
-        this.send(session.socket, type, {
-          room_state_snapshot: this.redactSnapshotForSpectator(roomUpdatedPayload.room_state_snapshot),
-        } as ServerMessagePayloadMap[TType]);
         continue;
       }
       this.send(session.socket, type, payload);

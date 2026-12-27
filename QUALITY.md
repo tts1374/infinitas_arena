@@ -9,7 +9,8 @@
 - FSM/WS: state遷移、host権限、現在ラウンド、expected_key、冪等性、deadline/TTL、再接続、ROOM_STATE_LOST、公開ロビーを検証する。
 - ロビー: probe後の新summary、同tick・delete/recreate、reorder、growth/reclaim、保存復元互換を確認する。
 - 連携ツール: 打鍵カウンタv3（`daken_counter_v3`、ローカル API v1）の確認中・接続済み・未接続、有効化手順、譜面照合、現在ラウンドへの提出、SOURCE_UNAVAILABLE と SKIP 導線を確認する。
-- Phase 3 互換: v1.4.0 / v1.5.0 のリザルト手帳（`inf-notebook`）・Reflux（`reflux`）の Worker 入室と提出、旧設定の読み込み、schema_version = 1 の対戦アーカイブ・統計・開催履歴を確認する。
+- v2.0.0 入室: v1.5.0 や旧連携ツールが拒否され、打鍵カウンタv3 の v2.0.0 が入室できることを確認する。旧設定、保存済みのリザルト手帳（`inf-notebook`）・Reflux（`reflux`）の DO record と対戦アーカイブ・統計・開催履歴の読取互換を確認する。
+- ライブスコア: 通常ルームの現行ラウンドと世代に限り中継する。Storage書込、FSM変更、`ws.recv`、重複記録がないこと、開催での非公開、停止・5秒失効、ラウンド切替・確定・退出時の履歴破棄を確認する。
 - 対戦経路に影響する場合: create→ready→pick→play→result、duplicate pick、TIMEOUT/FORCE_ADVANCE、SKIP_HOST_ASSIGN拒否、ROOM_STATE_LOST。
 - UI: 指定wireframe/画像のpath、実画面との対応、text/layout/visibility/placement/overflow/responsiveと操作を確認する。
 - 保存/互換: writerとreaderの往復、旧データの復元、破壊的変更の適用順とrollbackを確認する。
