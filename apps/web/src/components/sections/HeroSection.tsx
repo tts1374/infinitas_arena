@@ -7,8 +7,8 @@ interface HeroSectionProps {
   onHowToClick: () => void;
 }
 
-const heroArenaFallback = `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="500" viewBox="0 0 800 500"><rect fill="#2d2d30" width="800" height="500"/><text fill="#666" font-size="24" font-family="sans-serif" x="50%" y="50%" text-anchor="middle">ここに ARENA_PLAYING の画像(1枚目)を置いてください</text></svg>`;
-const heroBplFallback = `<svg xmlns="http://www.w3.org/2000/svg" width="600" height="400" viewBox="0 0 600 400"><rect fill="#1a1a1c" width="600" height="400" stroke="#333" stroke-width="2"/><text fill="#888" font-size="20" font-family="sans-serif" x="50%" y="50%" text-anchor="middle">ここに BPL_RESULT 画像(2枚目)を置いてください</text></svg>`;
+const heroArenaFallback = `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="500" viewBox="0 0 800 500"><rect fill="#2d2d30" width="800" height="500"/><text fill="#d1d5db" font-size="24" font-family="sans-serif" x="50%" y="30%" text-anchor="middle">ARENA 対戦画面</text></svg>`;
+const heroBplFallback = `<svg xmlns="http://www.w3.org/2000/svg" width="600" height="400" viewBox="0 0 600 400"><rect fill="#1a1a1c" width="600" height="400" stroke="#333" stroke-width="2"/><text fill="#d1d5db" font-size="20" font-family="sans-serif" x="50%" y="50%" text-anchor="middle">BPL リザルト画面</text></svg>`;
 
 export const HeroSection: FC<HeroSectionProps> = ({ onHowToClick }) => (
   <section className="relative mx-auto flex max-w-7xl flex-col items-center justify-between gap-12 overflow-hidden px-6 pb-32 pt-24 lg:flex-row">
@@ -33,7 +33,7 @@ export const HeroSection: FC<HeroSectionProps> = ({ onHowToClick }) => (
       <p className="mb-12 max-w-2xl text-lg font-medium text-gray-300 drop-shadow-md md:text-xl">
         君の部屋が、ARENAになる。BPLになる。
         <br />
-        スコア自動連携で手入力ゼロ。洗練された専用デスクトップUIと演出で、世界中のプレイヤーと繋がる新次元のIIDX体験。
+        連携ツールの打鍵カウンタv3 でスコアを自動連携。手入力ゼロで、プレー中もスコア差がリアルタイムに分かります。
       </p>
 
       <div className="relative z-10 flex w-full flex-col gap-4 sm:w-auto sm:flex-row">
@@ -62,7 +62,7 @@ export const HeroSection: FC<HeroSectionProps> = ({ onHowToClick }) => (
           リリース情報
         </a>
         <a href={WEB_LINKS.support} target="_blank" rel="noreferrer" className="inline-flex items-center gap-2 hover:text-cyan-300">
-          サポート / Issue
+          サポート・お問い合わせ
         </a>
       </div>
     </div>
@@ -71,13 +71,13 @@ export const HeroSection: FC<HeroSectionProps> = ({ onHowToClick }) => (
       <div className="hero-visual-stack relative">
         <img
           src={assetPath("assets/lp/hero-arena.png")}
-          alt="INFINITAS ARENA プレイ画面"
+          alt="ARENA 対戦画面"
           className="h-auto w-full rounded-xl border border-white/10 bg-[#252526] shadow-[0_30px_60px_rgba(0,0,0,0.8)]"
           onError={(event) => applySvgFallback(event, heroArenaFallback)}
         />
         <img
           src={assetPath("assets/lp/hero-bpl-result.png")}
-          alt="BPL RESULT画面"
+          alt="BPL リザルト画面"
           className="hero-floating-shot absolute -bottom-16 -right-16 h-auto w-3/4 rounded-xl border border-white/10 bg-[#252526] shadow-[0_30px_60px_rgba(0,0,0,0.9)]"
           onError={(event) => applySvgFallback(event, heroBplFallback)}
         />

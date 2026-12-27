@@ -233,7 +233,7 @@ export const JoinPage: FC = () => {
           </a>
           <span className="mx-3">|</span>
           <a href={WEB_LINKS.support} target="_blank" rel="noreferrer" className="hover:text-cyan-300">
-            サポート / Issue
+            サポート・お問い合わせ
           </a>
         </footer>
       </main>
