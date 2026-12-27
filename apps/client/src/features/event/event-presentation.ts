@@ -6,7 +6,7 @@ export function eventChartLabel(chart: EventRoundResult["chart"]): string {
 }
 
 export function eventMetricLabel(metric: "SCORE" | "MISSCOUNT"): string {
-  return metric === "SCORE" ? "EXスコア" : "ミスカウント";
+  return metric === "SCORE" ? "EX SCORE" : "BP";
 }
 
 export type EventChartSearchStatus = "IDLE" | "LOADING" | "READY" | "ERROR";
@@ -52,7 +52,7 @@ const eventErrorGuidance = new Map<string, string>([
   ["INVALID_ROUND", "対象の曲が変わりました。現在の開催状況を確認してください。"],
   ["EVENT_MISMATCH", "開催の状態が変わりました。画面の状態を確認し、必要なら接続し直してください。"],
   ["ROOM_MISMATCH", "開催を確認できませんでした。開催IDを確認して接続し直してください。"],
-  ["PROTOCOL_MISMATCH", "開催に対応するバージョンが一致しません。アプリを更新してください。"],
+  ["PROTOCOL_MISMATCH", "アプリを最新版に更新してから、開催へ接続し直してください。"],
   ["IDEMPOTENCY_CONFLICT", "操作の内容が競合しました。現在の開催状況を確認してから、もう一度お試しください。"],
   ["ACTION_REJECTED", "操作を受け付けられませんでした。現在の開催状況を確認してください。"],
   ["INVALID_ACTION", "操作を受け付けられませんでした。現在の開催状況を確認してください。"],
@@ -61,10 +61,14 @@ const eventErrorGuidance = new Map<string, string>([
   ["RECONNECTING", "開催との接続が切れました。再接続を待っています。"],
 ]);
 
+export function isEventVersionMismatch(message: string): boolean {
+  return /対応バージョンが一致しません/.test(message);
+}
+
 export function describeEventRoomError(code: string | null | undefined, message: string) {
   // Older display state contains only the message. Keep its text available for troubleshooting.
   const fallbackCode = /開催履歴を保存|Failed to save event history/i.test(message) ? "HISTORY_SAVE_FAILED"
-    : /対応バージョンが一致しません/.test(message) ? "PROTOCOL_MISMATCH" : null;
+    : isEventVersionMismatch(message) ? "PROTOCOL_MISMATCH" : null;
   return {
     guidance: eventErrorGuidance.get(code ?? fallbackCode ?? "") ?? "開催の操作を完了できませんでした。画面の状態を確認してから、もう一度お試しください。",
     details: code ? `${code}\n${message}` : message,
@@ -141,7 +145,7 @@ export function eventEndReasonLabel(reason: string | null): string {
     case "HOST_ENDED": return "Hostが開催を終了しました";
     case "HOST_DISCONNECTED": return "Hostが再接続しなかったため終了しました";
     case "ROOM_STATE_LOST": return "開催の状態を復元できなかったため終了しました";
-    default: return reason === null ? "終了理由は未記録です" : "終了理由を読み取れません（原本を保持しています）";
+    default: return reason === null ? "終了理由は未記録です" : "終了理由を表示できません。元のデータは残っています。";
   }
 }
 

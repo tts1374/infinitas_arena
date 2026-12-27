@@ -290,7 +290,7 @@ export class EventSocketClient {
       if (!isRecord(payload) || !isSupportedEventSnapshot(payload.event_room_snapshot) ||
         (type === "EVENT_JOIN_ACCEPTED" && payload.session_role !== "HOST" && payload.session_role !== "PLAYER")) {
         this.disconnect();
-        this.options.onError?.(new Error("開催の対応バージョンが一致しません。更新が必要です。開催受付は利用できません。通常対戦の対応状況は別に確認できます。"));
+        this.options.onError?.(new Error("開催の対応バージョンが一致しません。アプリを最新版に更新してから、開催へ接続し直してください。"));
         return;
       }
     }
