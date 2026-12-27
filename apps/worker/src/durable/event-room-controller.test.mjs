@@ -123,7 +123,7 @@ test("broken persisted records fail closed", async () => {
   assert.equal(socket.sent.at(-1).payload.code, "ROOM_STATE_LOST");
 });
 
-test("actions publish scores only after finalization and results cursors resync after invalidation", async () => {
+test("actions publish official results after finalization and results cursors resync after invalidation", async () => {
   const { controller } = setup(); await init(controller);
   const host = new Socket(); const guest = new Socket(); controller.registerSocket(host); controller.registerSocket(guest);
   await controller.message(host, envelope("EVENT_JOIN", "host", joinPayload("Host")));
@@ -370,7 +370,7 @@ test("invalid metric submissions never ACK or persist and the same request can s
     assert.deepEqual(h.storage.values.get(EVENT_ROOM_RECORD_STORAGE_KEY), before);
   }
   await h.act(h.guests[0], "p1", { ...action, metric_value: 0 });
-  assert.equal(h.guests[0].sent.at(-2).type, "EVENT_ACTION_ACK");
+  assert.equal(h.guests[0].sent.findLast(e => e.type === "EVENT_ACTION_ACK")?.payload.request_id, action.request_id);
   await h.act(h.guests[1], "p2", { ...action, request_id: "other-zero", metric_value: 0 });
   const final = h.host.sent.filter(e => e.type === "EVENT_STATE").at(-1).payload.event_room_snapshot;
   assert.deepEqual(final.latest_result.results.map(r => r.metric_value), [0, 0]);
@@ -437,7 +437,7 @@ test("removed SET_READY is rejected without a mutation or ACK", async () => {
   assert.deepEqual(storage.values.get(EVENT_ROOM_RECORD_STORAGE_KEY), before);
 });
 
-test("all unpublished channels remain private through ACK/error/read/reJOIN/hibernation and Host disconnect", async () => {
+test("pending submissions remain private outside the live score channel through reconnect, restore and Host disconnect", async () => {
   const h = await playingHarness();
   const context = { generation: 1, event_id: h.snapshot.event_id, round_id: h.snapshot.current_round_id };
   const submit = { ...context, action: "SUBMIT", request_id: "private-submit", observed_key: h.snapshot.selected_chart.expected_key, metric_value: 314159, source_meta: { private_secret: "UNPUBLISHED_SECRET" } };
@@ -467,9 +467,13 @@ test("all unpublished channels remain private through ACK/error/read/reJOIN/hibe
   await restarted.message(reconnect, envelope("EVENT_ACTION", "p1", { ...context, action: "RESULTS_GET", request_id: "disconnected-results" }));
   assert.deepEqual(reconnect.sent.at(-1).payload.rounds, []);
   assert.equal(h.storage.values.get(EVENT_ROOM_RECORD_STORAGE_KEY).rounds[0].public_result, null);
+  assert.equal(h.host.sent.find(e => e.type === "EVENT_LIVE_SCORE_SNAPSHOT").payload.entries[0].ex_score, 314159);
   for (const socket of [h.host, ...h.guests, reconnect]) {
-    const text = JSON.stringify(socket.sent);
-    for (const privateValue of ["314159", "271828", "UNPUBLISHED_SECRET", "source_meta", "metric_value"]) assert.equal(text.includes(privateValue), false, privateValue);
+    const text = JSON.stringify(socket.sent.filter(e => e.type !== "EVENT_LIVE_SCORE_SNAPSHOT"));
+    for (const privateValue of ["314159", "271828"]) assert.equal(text.includes(privateValue), false, privateValue);
+    for (const privateField of ["UNPUBLISHED_SECRET", "source_meta", "metric_value"]) {
+      assert.equal(JSON.stringify(socket.sent).includes(privateField), false, privateField);
+    }
   }
 });
 

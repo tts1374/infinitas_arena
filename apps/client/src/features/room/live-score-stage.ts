@@ -5,6 +5,10 @@ type ScorePlayer = Pick<RoomPlayerSnapshot, "player_id" | "display_name" | "conn
 type ScoreConfirmation = Pick<CurrentRoundConfirmedPlayer, "player_id" | "status" | "metric_value">;
 type ScoreState = "live" | "finished-pending" | "confirmed" | "waiting-for-start" | "waiting-for-result" | "skipped" | "timed-out";
 
+export function liveBpCeiling(largest: number): number {
+  return Math.max(30, Math.ceil((largest + 10) / 3) * 3);
+}
+
 export function buildLiveScoreStage(
   players: readonly ScorePlayer[],
   confirmations: readonly ScoreConfirmation[],
@@ -44,7 +48,7 @@ export function buildLiveScoreStage(
 
   const notes = chartNotes || columns.find(({ sample }) => sample?.notes)?.sample?.notes;
   const largest = Math.max(0, ...columns.map(({ score }) => score ?? 0));
-  const ceiling = isBp ? Math.max(30, Math.ceil((largest + 10) / 3) * 3)
+  const ceiling = isBp ? liveBpCeiling(largest)
     : notes ? 2 * notes : Math.max(1, Math.ceil(largest * 1.15));
 
   // The provisional order uses one common observation time for participants still playing.

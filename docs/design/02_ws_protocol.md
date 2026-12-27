@@ -82,7 +82,7 @@
 - `LIVE_SCORE_UPDATE`
   - payload: `{ round_index: number, generation: number, elapsed_ms: number, ex_score: number, bp: number, notes_judged?: number, notes?: number, active?: boolean, valid?: boolean }`
   - `elapsed_ms` は最初の判定の観測時刻を 0 とした経過ミリ秒。スコア、経過時間、任意の消化ノーツ数は有限非負整数。`notes` は取得できた場合の譜面総ノーツ数（正整数）。`active: false, valid: true` は曲終了時に保持された最終ライブ値、`active: false, valid: false` は取得停止を表す。`active: false` で `valid` が省略された更新も取得停止として扱う。
-  - 通常ルームの `PLAYING` で現行ラウンド・世代と一致し、送信元が現在の参加ソケットである場合にのみ即時中継する。不正なフレームと開催に届いたライブスコアは応答せず破棄する。
+  - 通常ルームの `PLAYING` で現行ラウンド・世代と一致し、送信元が現在の参加ソケットである場合にのみ即時中継する。不正なフレームと開催に届いた `LIVE_SCORE_UPDATE` は応答せず破棄する。
   - DO は `ws.recv`、期限処理、重複排除、状態変更、Storage 書込を経ずに処理する。
 - `RESULT_SUBMIT`
   - payload: `{ request_id: string, generation: number, round_index: number, observed_key: ExpectedKey, metric_value: number, source_meta?: object }`
@@ -294,17 +294,21 @@
 - `START_ROUND`の条件は規範01 §12.1の確定譜面/当該曲対象1人以上/Host接続とcontext一致。参加者切断・通話休憩でも対象を保持し、Readyを条件にしない。
 - `SUBMIT`は`observed_key / metric_value / source_meta?`を含むが、全体revision一致を条件にせず、現行generation/event/round/expected_key/socket/資格/未提出をserverで検証する。
 - `SUBMIT.metric_value` は0以上の整数のみ受理する。負数・小数・非有限値は保存・成功ACKの前に拒否し、提出枠を消費しない。
+- `EVENT_LIVE_SCORE_UPDATE`: `round_id / generation / elapsed_ms / ex_score / bp / notes_judged? / notes? / active? / valid?`。現行 `phase=PLAYING / round_phase=ACTIVE` の対象曲に参加中で、未提出かつ接続中の正規player socketからのみ受理する。room/round/generation一致が必要。数値は非負の安全な整数（総ノーツは正）、状態フラグは真偽値とする。
 
 ### 6.2 server -> client
 
-- `EVENT_JOIN_ACCEPTED | EVENT_STATE | EVENT_ACTION_ACK | EVENT_RESULTS | EVENT_ERROR`を開催専用message mapとして加法追加する。
+- `EVENT_JOIN_ACCEPTED | EVENT_STATE | EVENT_ACTION_ACK | EVENT_RESULTS | EVENT_ERROR | EVENT_LIVE_SCORE_SNAPSHOT` は開催専用message。
 - 公開`EventRoomSnapshot.schema_version=2`はphase、選曲、名簿/接続/参加対象/次曲待ち/提出状態、Host期限、公開済み曲結果/大会総合だけを含み、participantsの`ready`を持たない。`current_eligible_player_ids:string[]`は確定後の開始可能対象、確定前/現在曲なしは`[]`。開始後の受付資格は`current_playing_player_ids`とround statusを正とする。未知snapshotは新方式でrenderしない。
-- `PLAYING`中の未確定`metric_value / score / misscount / source_meta / rank`はHostを含む全接続に送らない。再接続state、ACK、ERROR、debug、RESULTS_GETにも含めない。SUBMIT ACKは採否だけを返す。`LIVE_SCORE_UPDATE` は期限処理や保存の前に破棄し、`LIVE_SCORE_UPDATED` を配信しない。
+- `EVENT_LIVE_SCORE_SNAPSHOT`: `round_id / generation / server_time_ms / entries[]`。各entryは `player_id / elapsed_ms / ex_score / bp / notes_judged? / notes? / active? / valid? / confirmed? / updated_at_ms`。専任Hostを含む開催の接続に初回を即時配信し、以後は前回配信から最短2,000msで最新値をまとめて送る。間隔内に更新があれば残り時間で1回だけ配信を予約する。再接続したsocketには接続直後の現在値を個別に送れる。
+- `SUBMIT` の確定受理後は提出の勝敗指標を優先し、もう一方は有効な `source_meta.score / misscount` を使う。もう一方が無い場合は未使用の値として0を送る。ラウンドが継続中なら `confirmed: true` に固定し、遅着ライブ更新では上書きしない。ライブの数値範囲外で受理した提出はライブ一覧では確定状態だけを示す。提出詳細・暫定順位は `EVENT_STATE`、ACK、ERROR、debug、RESULTS_GETに含めない。通常の `LIVE_SCORE_UPDATE / LIVE_SCORE_UPDATED` は開催で使用しない。
+- 開催protocolと永続化schemaは2を維持する。ライブ通知を扱うWorkerとClientはv2.0.0で揃えて適用する。ライブ通知型を知らない開催v2開発版Clientは未知メッセージとして扱う。
 - 曲別結果は確定保存後にrevision付きで一斉公開する。無効化は対象曲の新revisionと再集計した大会総合を配信する。合同プレーには総合points/rankを生成しない。
 - live stateは現行曲と直前公開結果を中心とし、過去公開曲は`RESULTS_GET`で最大50曲ずつ返す。cursorは公開revisionを含み、途中無効化で不整合なら再同期を要求する。未公開曲は返さない。
 
 ### 6.3 authority / idempotency / durability
 
-- 自己操作は`SUBMIT/SKIP/LEAVE`、進行/KickはHostだけ。兼任Hostの自己Kickは禁止する。提出済participantのKickでも既に受理した提出を保持する。Host切断中の新規mutationは開始済み曲の有効な`SUBMIT`だけを許可し、`SKIP`と進行操作を拒否する。`EVENT_JOIN`/再接続、`STATE_GET`、`RESULTS_GET`、`PING/PONG`は許可し、未確定score非送信を維持する。
+- 自己操作は`SUBMIT/SKIP/LEAVE`、進行/KickはHostだけ。兼任Hostの自己Kickは禁止する。提出済participantのKickでも既に受理した提出を保持する。Host切断中の新規mutationは開始済み曲の有効な`SUBMIT`だけを許可し、`SKIP`と進行操作を拒否する。`EVENT_JOIN`/再接続、`STATE_GET`、`RESULTS_GET`、`PING/PONG`を許可し、現行曲のライブ配信はHost期限まで継続できる。
 - 同一`request_id`/`client_msg_id`の再送は保存済み処理結果を返し、二重適用しない。同じkeyを異なるpayloadで再利用した場合は`EVENT_ERROR(code="IDEMPOTENCY_CONFLICT")`とし、以前の処理結果を別payloadへ流用しない。
 - 状態、結果、冪等記録は同じ確定境界で永続化し、保存成功後にのみACK/公開通知する。保存失敗時は成功を通知しない。
+- ライブ更新は期限処理、状態変更、冪等記録、`ws.recv`、ストレージ書込とalarm設定を経ない。配信予約はインメモリの `setTimeout` を使う。

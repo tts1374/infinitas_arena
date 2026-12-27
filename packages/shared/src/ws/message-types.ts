@@ -19,6 +19,7 @@ export const CLIENT_MESSAGE_TYPES = [
   "PING",
   "EVENT_JOIN",
   "EVENT_ACTION",
+  "EVENT_LIVE_SCORE_UPDATE",
 ] as const;
 
 export type ClientMessageType = (typeof CLIENT_MESSAGE_TYPES)[number];
@@ -50,6 +51,7 @@ export const SERVER_MESSAGE_TYPES = [
   "EVENT_ACTION_ACK",
   "EVENT_RESULTS",
   "EVENT_ERROR",
+  "EVENT_LIVE_SCORE_SNAPSHOT",
 ] as const;
 
 export type ServerMessageType = (typeof SERVER_MESSAGE_TYPES)[number];

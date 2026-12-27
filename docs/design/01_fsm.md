@@ -150,7 +150,7 @@
 
 ## 9. PLAYING（ラウンド進行）
 
-通常ルームのライブスコアは現行ラウンドと世代に対する一時的な表示情報とする。受信で FSM、期限、提出状況や集計を更新しない。勝敗は確定結果で決める。開催ではライブスコアを中継しない。
+ライブスコアは現行ラウンドと世代に対する一時的な表示情報とする。受信で FSM、期限、提出状況や集計を更新しない。勝敗は確定結果で決める。通常ルームは即時中継、開催は専用messageで2秒集約する（規範02）。
 ### 9.1 ラウンド確定状態（PlayerRoundState）
 各ラウンドで各プレイヤーは次のいずれかに到達したら確定:
 - `PLAYED`（リザルト採用）
@@ -299,6 +299,6 @@
 ### 12.3 Host切断とtimer
 
 - 開催には通常の `ready_check_ttl`、`picking_ttl`、`round_soft_ttl`、`match_ttl`、自動再戦を適用しない。
-- Host切断時は元phaseを保持し、新規mutationは開始済み曲の有効な`SUBMIT`だけを受理する。`SKIP`、新曲開始、結果確定、締切、無効化、終了、Kickは停止する。`EVENT_JOIN`/再接続、`STATE_GET`、`RESULTS_GET`、`PING/PONG`等のread-only同期は許可し、未確定score非送信を維持する。
+- Host切断時は元phaseを保持し、新規mutationは開始済み曲の有効な`SUBMIT`だけを受理する。`SKIP`、新曲開始、結果確定、締切、無効化、終了、Kickは停止する。`EVENT_JOIN`/再接続、`STATE_GET`、`RESULTS_GET`、`PING/PONG`等のread-only同期は許可する。現行曲のライブ配信はHost期限まで継続できる。
 - 切断検知時の絶対時刻 `host_disconnect_deadline = now + 300s` を保存する。再接続試行、alarm、DO再起動で延長しない。`now >= deadline`では復帰より期限到達を優先し、未確定曲を無効化して終了する。
 - 作成後Hostが一度も接続しない場合も `created_at + 300s` を初回接続期限とする。終了済み開催は進行不能とし、終了から1800秒後に接続、record、曲記録、冪等記録を回収する。

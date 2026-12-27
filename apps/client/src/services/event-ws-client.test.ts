@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import test, { mock } from "node:test";
-import type { EventRoomSnapshot, EventRoundResult } from "@infinitas/shared";
+import type { EventLiveScoreEntry, EventRoomSnapshot, EventRoundResult } from "@infinitas/shared";
+import { getEventVisualScenario } from "../dev/event-visual-scenarios";
+import { eventRoomStore } from "../stores/event-room-store";
+import { eventHistoryService } from "./event-history";
 import { EventSocketClient, isSupportedEventSnapshot } from "./event-ws-client";
 
 const snapshot = {
@@ -74,6 +77,66 @@ class FakeWebSocket extends EventTarget {
     this.dispatchEvent(event);
   }
 }
+
+test("event store sends ephemeral live frames and accepts only current, well-formed aggregates outside result history", async t => {
+  const originalWebSocket = globalThis.WebSocket;
+  globalThis.WebSocket = FakeWebSocket as unknown as typeof WebSocket;
+  const ingest = t.mock.method(eventHistoryService, "ingestSnapshot", async () => undefined);
+  const { state } = getEventVisualScenario("event-live-tournament-ex")!;
+  const active = state.snapshot!;
+  const playerId = state.playerId!;
+  eventRoomStore.disconnect();
+  t.after(() => {
+    eventRoomStore.disconnect();
+    globalThis.WebSocket = originalWebSocket;
+  });
+  assert.equal(eventRoomStore.connect({
+    apiBaseUrl: "https://example.com", roomId: active.room_id, playerId, displayName: "NAOKI", joinCode: active.settings.join_code,
+  }), true);
+  await Promise.resolve();
+  const socket = FakeWebSocket.instances.at(-1)!;
+  const receive = (type: string, payload: unknown, room = active.room_id) =>
+    socket.dispatchEvent(new MessageEvent("message", { data: JSON.stringify({ type, room_id: room, payload }) }));
+  const join = () => receive("EVENT_JOIN_ACCEPTED", { session_role: "PLAYER", event_room_snapshot: active });
+  join();
+  const observations = { elapsed_ms: 750, ex_score: 333, bp: 3 };
+  assert.equal(eventRoomStore.publishLocalLiveScore(observations), true);
+  assert.equal(eventRoomStore.publishLocalLiveScore({ ...observations, elapsed_ms: 900 }), false, "normal samples are throttled");
+  assert.equal(eventRoomStore.publishLocalLiveScore(null), true, "capture stop bypasses throttling");
+  assert.equal(eventRoomStore.publishLocalLiveScore({ ...observations, active: false, valid: true }), true, "normal finish bypasses throttling");
+  const sent = socket.sent.map(value => JSON.parse(value)).filter(({ type }) => type === "EVENT_LIVE_SCORE_UPDATE");
+  assert.equal(sent.length, 3);
+  assert.equal(sent[0].payload.round_id, active.current_round_id);
+  assert.equal(sent[0].payload.generation, active.generation);
+  assert.equal(sent[1].payload.valid, false);
+  assert.equal(sent[2].payload.valid, true);
+  join();
+  assert.equal(socket.sent.filter(value => value.includes('"type":"EVENT_LIVE_SCORE_UPDATE"')).length, 3, "live updates are never replayed");
+
+  const entry = { ...observations, player_id: playerId, updated_at_ms: 12_000 } satisfies EventLiveScoreEntry;
+  const aggregate = { round_id: active.current_round_id, generation: active.generation, server_time_ms: 13_000, entries: [entry] };
+  ingest.mock.resetCalls();
+  const results = eventRoomStore.getState().resultRounds;
+  receive("EVENT_LIVE_SCORE_SNAPSHOT", aggregate, "other-room");
+  receive("EVENT_LIVE_SCORE_SNAPSHOT", { ...aggregate, round_id: "old" });
+  receive("EVENT_LIVE_SCORE_SNAPSHOT", { ...aggregate, generation: aggregate.generation + 1 });
+  receive("EVENT_LIVE_SCORE_SNAPSHOT", { ...aggregate, entries: [{ ...entry, active: "true" }] });
+  receive("EVENT_LIVE_SCORE_SNAPSHOT", { ...aggregate, entries: [entry, entry] });
+  assert.equal(eventRoomStore.getState().liveScores.size, 0);
+  receive("EVENT_LIVE_SCORE_SNAPSHOT", aggregate);
+  assert.equal(eventRoomStore.getState().liveScores.get(playerId)?.entry.ex_score, 333);
+  assert.equal(ingest.mock.callCount(), 0);
+  assert.equal(eventRoomStore.getState().resultRounds, results);
+  assert.deepEqual(eventRoomStore.getState().snapshot?.latest_result, active.latest_result);
+
+  const next = { ...active, revision: active.revision + 1, phase: "PICKING", round_phase: null, current_round_id: null } satisfies EventRoomSnapshot;
+  receive("EVENT_STATE", { event_room_snapshot: next });
+  receive("EVENT_LIVE_SCORE_SNAPSHOT", aggregate);
+  assert.equal(eventRoomStore.getState().liveScores.size, 0);
+  assert.equal(eventRoomStore.publishLocalLiveScore(observations), false);
+  eventRoomStore.disconnect();
+  assert.equal(eventRoomStore.getState().liveScores.size, 0);
+});
 
 test("legacy, unknown, and incomplete snapshots stop before CONNECTED, render callbacks, or pending replay", async () => {
   const previous = globalThis.WebSocket;
