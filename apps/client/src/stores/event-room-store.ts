@@ -12,7 +12,9 @@ import {
 import { EventSocketClient, type EventSocketState } from "../services/event-ws-client";
 import { buildEventKickAction, buildEventLeaveAction, canDispatchEventAction, releaseEventMutation, shouldDispatchQueuedEventLeave, trackEventMutation } from "../services/event-action-policy";
 import { eventHistoryService } from "../services/event-history";
+import { activeEventRound, applyEventLiveScores, canSendEventLiveScore, eventLiveScorePlayers, type EventLiveScoreReading } from "../services/event-live-score";
 import { applyEventResultsPage, createEventResultsSyncState } from "../services/event-results-sync";
+import { appendLiveScore, nextLocalLiveScore, type LiveScoreObservation, type LiveScoreTimeline } from "../services/live-score-timeline";
 import { activateParticipationMode, clearParticipationMode } from "../services/participation-mode";
 import { roomStore } from "./room-store";
 import { createExternalStore, useExternalStore } from "./create-store";
@@ -24,6 +26,7 @@ export interface EventRoomStoreState {
   playerId: string | null;
   sessionRole: "HOST" | "PLAYER" | null;
   snapshot: EventRoomSnapshot | null;
+  liveScores: ReadonlyMap<string, EventLiveScoreReading>;
   resultRounds: EventRoundResult[];
   resultsPublicRevision: number | null;
   resultsNextCursor: string | null;
@@ -46,6 +49,7 @@ export interface EventRoomConnection {
   songUnlocks?: SongUnlockSettings;
 }
 
+const emptyLiveScores: EventRoomStoreState["liveScores"] = new Map();
 const initialState: EventRoomStoreState = {
   connectionStatus: "IDLE",
   connectionDetail: "Not connected.",
@@ -53,6 +57,7 @@ const initialState: EventRoomStoreState = {
   playerId: null,
   sessionRole: null,
   snapshot: null,
+  liveScores: emptyLiveScores,
   resultRounds: [],
   resultsPublicRevision: null,
   resultsNextCursor: null,
@@ -68,6 +73,7 @@ let activeClient: EventSocketClient | null = null;
 let awaitingResultsStateRefresh = false;
 let queuedLeave = false;
 let pendingLeaveRequestId: string | null = null;
+let localLiveScore: LiveScoreTimeline | undefined;
 
 function notePersistenceFailure(error: unknown): void {
   const message = error instanceof Error ? error.message : "Failed to save event history.";
@@ -78,6 +84,11 @@ function applySnapshot(snapshot: EventRoomSnapshot): "STALE" | "APPLIED" | "REST
   const current = internalStore.getState().snapshot;
   if (current !== null && snapshot.revision < current.revision) return "STALE";
   const state = internalStore.getState();
+  const round = activeEventRound(snapshot);
+  const sameLiveRound = round !== null && activeEventRound(current)?.round_id === round.round_id &&
+    current?.generation === round.generation && current.room_id === snapshot.room_id;
+  if (!sameLiveRound || state.playerId === null || !canSendEventLiveScore(snapshot, state.playerId)) localLiveScore = undefined;
+  const eligible = sameLiveRound && state.liveScores.size > 0 ? eventLiveScorePlayers(snapshot) : null;
   const latestPublicRevision = snapshot.latest_result?.public_revision ?? null;
   const restartResults =
     current?.event_id !== snapshot.event_id ||
@@ -92,6 +103,7 @@ function applySnapshot(snapshot: EventRoomSnapshot): "STALE" | "APPLIED" | "REST
   internalStore.setState((previous) => ({
     ...previous,
     snapshot,
+    liveScores: eligible ? new Map([...previous.liveScores].filter(([id]) => eligible.has(id))) : emptyLiveScores,
     resultRounds: sync.rounds,
     resultsPublicRevision: sync.publicRevision,
     resultsNextCursor: sync.nextCursor,
@@ -121,6 +133,14 @@ function beginResultsSync(): boolean {
 }
 
 function handleMessage(message: ServerMessage): void {
+  if (message.type === "EVENT_LIVE_SCORE_SNAPSHOT") {
+    const state = internalStore.getState();
+    if (state.connectionStatus !== "CONNECTED" || state.leavePending) return;
+    const payload = message.payload as ServerMessagePayloadMap["EVENT_LIVE_SCORE_SNAPSHOT"];
+    const liveScores = applyEventLiveScores(state.snapshot, state.liveScores, payload, performance.now());
+    if (liveScores !== state.liveScores) internalStore.setState({ ...state, liveScores });
+    return;
+  }
   if (message.type === "EVENT_JOIN_ACCEPTED") {
     const payload = message.payload as ServerMessagePayloadMap["EVENT_JOIN_ACCEPTED"];
     internalStore.setState((state) => ({ ...state, sessionRole: payload.session_role }));
@@ -248,6 +268,7 @@ function resetEventConnection(): void {
   awaitingResultsStateRefresh = false;
   queuedLeave = false;
   pendingLeaveRequestId = null;
+  localLiveScore = undefined;
   clearParticipationMode("HOST_EVENT");
   internalStore.setState(initialState);
 }
@@ -278,6 +299,7 @@ export const eventRoomStore = {
     awaitingResultsStateRefresh = false;
     queuedLeave = false;
     pendingLeaveRequestId = null;
+    localLiveScore = undefined;
     activeClient?.disconnect();
     const client = new EventSocketClient({
       apiBaseUrl: connection.apiBaseUrl,
@@ -291,11 +313,14 @@ export const eventRoomStore = {
       },
       onMessage: handleMessage,
       onStateChange: (connectionStatus, connectionDetail) => {
-        internalStore.setState((state) => ({ ...state, connectionStatus, connectionDetail }));
+        if (connectionStatus !== "CONNECTED") localLiveScore = undefined;
+        internalStore.setState((state) => ({ ...state, connectionStatus, connectionDetail,
+          liveScores: connectionStatus === "CONNECTED" ? state.liveScores : emptyLiveScores }));
       },
       onError: (error) => internalStore.setState((state) => ({
         ...state,
         connectionStatus: "ERROR",
+        liveScores: emptyLiveScores,
         errorMessage: error.message,
         errorCode: error.message.startsWith("開催の対応バージョン") ? "PROTOCOL_MISMATCH" : "TRANSPORT_ERROR",
       })),
@@ -343,6 +368,17 @@ export const eventRoomStore = {
     const submitRequestId = requestId();
     const sent = sendAction({ action: "SUBMIT", request_id: submitRequestId, generation: snapshot.generation, event_id: snapshot.event_id, round_id: snapshot.current_round_id, observed_key: observedKey, metric_value: metricValue, ...(sourceMeta ? { source_meta: sourceMeta } : {}) });
     return sent;
+  },
+  publishLocalLiveScore(sample: LiveScoreObservation | null): boolean {
+    const { snapshot, playerId, connectionStatus, leavePending } = internalStore.getState();
+    const round = activeEventRound(snapshot);
+    if (!activeClient || !snapshot || !round || playerId === null || connectionStatus !== "CONNECTED" || leavePending ||
+        !canSendEventLiveScore(snapshot, playerId)) return false;
+    const now = performance.now();
+    const score = nextLocalLiveScore(localLiveScore, sample, now, true);
+    if (!score || !activeClient.sendLiveScore({ ...round, ...score })) return false;
+    localLiveScore = appendLiveScore(localLiveScore, score, now);
+    return true;
   },
   skip(): boolean {
     const snapshot = internalStore.getState().snapshot;

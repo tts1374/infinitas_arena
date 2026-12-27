@@ -1,9 +1,11 @@
 import {
   PING_INTERVAL_SECONDS,
   PING_TIMEOUT_MISSES,
+  isEventLiveScoreSnapshot,
   isServerMessageType,
   type ClientMessage,
   type EventJoinPayload,
+  type EventLiveScoreUpdatePayload,
   type EventRoomAction,
   type EventRoomSnapshot,
   type ServerMessage,
@@ -35,6 +37,7 @@ const EVENT_SERVER_TYPES = new Set([
   "EVENT_ACTION_ACK",
   "EVENT_RESULTS",
   "EVENT_ERROR",
+  "EVENT_LIVE_SCORE_SNAPSHOT",
   "PONG",
 ]);
 
@@ -210,6 +213,23 @@ export class EventSocketClient {
     for (const observer of devObservers) observer("sent", message);
   }
 
+  sendLiveScore(payload: EventLiveScoreUpdatePayload): boolean {
+    if (this.socket?.readyState !== WebSocket.OPEN) return false;
+    const message: ClientMessage<"EVENT_LIVE_SCORE_UPDATE"> = {
+      type: "EVENT_LIVE_SCORE_UPDATE",
+      client_msg_id: crypto.randomUUID(),
+      room_id: this.options.roomId,
+      player_id: this.options.playerId,
+      payload,
+    };
+    try {
+      this.socket.send(JSON.stringify(message));
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   acknowledge(requestId: string): void {
     this.pendingMutationActions.delete(requestId);
   }
@@ -263,6 +283,8 @@ export class EventSocketClient {
       return;
     }
     if (type === "PONG") return;
+    if (type === "EVENT_LIVE_SCORE_SNAPSHOT" &&
+        (!isRecord(parsed) || parsed.room_id !== this.options.roomId || !isEventLiveScoreSnapshot(parsed.payload))) return;
     if (type === "EVENT_JOIN_ACCEPTED" || type === "EVENT_STATE") {
       const payload = isRecord(parsed) ? parsed.payload : null;
       if (!isRecord(payload) || !isSupportedEventSnapshot(payload.event_room_snapshot) ||

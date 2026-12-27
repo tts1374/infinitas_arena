@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import type { ChartSearchEntry, EventParticipantState } from "@infinitas/shared";
+import { EVENT_LIVE_SCORE_EXPIRY_MS, type ChartSearchEntry, type EventParticipantState } from "@infinitas/shared";
 import { ArrowLeft, ArrowRight, ChevronDown, ChevronRight, CircleAlert, Flag, History, Info, ListMusic, Radio, Settings2, Shield, Trophy, UserRoundMinus, Users, WifiOff, X } from "lucide-react";
 import { eventRoomStore, useEventRoomStore, type EventRoomStoreState } from "../stores/event-room-store";
 import { useSettingsStore } from "../stores/settings-store";
@@ -8,12 +8,14 @@ import { EventOverallResults, EventRoundsReview, EventRoundResults } from "../fe
 import { EventHostInvite, shouldShowEventHostInvite } from "../features/event/EventHostInvite";
 import { EventChartPicker } from "../features/event/EventChartPicker";
 import { EventConfirmDialog, type EventConfirmation } from "../features/event/EventConfirmDialog";
+import { buildEventLiveScoreStage, eventLiveGap, eventLiveRank, eventLiveStatusLabel, type EventLiveCardScore } from "../features/event/event-live-score-stage";
 import {
   describeEventRoomError, eventChartLabel, eventMetricLabel, eventEndReasonLabel, eventRoundHeading,
   eventTypeLabel, hostDisconnectSeconds, participantStatusLabel, participationSummary, startRoundBlockReason,
 } from "../features/event/event-presentation";
 import { getDifficultyBadgeClass, getDifficultyBadgeLabel } from "../features/room/presentation-shared";
 import { canUseEventUiAction, type EventUiAction } from "../services/event-action-policy";
+import { liveScoreDeadline } from "../services/live-score-timeline";
 
 const buttonOutline = "inline-flex min-h-9 items-center justify-center gap-1.5 rounded-[9px] border px-[13px] text-xs font-extrabold disabled:cursor-not-allowed disabled:opacity-40";
 const secondaryButton = `${buttonOutline} border-white/[0.12] bg-white/[0.045] text-zinc-200 hover:bg-white/10`;
@@ -88,6 +90,7 @@ function SongHero({ title, chart, phase, roundHeading, caption, invalidated, gol
         <div className="mb-[5px] flex flex-wrap items-center gap-2">
           <span className={`rounded-[5px] border px-2 py-0.5 text-[10.5px] font-black leading-tight tracking-[0.08em] ${gold ? "border-amber-400/40 bg-amber-400/[0.16] text-amber-200" : active ? "border-emerald-400/40 bg-emerald-400/[0.16] text-emerald-300" : "border-cyan-400/[0.36] bg-cyan-400/[0.16] text-cyan-300"}`}>{phase}</span>
           <span className="font-mono text-[11.5px] font-extrabold tracking-wide text-[#a1a9b8]">{roundHeading}</span>
+          {active ? <span className="event-live-pill event-live-pulse border-cyan-400/25 bg-cyan-400/10 text-[10px] text-cyan-200">LIVE・2秒更新</span> : null}
         </div>
         <h2 className="event-hero-title text-[19px]/[1.15] font-black italic tracking-[-0.02em] [overflow-wrap:anywhere] sm:text-2xl">{title}</h2>
         <div className="mt-[7px] flex flex-wrap items-center gap-2 text-xs font-bold text-[#a1a9b8]">
@@ -123,13 +126,15 @@ function HeroGauge({ label, value, total, connected, remainder }: {
   );
 }
 
-function PlayerCard({ player, isSelf, hostId, eligible, kickDisabled, onKick }: {
+function PlayerCard({ player, isSelf, hostId, eligible, kickDisabled, onKick, live, metricLabel }: {
   player: EventParticipantState;
   isSelf: boolean;
   hostId: string;
   eligible: boolean;
   kickDisabled: boolean;
   onKick?: () => void;
+  live: EventLiveCardScore | null;
+  metricLabel: string;
 }) {
   const connection = connectionBadge[player.connection_state];
   const status = player.round_status !== null || player.pending_next || player.connection_state === "KICKED" || player.connection_state === "LEFT"
@@ -139,6 +144,36 @@ function PlayerCard({ player, isSelf, hostId, eligible, kickDisabled, onKick }: 
     : player.round_status === "PENDING" || player.pending_next ? "pending"
       : eligible && player.connection_state !== "KICKED" && player.connection_state !== "LEFT" ? "eligible" : "neutral";
   const stripe = isSelf ? "self" : player.connection_state === "DISCONNECTED" && statusTone !== "submitted" ? "pending" : statusTone;
+  const kick = onKick ? (
+    <button type="button" disabled={kickDisabled} aria-label={`${player.display_name}の管理`} title="参加者をKick" onClick={onKick} className={`-mr-0.5 grid shrink-0 place-items-center rounded-md text-[#8490a1] hover:bg-red-400/10 hover:text-red-200 disabled:cursor-not-allowed disabled:opacity-40 ${live ? "size-5" : "-mt-0.5 size-[22px]"}`}>
+      <UserRoundMinus size={13} aria-hidden="true" />
+    </button>
+  ) : null;
+  const connectionLabel = <span className="inline-flex items-center gap-1 text-[#a1a9b8]"><span className={`size-1.5 shrink-0 rounded-full ${connection.dot}`} aria-hidden="true" />{connection.label}</span>;
+
+  if (live) {
+    const signalLost = live.state === "stale" || live.state === "disconnected";
+    return (
+      <article className="event-player event-live-player" data-live-state={live.state} data-self={isSelf}>
+        <div className="flex min-w-0 items-center gap-1.5">
+          <span className="event-live-rank font-mono" data-rank={live.rank} aria-label={live.rank === null ? "暫定順位なし" : `暫定 ${live.rank}位`}>{live.rank === null ? "—" : eventLiveRank(live.rank)}</span>
+          <h3 title={player.display_name} className="min-w-0 flex-1 truncate text-[13px] leading-tight font-black italic">{player.display_name}</h3>
+          {isSelf ? <span aria-label={player.player_id === hostId ? "あなた・Host" : "あなた"} className="shrink-0 rounded border border-cyan-400/50 bg-cyan-400/20 px-1 text-[9px] font-black text-cyan-200">YOU</span> : null}
+          {kick}
+        </div>
+        <div className="flex min-w-0 items-baseline justify-between gap-1">
+          {live.score !== null ? <span className="event-live-value font-mono"><span>{metricLabel}</span> {live.score.toLocaleString("en-US")}</span>
+            : <span className="event-live-value event-live-missing font-mono">{signalLost ? "----" : live.state === "skipped" ? "SKIP" : "--"}</span>}
+          {live.gap !== null ? <span className="event-live-gap font-mono" data-top={live.gap === 0} aria-label={live.gap === 0 ? "暫定1位" : `1位差 ${eventLiveGap(live.gap)}`}>{eventLiveGap(live.gap)}</span> : null}
+        </div>
+        <div className="event-live-track" aria-hidden="true"><div style={{ width: `${100 * live.fill}%` }} /></div>
+        <div className="flex flex-wrap items-center justify-between gap-x-1 gap-y-0.5 text-[10px] font-bold">
+          {connectionLabel}
+          <span className={`event-live-pill${live.state === "live" ? " event-live-pulse" : ""}`}>{eventLiveStatusLabel[live.state]}</span>
+        </div>
+      </article>
+    );
+  }
 
   return (
     <article data-stripe={stripe} className="event-player relative flex min-h-[54px] min-w-0 flex-col gap-1.5 overflow-hidden rounded-[11px] border border-white/[0.07] bg-[#1c1f26] px-[10px] py-2 sm:min-h-[60px] sm:px-3 sm:py-[9px]">
@@ -147,14 +182,10 @@ function PlayerCard({ player, isSelf, hostId, eligible, kickDisabled, onKick }: 
           {isSelf ? <p className="mb-0.5 text-[10px] font-black text-cyan-300">{player.player_id === hostId ? "あなた・Host" : "あなた"}</p> : null}
           <h3 className="text-xs font-black italic leading-snug [overflow-wrap:anywhere] sm:text-[13.5px]">{player.display_name}</h3>
         </div>
-        {onKick ? (
-          <button type="button" disabled={kickDisabled} aria-label={`${player.display_name}の管理`} title="参加者をKick" onClick={onKick} className="-mr-0.5 -mt-0.5 grid size-[22px] shrink-0 place-items-center rounded-md text-[#8490a1] hover:bg-red-400/10 hover:text-red-200 disabled:cursor-not-allowed disabled:opacity-40">
-            <UserRoundMinus size={13} aria-hidden="true" />
-          </button>
-        ) : null}
+        {kick}
       </div>
       <p className="flex flex-wrap items-center justify-between gap-x-0.5 gap-y-1 text-[10px] font-bold sm:text-[10.5px]">
-        <span className="inline-flex items-center gap-1 text-[#a1a9b8]"><span className={`size-1.5 shrink-0 rounded-full ${connection.dot}`} aria-hidden="true" />{connection.label}</span>
+        {connectionLabel}
         <StatusPill tone={statusTone}>{status}</StatusPill>
       </p>
     </article>
@@ -184,6 +215,17 @@ export function EventRoomPage({ onReturnToEntry }: { onReturnToEntry: () => void
   const stageRef = useRef<HTMLElement>(null);
   const snapshot = state.snapshot;
   const deadline = snapshot?.host_disconnect_deadline;
+  const liveNow = performance.now();
+  const [, refreshLiveScore] = useState(0);
+  const liveExpiry = Math.min(...[...state.liveScores.values()]
+    .filter(({ entry }) => !entry.confirmed)
+    .map(({ timeline }) => liveScoreDeadline(timeline, EVENT_LIVE_SCORE_EXPIRY_MS))
+    .filter(expiry => expiry > liveNow));
+  useEffect(() => {
+    if (!Number.isFinite(liveExpiry)) return;
+    const timer = window.setTimeout(() => refreshLiveScore(count => count + 1), Math.max(0, liveExpiry - performance.now()));
+    return () => window.clearTimeout(timer);
+  }, [liveExpiry, liveNow]);
   useEffect(() => {
     if (!deadline) return;
     setNowMs(Date.now());
@@ -215,13 +257,16 @@ export function EventRoomPage({ onReturnToEntry }: { onReturnToEntry: () => void
     .filter((player) => snapshot.host.plays || player.player_id !== snapshot.host.player_id)
     .sort((left, right) => Number(right.player_id === state.playerId) - Number(left.player_id === state.playerId));
   const self = participants.find((player) => player.player_id === state.playerId);
+  const cards = active
+    ? buildEventLiveScoreStage(participants, state.liveScores, state.playerId, snapshot.settings.win_metric, liveNow)
+    : participants.map(player => ({ player, live: null }));
+  const selfLive = cards.find(({ player }) => player.player_id === state.playerId)?.live;
   const eligible = new Set(snapshot.current_eligible_player_ids);
   const playing = new Set(snapshot.current_playing_player_ids);
   const seats = participants.filter((player) => player.connection_state === "CONNECTED" || player.connection_state === "DISCONNECTED").length;
   const done = participants.filter((player) => playing.has(player.player_id) && player.round_status !== null && player.round_status !== "PENDING").length;
   const remaining = Math.max(0, playing.size - done);
   const summary = participationSummary(snapshot);
-  const metricLabel = eventMetricLabel(snapshot.settings.win_metric);
   const eventName = displayEventName(snapshot.settings);
   const mode = eventTypeLabel(snapshot);
   const role = isHost ? snapshot.host.plays ? "主催者（プレーあり）" : "主催者（進行のみ）" : "参加者";
@@ -237,6 +282,9 @@ export function EventRoomPage({ onReturnToEntry }: { onReturnToEntry: () => void
   const roundNumber = Number(/^第(\d+)曲/.exec(roundHeading)?.[1]);
   const viewedIndex = state.resultRounds.findIndex((round) => round.round_id === viewedRoundId);
   const viewedRound = state.resultRounds[viewedIndex];
+  const metricLabel = active && !viewedRound
+    ? snapshot.settings.win_metric === "MISSCOUNT" ? "BP" : "EX SCORE"
+    : eventMetricLabel(snapshot.settings.win_metric);
   const heroChart = viewedRound?.chart ?? (final ? null : chart);
   const pickingPreview = picking && !viewedRound && !chart ? selectedChart : null;
   const heroDifficulty = heroChart
@@ -298,7 +346,7 @@ export function EventRoomPage({ onReturnToEntry }: { onReturnToEntry: () => void
       primaryAction = <button type="button" className={primaryButton} disabled={blocker !== null || !canUse("START_ROUND")} onClick={() => eventRoomStore.startRound()}>この曲のプレーを開始<ArrowRight size={16} aria-hidden="true" /></button>;
     }
   } else if (active) {
-    guide = "スコアと順位は曲の結果が確定してから表示します。";
+    guide = "約2秒ごとの暫定スコアを表示しています。最終順位は曲の結果が確定してから反映されます。";
     if (showSkip) primaryAction = <button type="button" className={`inline-flex min-h-10 items-center justify-center gap-1.5 rounded-[9px] border px-[15px] text-[12.5px] font-extrabold disabled:cursor-not-allowed disabled:opacity-40 ${warningButton}`} disabled={!canUse("SKIP")} onClick={confirmSkip}><Flag size={15} aria-hidden="true" />この曲をスキップする</button>;
   } else if (roundResult) {
     guide = isHost ? "曲の結果を確認して次の選曲へ進みます。" : "Hostが次の曲を選ぶまでお待ちください。";
@@ -397,9 +445,16 @@ export function EventRoomPage({ onReturnToEntry }: { onReturnToEntry: () => void
                     <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
                       <div className="flex flex-wrap items-center gap-2">
                         <h2 className="text-[12.5px] font-black">あなたの提出状況</h2>
-                        <StatusPill tone={self.round_status === "SUBMITTED" ? "submitted" : showSkip ? "pending" : "neutral"}>{sending && showSkip ? "送信中" : participantStatusLabel(self)}</StatusPill>
+                        {selfLive?.state === "live" && !sending ? <span className="event-live-pill event-live-pulse text-[10px] text-cyan-200">LIVE</span> :
+                          <StatusPill tone={self.round_status === "SUBMITTED" ? "submitted" : showSkip ? "pending" : "neutral"}>{sending && showSkip ? "送信中" : selfLive?.state === "finished-pending" ? "確定待ち" : participantStatusLabel(self)}</StatusPill>}
                       </div>
-                      {!reconnecting && !sending && showSkip ? <p className="text-[11.5px] text-[#a1a9b8]">プレー結果は連携ツールから自動送信します</p> : null}
+                      {selfLive?.rank != null && selfLive.score !== null && selfLive.gap !== null ? (
+                        <p className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5 font-mono text-[11px] font-bold text-[#a1a9b8]">
+                          <span>暫定 <strong className="text-sm text-cyan-200">{eventLiveRank(selfLive.rank)}</strong></span>
+                          <span>{metricLabel} <strong className="text-sm text-white">{selfLive.score.toLocaleString("en-US")}</strong></span>
+                          <span className="rounded bg-rose-400/10 px-1.5 text-rose-200">1位差 <strong>{eventLiveGap(selfLive.gap)}</strong></span>
+                        </p>
+                      ) : !reconnecting && !sending && showSkip ? <p className="text-[11.5px] text-[#a1a9b8]">プレー結果は連携ツールから自動送信します</p> : null}
                     </div>
                     {state.sourceUnavailableMessage && showSkip ? (
                       <div className="mt-2 rounded-[10px] border border-amber-400/[0.35] bg-amber-500/10 px-3 py-2 text-amber-200">
@@ -411,7 +466,7 @@ export function EventRoomPage({ onReturnToEntry }: { onReturnToEntry: () => void
                   </section>
                 ) : null}
                 <div className="flex shrink-0 flex-wrap items-center justify-between gap-x-3 gap-y-0.5">
-                  <h2 className="flex items-center gap-[7px] text-xs font-black"><Users size={15} aria-hidden="true" />{active ? "参加者の提出状況" : lobby ? "参加者一覧" : "この曲の参加対象"}</h2>
+                  <h2 className="flex items-center gap-[7px] text-xs font-black"><Users size={15} aria-hidden="true" />{active ? "参加者の暫定順位" : lobby ? "参加者一覧" : "この曲の参加対象"}</h2>
                   <div className="flex flex-wrap gap-x-2.5 text-[10.5px] font-bold tabular-nums text-[#a1a9b8] sm:text-[11.5px]">
                     <span>{lobby ? `参加者 ${seats}/20人` : `参加者 ${seats}人`}</span>
                     <span>接続 {summary.connected}人</span>
@@ -419,12 +474,12 @@ export function EventRoomPage({ onReturnToEntry }: { onReturnToEntry: () => void
                     {summary.pendingNext > 0 ? <span className="text-amber-200">次曲から参加 {summary.pendingNext}人</span> : null}
                   </div>
                 </div>
-                <div className="event-player-grid custom-scrollbar grid max-h-96 min-h-16 auto-rows-max grid-cols-2 content-start gap-2 overflow-y-auto pr-1 focus-visible:outline-3 focus-visible:-outline-offset-2 focus-visible:outline-cyan-400 lg:min-h-28 lg:max-h-none lg:flex-1 lg:grid-cols-4" tabIndex={0} aria-label="参加対象・接続・提出状況">
+                <div className="event-player-grid custom-scrollbar grid max-h-96 min-h-16 auto-rows-max grid-cols-2 content-start gap-2 overflow-y-auto pr-1 focus-visible:outline-3 focus-visible:-outline-offset-2 focus-visible:outline-cyan-400 lg:min-h-28 lg:max-h-none lg:flex-1 lg:grid-cols-4" data-live-dense={active && participants.length > 16} tabIndex={0} aria-label={active ? "暫定順位・接続・提出状況" : "参加対象・接続・提出状況"}>
                   {participants.length === 0 ? (
                     <p className="col-span-full rounded-xl border border-dashed border-white/15 px-3 py-5 text-sm text-zinc-400">参加者はいません。{isHost ? "Hostは待機または終了できます。" : ""}</p>
-                  ) : participants.map((player) => (
+                  ) : cards.map(({ player, live }) => (
                     <PlayerCard key={player.player_id} player={player} isSelf={player.player_id === state.playerId} hostId={snapshot.host.player_id} eligible={eligible.has(player.player_id)}
-                      kickDisabled={!canUse("KICK")}
+                      kickDisabled={!canUse("KICK")} live={live} metricLabel={metricLabel}
                       {...(isHost && player.player_id !== snapshot.host.player_id && player.connection_state !== "KICKED" ? {
                         onKick: () => ask("KICK", { title: "参加者をKickしますか？", description: `${player.display_name}さんをKickします。この開催には再参加できません。提出済みの結果は保持されます。`, confirmLabel: "Kickする", tone: "danger" }, () => eventRoomStore.kick(player.player_id)),
                       } : {})}

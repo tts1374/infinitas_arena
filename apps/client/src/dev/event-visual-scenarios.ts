@@ -1,7 +1,8 @@
-import type { EventParticipantState, EventRoomSnapshot, EventRoundResult } from "@infinitas/shared";
+import type { EventLiveScoreEntry, EventParticipantState, EventRoomSnapshot, EventRoundResult } from "@infinitas/shared";
+import { appendLiveScore } from "../services/live-score-timeline";
 import type { EventRoomStoreState } from "../stores/event-room-store";
 
-export type EventVisualScenarioId = "event-full-ranks-host" | "event-full-ranks-host-disconnected" | "event-lobby-host-casual" | "event-lobby-host-tournament" | "event-active-host-tournament" | "event-previous-host-tournament" | "event-unselected-host" | "event-save-failure" | "event-host-casual" | "event-host-tournament" | "event-playing-host-casual" | "event-playing-host-tournament" | "event-player-casual" | "event-player-tournament" | "event-many-ranks" | "event-all-invalid" | "event-zero-host" | "event-twenty-source" | "event-disconnected-round-result" | "event-tie-absence-final" | "event-casual-final-mobile";
+export type EventVisualScenarioId = "event-full-ranks-host" | "event-full-ranks-host-disconnected" | "event-lobby-host-casual" | "event-lobby-host-tournament" | "event-active-host-tournament" | "event-previous-host-tournament" | "event-unselected-host" | "event-save-failure" | "event-host-casual" | "event-host-tournament" | "event-playing-host-casual" | "event-playing-host-tournament" | "event-player-casual" | "event-player-tournament" | "event-many-ranks" | "event-all-invalid" | "event-zero-host" | "event-twenty-source" | "event-disconnected-round-result" | "event-tie-absence-final" | "event-casual-final-mobile" | "event-live-tournament-ex" | "event-live-casual-bp";
 
 export interface EventVisualScenario {
   id: EventVisualScenarioId;
@@ -9,7 +10,7 @@ export interface EventVisualScenario {
   state: EventRoomStoreState;
 }
 
-export const EVENT_VISUAL_SCENARIO_IDS: EventVisualScenarioId[] = ["event-host-casual", "event-host-tournament", "event-playing-host-casual", "event-playing-host-tournament", "event-player-casual", "event-player-tournament", "event-many-ranks", "event-all-invalid", "event-zero-host", "event-twenty-source", "event-disconnected-round-result", "event-tie-absence-final", "event-casual-final-mobile"];
+export const EVENT_VISUAL_SCENARIO_IDS: EventVisualScenarioId[] = ["event-host-casual", "event-host-tournament", "event-playing-host-casual", "event-playing-host-tournament", "event-player-casual", "event-player-tournament", "event-many-ranks", "event-all-invalid", "event-zero-host", "event-twenty-source", "event-disconnected-round-result", "event-tie-absence-final", "event-casual-final-mobile", "event-live-tournament-ex", "event-live-casual-bp"];
 
 const chart = {
   chart_key: "e2e-event-chart",
@@ -40,13 +41,66 @@ function round(roundId: string, results: EventRoundResult["results"]): EventRoun
 function state(roomSnapshot: EventRoomSnapshot, overrides: Partial<EventRoomStoreState> = {}): EventRoomStoreState {
   return {
     connectionStatus: "CONNECTED", connectionDetail: "Visual evidence fixture.", roomId: roomSnapshot.room_id,
-    playerId: roomSnapshot.host.player_id, sessionRole: "HOST", snapshot: roomSnapshot, resultRounds: [], resultsPublicRevision: null,
+    playerId: roomSnapshot.host.player_id, sessionRole: "HOST", snapshot: roomSnapshot, liveScores: new Map(), resultRounds: [], resultsPublicRevision: null,
     resultsNextCursor: null, resultsSyncComplete: false, pendingMutationRequestIds: [], leavePending: false,
     sourceUnavailableMessage: null, errorMessage: null, ...overrides,
   };
 }
 
+function liveScoreScenario(id: "event-live-tournament-ex" | "event-live-casual-bp"): EventVisualScenario {
+  const isBp = id === "event-live-casual-bp";
+  const names = isBp
+    ? ["TAKUMI", "SAYA", "KAZUKI", "REINA", "DOLL", "MASATO", "NOZOMI", "YUMA", "KAI", "CHIKA", "HINA", "RYUJI", "MOMO", "KENJI", "TOMO", "AKI", "SORA_DP", "GIN", "YUTA", "MINA"]
+    : ["KAZU", "RYO-TA", "NAOKI", "SORA", "MIRA", "HARU", "REN_IIDX", "YUKI", "TKG", "AOI", "SHUN", "KENTA", "MELON", "NAGI", "ZACK", "LEO"];
+  const scores = isBp
+    ? [4, 7, 12, 14, 17, 20, 23, 26, 29, 31, 34, 37, 40, 44, 48, 54, 60]
+    : [1868, 1854, 1842, 1829, 1811, 1796, 1784, 1762, 1748, 1719, 1695, 1664, 1628, 1590];
+  const confirmed = new Set(isBp ? [0, 3, 6, 10, 13] : [0, 3, 7, 10]);
+  const finished = new Set(isBp ? [2, 7] : [1, 5]);
+  const participants = names.map((display_name, index) => participant(index + 1, {
+    display_name,
+    connection_state: index === scores.length ? "DISCONNECTED" : "CONNECTED",
+    pending_next: index === scores.length + 2,
+    round_status: confirmed.has(index) ? "SUBMITTED" : index === scores.length + 1 ? "SKIPPED" : index === scores.length + 2 ? null : "PENDING",
+  }));
+  // Preserve join order in the baseline and give the live sort a distinct input order.
+  const joined = [...participants.slice(4), ...participants.slice(0, 4)];
+  const currentPlayers = joined.filter(player => !player.pending_next).map(player => player.player_id);
+  const nowMs = performance.now();
+  const serverTime = Date.now();
+  const liveScores = new Map(scores.map((score, index) => {
+    const age = index === scores.length - 1 ? 8_500 : 0;
+    const entry: EventLiveScoreEntry = {
+      player_id: participants[index]!.player_id, elapsed_ms: 64_000,
+      ex_score: isBp ? 2_000 - index * 10 : score, bp: isBp ? score : 5 + index,
+      notes: 1_025, active: !finished.has(index) && !confirmed.has(index),
+      valid: true, confirmed: confirmed.has(index), updated_at_ms: serverTime - age,
+    };
+    return [entry.player_id, { entry, timeline: appendLiveScore(undefined, entry, nowMs - age) }] as const;
+  }));
+  const title = isBp ? "quell～the seventh slave～" : "MENDES";
+  const play_style = isBp ? "DP" : "SP";
+  const resultRounds = (isBp ? ["Bad Maniacs", "quasar", "THE SAFARI"] : ["AA", "V"]).map((previous, index): EventRoundResult => ({
+    ...round(`visual-round-${index + 1}`, []),
+    chart: { ...chart, expected_key: { ...chart.expected_key, play_style, title_search_key: previous }, display: { ...chart.display, title: previous } },
+  }));
+  const room = snapshot({
+    settings: { ...snapshot().settings, play_style, event_type: isBp ? "CASUAL" : "TOURNAMENT",
+      event_name: isBp ? "深夜DP合同プレー会" : "冬のIIDXスコア大会", win_metric: isBp ? "MISSCOUNT" : "SCORE" },
+    participants: joined, current_playing_player_ids: currentPlayers, current_eligible_player_ids: currentPlayers,
+    selected_chart: { ...chart, expected_key: { ...chart.expected_key, play_style, title_search_key: title }, display: { ...chart.display, title } },
+    current_round_id: "visual-round-live",
+    latest_result: resultRounds.at(-1) ?? null,
+    fixed_roster_player_ids: isBp ? [] : currentPlayers, scoring_size_n: isBp ? null : currentPlayers.length,
+  });
+  return { id, label: "暫定順位・プレー中", state: state(room, {
+    liveScores, resultRounds, resultsSyncComplete: true,
+    ...(isBp ? {} : { sessionRole: "PLAYER", playerId: participants[2]!.player_id }),
+  }) };
+}
+
 export function getEventVisualScenario(id: string): EventVisualScenario | null {
+  if (id === "event-live-tournament-ex" || id === "event-live-casual-bp") return liveScoreScenario(id);
   if (id === "event-full-ranks-host" || id === "event-full-ranks-host-disconnected") {
     const original = getEventVisualScenario("event-many-ranks")!;
     const room = original.state.snapshot!;

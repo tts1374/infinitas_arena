@@ -98,7 +98,9 @@
 | 保存 | 通常room record/archive/stats | 別keyのevent record、別event history schema |
 | lobby | 既存条件で公開 | PRIVATE固定、LobbyDirectory/auto-match/share非掲載 |
 
-- `PLAYING`中の開催message、snapshot、再接続、ACK、ERROR、debug、RESULTS取得には未確定metric/source/rankを含めない。内部提出型と公開結果型を分離する。開催の `LIVE_SCORE_UPDATE` は期限処理や保存の前に破棄し、専任・兼任Hostにも中継しない。Client は開催参加中にライブスコアを送信・保持しない。
+- 開催中の暫定値は専用 `EVENT_LIVE_SCORE_UPDATE / EVENT_LIVE_SCORE_SNAPSHOT` に限定し、通常の750ms即時中継とは分離する。現行曲・世代・対象player・接続・未確定状態を検証する。曲別・総合結果・履歴と内部提出型はライブ表示から分離する。
+- 開催ライブ更新では `ctx.storage.put`、`persistRoomRecord`、`ctx.storage.setAlarm`、`seenClientMessageIds`、冪等記録、`ws.recv` を呼ばない。DOは初回を即時、以後はインメモリの予約1件で配信間隔を2,000ms以上に保つ。再接続は同じ曲の現在値を取得できる。
+- 切断/退出/Kick/SKIPでは該当者の値を破棄し、残りの更新があるときだけ集約を予約し直す。曲別結果・選曲・無効化・締切・開催終了・全切断ではライブ状態と予約を破棄する。確定受理済みplayerの遅着更新を無視する。Clientは8秒無更新で「取得停止」に切り替え、正常終了・確定値を時間失効から除外する。
 - v2.0.0 未満の通常・開催の新規入室とソケット再接続は snapshot を送る前に拒否する。新clientは旧server/未知capabilitiesで開催だけを無効にする。
 - 開催のReady撤去・START_ROUNDの意味変更はbreaking。protocol2/live snapshot2/DO record2/history2を同一変更で固定し、通常Readyを維持する。capabilities/HTTP create/WS join/client支持判定はprotocol2に厳格一致し、未知snapshotを新方式でrenderしない。開催SET_READY/readyを残して自動trueにする代替は採らない。
 - `room_kind`欠落recordは通常として従来hydrateする。event recordを通常roomへhydrateせず、不正event recordは`ROOM_STATE_LOST`とする。ローカルpartial履歴は受信済み表示用であり、server確定結果や再開の代用にしない。

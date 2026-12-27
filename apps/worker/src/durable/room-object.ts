@@ -1500,6 +1500,7 @@ export class RoomDurableObject {
       }
 
       const message = decoded.message;
+      if (message.type === "EVENT_LIVE_SCORE_UPDATE") return;
       if (message.type === "LIVE_SCORE_UPDATE") {
         this.relayLiveScore(socket, message as ClientMessage<"LIVE_SCORE_UPDATE">);
         return;
