@@ -57,7 +57,7 @@ export function buildEventLiveScoreStage(
     else if (reading?.timeline.status === "finished-pending") state = "finished-pending";
     else if (sample) state = "live";
     else state = reading ? "stale" : "waiting";
-    const score = state === "confirmed" ? reading?.entry.confirmed ? reading.entry[metric] : null
+    const score = state === "confirmed" ? reading?.entry.confirmed ? reading.entry[metric] : (sample?.[metric] ?? null)
       : state === "live" || state === "finished-pending" ? sample?.[metric] ?? null : null;
     return { player, reading, sample, state, score };
   });
