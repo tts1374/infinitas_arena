@@ -1,4 +1,5 @@
 import {
+  EVENT_LIVE_SCORE_EXPIRY_MS,
   type EventRoomAction,
   type EventRoomSnapshot,
   type EventRoundResult,
@@ -375,9 +376,9 @@ export const eventRoomStore = {
     if (!activeClient || !snapshot || !round || playerId === null || connectionStatus !== "CONNECTED" || leavePending ||
         !canSendEventLiveScore(snapshot, playerId)) return false;
     const now = performance.now();
-    const score = nextLocalLiveScore(localLiveScore, sample, now, true);
+    const score = nextLocalLiveScore(localLiveScore, sample, now, true, { allowTerminalCorrection: true });
     if (!score || !activeClient.sendLiveScore({ ...round, ...score })) return false;
-    localLiveScore = appendLiveScore(localLiveScore, score, now);
+    localLiveScore = appendLiveScore(localLiveScore, score, now, EVENT_LIVE_SCORE_EXPIRY_MS, { allowTerminalCorrection: true });
     return true;
   },
   skip(): boolean {
