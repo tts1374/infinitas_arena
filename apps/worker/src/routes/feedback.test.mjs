@@ -85,3 +85,25 @@ test("handlePostFeedback preserves explicit FeedbackApiError responses without e
     console.error = originalConsoleError;
   }
 });
+
+test("handlePostFeedback returns a generic 500 for an opaque rejection from KV", async (t) => {
+  const log = t.mock.method(console, "error", () => {});
+  const response = await handlePostFeedback(buildValidFeedbackRequest(), {
+    FEEDBACK_KV: {
+      get: async () => {
+        throw Object.create(null);
+      },
+    },
+  });
+
+  assert.equal(response.status, 500);
+  assert.deepEqual(await response.json(), {
+    ok: false,
+    error: { code: "INTERNAL_ERROR", message: "Internal server error." },
+  });
+  assert.equal(log.mock.callCount(), 1);
+  assert.deepEqual(JSON.parse(log.mock.calls[0].arguments[0]), {
+    event: "feedback_unexpected_error",
+    error: { type: "object" },
+  });
+});

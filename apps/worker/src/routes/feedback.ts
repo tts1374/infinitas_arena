@@ -151,7 +151,7 @@ function toFeedbackApiError(error: unknown): FeedbackApiError {
       event: "feedback_unexpected_error",
       error: error instanceof Error
         ? { name: error.name, message: error.message }
-        : String(error),
+        : { type: typeof error },
     }),
   );
   return new FeedbackApiError(500, "INTERNAL_ERROR", INTERNAL_SERVER_ERROR_MESSAGE);
