@@ -46,15 +46,21 @@ export function applyEventLiveScores(
     const id = entry.player_id;
     if (!eligible.has(id)) continue;
     const previous = current.get(id);
+    const wasFinished = previous?.timeline.status === "finished-pending";
+    // A terminal correction can share the server timestamp of the held sample.
     if (previous && (entry.updated_at_ms < previous.entry.updated_at_ms ||
-        previous.entry.confirmed || (entry.updated_at_ms === previous.entry.updated_at_ms && !entry.confirmed))) {
+        previous.entry.confirmed || (entry.updated_at_ms === previous.entry.updated_at_ms && !entry.confirmed && !wasFinished))) {
       next.set(id, previous);
       continue;
     }
     // Carry forward the age on the server so a later aggregate cannot refresh an idle player.
     const updatedAt = receivedAtMs - (payload.server_time_ms - entry.updated_at_ms);
-    const timeline = appendLiveScore(previous?.timeline, entry, updatedAt, EVENT_LIVE_SCORE_EXPIRY_MS);
-    next.set(id, { entry, timeline });
+    const timeline = appendLiveScore(previous?.timeline, entry, updatedAt, EVENT_LIVE_SCORE_EXPIRY_MS, { allowTerminalCorrection: true });
+    if (previous && wasFinished && timeline === previous.timeline && !entry.confirmed) {
+      next.set(id, previous);
+    } else {
+      next.set(id, { entry, timeline });
+    }
   }
   return next;
 }

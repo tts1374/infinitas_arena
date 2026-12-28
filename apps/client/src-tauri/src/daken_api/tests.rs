@@ -227,17 +227,27 @@ async fn coalesces_play_and_keeps_first_valid_note_while_forwarding_screen_and_r
     assert!(
         matches!(next(&mut events).await, Event::Play(PlayUpdate { first_note_at_ms: Some(1000), envelope, .. }) if envelope.sequence == 4)
     );
-    socket.send(frame("play", 5, json!({"active": true, "valid": false}))).await.unwrap();
+    socket.send(frame("play", 5, json!({
+        "active": true, "valid": true, "observed_at_ms": 1200, "ex_score": 2800
+    }))).await.unwrap();
+    socket.send(frame("play", 6, json!({"active": true, "valid": false}))).await.unwrap();
     assert!(
         matches!(next(&mut events).await, Event::Play(PlayUpdate { first_note_at_ms: Some(1000), envelope, .. })
-            if envelope.sequence == 5 && envelope.data["valid"] == false)
+            if envelope.sequence == 5 && envelope.data["ex_score"] == 2800)
     );
-    socket.send(frame("play", 6, json!({
+    assert!(
+        matches!(next(&mut events).await, Event::Play(PlayUpdate { first_note_at_ms: Some(1000), envelope, .. })
+            if envelope.sequence == 6 && envelope.data["valid"] == false)
+    );
+    socket.send(frame("play", 7, json!({
+        "active": true, "valid": true, "observed_at_ms": 1400, "ex_score": 3000
+    }))).await.unwrap();
+    socket.send(frame("play", 8, json!({
         "active": false, "valid": true, "observed_at_ms": 1500, "ex_score": 3102, "bp": 7
     }))).await.unwrap();
     assert!(
         matches!(next(&mut events).await, Event::Play(PlayUpdate { first_note_at_ms: Some(1000), envelope, .. })
-            if envelope.sequence == 6 && envelope.data["ex_score"] == 3102 && envelope.data["bp"] == 7)
+            if envelope.sequence == 8 && envelope.data["ex_score"] == 3102 && envelope.data["bp"] == 7)
     );
     drop(sender);
     runner.await.unwrap();

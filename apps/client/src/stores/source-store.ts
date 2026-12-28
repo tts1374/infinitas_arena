@@ -70,12 +70,13 @@ interface DakenApiPlaySession {
   id: string;
   round: string | null;
   liveConnection: number | null;
+  captureLost?: boolean;
+  endedSeen?: boolean;
   lastLive?: ReceivedLiveScore;
   liveScorePublished?: boolean;
-  resultSeen?: boolean;
   liveChartMismatch?: boolean;
   normalChart?: NormalLiveChartCheck;
-  eventChart?: { key: string; matched: boolean; latest: LiveScoreObservation | null };
+  eventChart?: { key: string; matched: boolean; latest: ReceivedLiveScore | null };
 }
 let dakenApiPlay: DakenApiPlaySession | null = null;
 let lastDakenPhase: string | null = null;
@@ -87,6 +88,8 @@ const DAKEN_COUNTER_V3_WARNING_MESSAGE =
   "打鍵カウンタv3 に接続できませんでした。起動状態、ローカルAPI、ポート番号を確認してください。";
 const DAKEN_COUNTER_V3_CAPTURE_WARNING =
   "ゲーム画面を読み取れません。打鍵カウンタv3 の映像設定を確認してください。";
+// Allow time for v3's 10-second result bridge and the gap since the last valid sample.
+const DAKEN_RESULT_BRIDGE_MS = 12_000;
 
 const initialState: SourceStoreState = {
   connectionStatus: "IDLE",
@@ -233,15 +236,22 @@ function isCurrentDakenApiUpdate(update: { revision: string; connection: number 
 function handleDakenApiScreen(update: DakenApiScreenUpdate): void {
   if (!isCurrentDakenApiUpdate(update)) return;
   const { session_id: session, play_id: id, data } = update.envelope;
+  const previousMode = dakenApiScreenMode;
   dakenApiScreenMode = data.mode;
   const play = dakenApiPlay;
   const eventParticipation = isEventParticipation();
-  if (!eventParticipation && !update.snapshot && data.mode === "result" &&
-      play?.session === session && (id === null || id === play.id) && play.liveConnection === update.connection &&
-      !play.resultSeen && play.round !== null && play.round === currentDakenCounterV3RoundContext()?.identity) {
-    play.resultSeen = true;
-    if (!play.normalChart || play.normalChart.status === "matched") {
-      holdNormalLiveScore(play, play.lastLive);
+  if (!update.snapshot && play?.session === session && play.liveConnection === update.connection) {
+    if (data.capture_ready === false) play.captureLost = true;
+    const leftPlay = previousMode === "play" && data.mode === "init" && data.capture_ready === true;
+    if (!play.endedSeen && (id === null || id === play.id) && (leftPlay || data.mode === "result") &&
+        (!eventParticipation || data.capture_ready === true) &&
+        play.round === currentDakenCounterV3RoundContext()?.identity) {
+      play.endedSeen = true;
+      if (eventParticipation) {
+        holdEventLiveScore(play);
+      } else if (!play.normalChart || play.normalChart.status === "matched") {
+        holdNormalLiveScore(play, play.lastLive);
+      }
     }
   }
   if ((!data.capture_ready && eventParticipation) ||
@@ -273,8 +283,9 @@ function handleDakenApiPlay(update: DakenApiPlayUpdate): void {
   const play = dakenApiPlay;
   const eventParticipation = isEventParticipation();
   const finished = data.active === false && data.valid === true;
+  const terminalWithoutId = id === null && (eventParticipation ? data.active === false : finished);
   const round = currentDakenCounterV3RoundContext();
-  if (play?.session !== session || (play.id !== id && !(finished && id === null && !eventParticipation)) ||
+  if (play?.session !== session || (play.id !== id && !terminalWithoutId) ||
       play.liveConnection !== update.connection || !round || round.identity !== play.round) return;
   if (eventParticipation) {
     handleEventLivePlay(play, round, update);
@@ -301,7 +312,7 @@ function handleDakenApiPlay(update: DakenApiPlayUpdate): void {
     chart = parsed;
   }
 
-  const canRead = finished || (!play.resultSeen && dakenApiScreenMode === "play" && dakenApiCaptureReady === true);
+  const canRead = finished || (!play.endedSeen && dakenApiScreenMode === "play" && dakenApiCaptureReady === true);
   const sample = canRead ? parseDakenApiPlay(update) : null;
   if (chart && settings) {
     checkNormalLiveChart(play, round, update, settings.apiBaseUrl, chart, sample);
@@ -318,7 +329,8 @@ function rejectNormalLiveChart(play: DakenApiPlaySession): void {
 }
 
 function holdNormalLiveScore(play: DakenApiPlaySession, reading: ReceivedLiveScore | undefined): void {
-  if (reading && performance.now() - reading.receivedAtMs < LIVE_SCORE_EXPIRY_MS) {
+  const expiryMs = play.captureLost ? LIVE_SCORE_EXPIRY_MS : DAKEN_RESULT_BRIDGE_MS;
+  if (reading && performance.now() - reading.receivedAtMs < expiryMs) {
     // Keep the last reading visible while the terminal frame is still in flight.
     sendNormalLiveScore(play, { ...reading.sample, active: false, valid: true });
   }
@@ -326,15 +338,15 @@ function holdNormalLiveScore(play: DakenApiPlaySession, reading: ReceivedLiveSco
 
 function publishNormalLiveScore(play: DakenApiPlaySession, reading: ReceivedLiveScore): void {
   if (reading.sample.active === false) play.liveConnection = null;
-  if (sendNormalLiveScore(play, reading.sample) && reading.sample.active !== false) {
+  sendNormalLiveScore(play, reading.sample);
+  if (reading.sample.active !== false && play.liveScorePublished &&
+      reading.sample.elapsed_ms >= (play.lastLive?.sample.elapsed_ms ?? 0)) {
     play.lastLive = reading;
   }
 }
 
-function sendNormalLiveScore(play: DakenApiPlaySession, sample: LiveScoreObservation): boolean {
-  if (!roomStore.publishLocalLiveScore(sample, !play.liveScorePublished)) return false;
-  play.liveScorePublished = true;
-  return true;
+function sendNormalLiveScore(play: DakenApiPlaySession, sample: LiveScoreObservation): void {
+  if (roomStore.publishLocalLiveScore(sample, !play.liveScorePublished)) play.liveScorePublished = true;
 }
 
 function checkNormalLiveChart(
@@ -385,7 +397,7 @@ function checkNormalLiveChart(
     delete check.latest;
     if (latest?.sample.active === false) {
       publishNormalLiveScore(play, latest);
-    } else if (play.resultSeen) {
+    } else if (play.endedSeen) {
       holdNormalLiveScore(play, latest ?? play.lastLive);
     } else if (latest && dakenApiScreenMode === "play" && dakenApiCaptureReady === true &&
         performance.now() - latest.receivedAtMs < LIVE_SCORE_EXPIRY_MS) {
@@ -394,35 +406,47 @@ function checkNormalLiveChart(
   }).catch(clearPending).finally(() => { stopNormal(); stopEvent(); });
 }
 
+function holdEventLiveScore(play: DakenApiPlaySession): void {
+  const chart = play.eventChart;
+  const latest = chart?.latest;
+  if (!chart?.matched || !latest || play.captureLost ||
+      performance.now() - latest.receivedAtMs >= DAKEN_RESULT_BRIDGE_MS) return;
+  eventRoomStore.publishLocalLiveScore({ ...latest.sample, active: false, valid: true });
+}
+
 function handleEventLivePlay(play: DakenApiPlaySession, round: DakenCounterV3RoundContext, update: DakenApiPlayUpdate): void {
   const { snapshot, playerId } = eventRoomStore.getState();
   const settings = latestSettings;
   if (!snapshot || !playerId || !settings || !canSendEventLiveScore(snapshot, playerId)) return;
   const { active, valid } = update.envelope.data;
-  if (active === false) play.liveConnection = null;
   if (valid === false) {
-    stopLocalLiveScore();
+    if (active === false && !play.endedSeen) {
+      play.endedSeen = true;
+      if (dakenApiCaptureReady === true) holdEventLiveScore(play);
+    }
     return;
   }
-  if (active && (dakenApiScreenMode !== "play" || dakenApiCaptureReady !== true)) return;
+  if (active === false) play.liveConnection = null;
+  if (active && (play.endedSeen || dakenApiScreenMode !== "play" || dakenApiCaptureReady !== true)) return;
   const sample = parseDakenApiPlay(update);
   if (!sample) return;
+  const reading = { sample, receivedAtMs: performance.now() };
   const chart = parseDakenApiPlayChart(update);
   if (!chart) {
     if (active === false && play.eventChart) {
-      play.eventChart.latest = sample;
+      play.eventChart.latest = reading;
       if (play.eventChart.matched) eventRoomStore.publishLocalLiveScore(sample);
     }
     return;
   }
   const key = JSON.stringify([settings.apiBaseUrl, chart]);
   if (play.eventChart?.key === key) {
-    play.eventChart.latest = sample;
+    play.eventChart.latest = reading;
     if (play.eventChart.matched) eventRoomStore.publishLocalLiveScore(sample);
     return;
   }
   if (play.eventChart?.matched) stopLocalLiveScore();
-  const pending = { key, latest: sample as LiveScoreObservation | null, matched: false };
+  const pending: NonNullable<DakenApiPlaySession["eventChart"]> = { key, latest: reading, matched: false };
   play.eventChart = pending;
   let changed = false;
   const stop = eventRoomStore.subscribe(() => {
@@ -436,7 +460,13 @@ function handleEventLivePlay(play: DakenApiPlaySession, round: DakenCounterV3Rou
     }
     if (!resolved) return;
     pending.matched = true;
-    if (pending.latest) eventRoomStore.publishLocalLiveScore(pending.latest);
+    const latest = pending.latest;
+    if (!latest) return;
+    if (play.endedSeen && latest.sample.active !== false) {
+      holdEventLiveScore(play);
+    } else {
+      eventRoomStore.publishLocalLiveScore(latest.sample);
+    }
   }).catch(() => {
     // A failed lookup cannot authorize this play. A later frame can try again.
     if (play.eventChart === pending) delete play.eventChart;

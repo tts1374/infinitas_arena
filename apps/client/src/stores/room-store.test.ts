@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { emit } from "@tauri-apps/api/event";
 import { mockIPC } from "@tauri-apps/api/mocks";
-import type { ServerMessagePayloadMap } from "@infinitas/shared";
+import type { LiveScoreUpdatePayload, ServerMessagePayloadMap } from "@infinitas/shared";
 import { getVisualScenario } from "../dev/visual-scenarios";
 import { buildLiveScoreStage } from "../features/room/live-score-stage";
 import type { DakenApiPlayUpdate, DakenApiScreenUpdate, DakenApiStatus } from "../services/daken-api";
@@ -165,7 +165,7 @@ test("live scores refresh while elapsed time advances, stop at expiry and retain
   assert.equal(roomStore.getState().liveScoreTimelines.size, 0);
 });
 
-for (const finish of ["result screen", "terminal frame"] as const) {
+for (const finish of ["result screen", "terminal frame", "shutter"] as const) {
   test(`a new play replaces the scores kept after the ${finish} for the sender and recipients`, async (t) => {
     const previous = roomStore.getState();
     const previousSource = sourceStore.getState();
@@ -228,11 +228,11 @@ for (const finish of ["result screen", "terminal frame"] as const) {
         envelope: { session_id: "session", play_id: id, data: { mode, capture_ready } },
       });
     }
-    function playScore(id: string | null, elapsedMs: number, exScore: number, active = true) {
+    function playScore(id: string | null, elapsedMs: number, exScore: number, active = true, valid = true) {
       return emit<DakenApiPlayUpdate>("daken-api-play", {
         revision, connection, firstNoteAtMs: 1_000,
         envelope: { session_id: "session", play_id: id, timestamp_ms: 1_000 + elapsedMs,
-          data: { active, valid: true, observed_at_ms: 1_000 + elapsedMs, ex_score: exScore, bp: 0, judge: null } },
+          data: { active, valid, observed_at_ms: 1_000 + elapsedMs, ex_score: exScore, bp: 0, judge: null } },
       });
     }
     const timelines = () => [playerId, opponentId].map(id => roomStore.getState().liveScoreTimelines.get(id));
@@ -242,14 +242,27 @@ for (const finish of ["result screen", "terminal frame"] as const) {
     nowMs += 750;
     await playScore("first", 750, 80);
     if (finish === "terminal frame") await playScore("first", 800, 90, false);
-    await screen("unknown", null, false);
+    if (finish === "shutter") {
+      nowMs += 100;
+      await playScore("first", 850, 85);
+      await playScore("first", 900, 200, true, false);
+      await playScore(null, 900, 200, false, false);
+      await screen("init", null);
+      relayLiveScores();
+      assert.deepEqual(timelines().map(timeline => timeline?.status), ["finished-pending", "finished-pending"]);
+      nowMs += 6_000;
+      const stage = buildLiveScoreStage(snapshot.players, [], roomStore.getState().liveScoreTimelines, playerId, "SCORE", null, nowMs);
+      assert.deepEqual([playerId, opponentId].map(id => stage.columns.find(column => column.id === id)?.score), [85, 85]);
+    } else {
+      await screen("unknown", null, false);
+    }
     await screen("result", null);
     relayLiveScores();
-    const expectedFinish = finish === "terminal frame" ? 90 : 80;
+    const expectedFinish = { "terminal frame": 90, "result screen": 80, shutter: 85 }[finish];
     assert.deepEqual(timelines().map(timeline => [timeline?.status, timeline?.samples.at(-1)?.ex_score]),
       Array(2).fill(["finished-pending", expectedFinish]));
-    if (finish === "result screen") {
-      await playScore(null, 800, 90, false);
+    if (finish !== "terminal frame") {
+      await playScore(null, 900, 90, false);
       relayLiveScores();
       assert.deepEqual(timelines().map(timeline => timeline?.samples.at(-1)?.ex_score), [90, 90]);
     }
@@ -265,6 +278,8 @@ for (const finish of ["result screen", "terminal frame"] as const) {
 
     await screen("play", "replay");
     await playScore("replay", 0, 4);
+    const replay = socket.sent.slice(relayed).find(message => message.type === "LIVE_SCORE_UPDATE");
+    assert.equal((replay?.payload as LiveScoreUpdatePayload | undefined)?.new_play, true);
     relayLiveScores();
     assert.deepEqual(timelines().map(timeline => [timeline?.status, timeline?.samples.map(sample => sample.ex_score)]),
       Array(2).fill(["live", [4]]), "the previous play's samples cannot be joined to the replay");

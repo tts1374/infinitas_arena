@@ -157,7 +157,8 @@ for (const mode of ["NORMAL", "CASUAL", "TOURNAMENT"] as const) {
           { elapsed_ms: 7_000, ex_score: 3_102, bp: 7, notes_judged: 1, active: false, valid: true }]
         : []);
       assert.deepEqual(eventLive.mock.calls.map(({ arguments: [sample] }) => sample), mode === "NORMAL" ? []
-        : [{ elapsed_ms: 0, ex_score: 2, bp: 0, notes_judged: 1 }, null,
+        : [{ elapsed_ms: 0, ex_score: 2, bp: 0, notes_judged: 1 },
+          { elapsed_ms: 0, ex_score: 2, bp: 0, notes_judged: 1, active: false, valid: true },
           { elapsed_ms: 7_000, ex_score: 3_102, bp: 7, notes_judged: 1, active: false, valid: true }]);
       if (mode !== "NORMAL") {
         eventLive.mock.resetCalls();
@@ -181,6 +182,35 @@ for (const mode of ["NORMAL", "CASUAL", "TOURNAMENT"] as const) {
         t.mock.method(performance, "now", () => nowMs);
         await play();
         live.mock.resetCalls();
+        live.mock.mockImplementationOnce(() => false, 1);
+        await livePlay({ ex_score: 600 });
+        nowMs += 100;
+        await livePlay({ ex_score: 720, bp: 4, observed_at_ms: 1_100 });
+        await livePlay({ valid: false });
+        await livePlay({ active: false, valid: false }, null);
+        await screen("init", true, null);
+        const heldScore = { elapsed_ms: 100, ex_score: 720, bp: 4, notes_judged: 1, active: false, valid: true };
+        assert.deepEqual(live.mock.calls[2]?.arguments[0], heldScore, "init holds the last valid sample even when it was throttled");
+        nowMs += 6_000;
+        await screen("result", true, null);
+        assert.equal(live.mock.callCount(), 3, "result leaves the held value in place");
+
+        await play();
+        live.mock.resetCalls();
+        await livePlay({ ex_score: 800 });
+        nowMs += 11_000;
+        await screen("result", true, null);
+        assert.equal(live.mock.calls[1]?.arguments[0]?.ex_score, 800, "result can bridge a delay while capture stays ready");
+
+        await play();
+        live.mock.resetCalls();
+        await livePlay();
+        nowMs += 12_000;
+        await screen("result", true, null);
+        assert.equal(live.mock.callCount(), 1, "the result bridge cannot restore an older score");
+
+        await play();
+        live.mock.resetCalls();
         fetchChart.mock.resetCalls();
         await livePlay({ music: { title: "sOnG", style: "SP", difficulty: "ANOTHER" }, ex_score: 600, bp: 3 });
         await screen("unknown", false, null);
@@ -191,13 +221,15 @@ for (const mode of ["NORMAL", "CASUAL", "TOURNAMENT"] as const) {
         assert.deepEqual(live.mock.calls[1]?.arguments[0],
           { elapsed_ms: 0, ex_score: 600, bp: 3, notes_judged: 1, active: false, valid: true });
 
-        await play();
-        live.mock.resetCalls();
-        await livePlay();
-        await screen("unknown", false, null);
-        nowMs += 5_000;
-        await screen("result", true, null);
-        assert.equal(live.mock.callCount(), 1, "a result screen cannot revive an expired score");
+        for (const capturePlayId of [null, "earlier-play"]) {
+          await play();
+          live.mock.resetCalls();
+          await livePlay();
+          await screen("unknown", false, capturePlayId);
+          nowMs += 5_000;
+          await screen("result", true, null);
+          assert.equal(live.mock.callCount(), 1, "a result screen cannot revive an expired score");
+        }
 
         await play();
         live.mock.resetCalls();
@@ -254,6 +286,16 @@ for (const mode of ["NORMAL", "CASUAL", "TOURNAMENT"] as const) {
           ]);
           assert.equal(fetchChart.mock.callCount(), 3, "the result screen and later play frames reuse the resolution");
 
+          await play();
+          live.mock.resetCalls();
+          await livePlay({ music, ex_score: 11 });
+          await screen("init", true, null);
+          assert.equal(live.mock.callCount(), 0, "the end of play still waits for chart validation");
+          assert.ok(releaseAlias);
+          releaseAlias(charts([]));
+          await flush();
+          assert.deepEqual(live.mock.calls.map(({ arguments: [sample] }) => [sample?.ex_score, sample?.active]), [[11, false]]);
+
           let failLookup = true;
           let releaseRetry: ((response: Response) => void) | undefined;
           search = url => {
@@ -307,6 +349,48 @@ for (const mode of ["NORMAL", "CASUAL", "TOURNAMENT"] as const) {
         });
         search = () => charts([chart]);
       } else {
+        if (mode === "CASUAL") {
+          await t.test("HOST_EVENT relays a valid terminal score with no play ID after holding at init", async () => {
+            await play();
+            eventLive.mock.resetCalls();
+            await livePlay({ ex_score: 740, bp: 5 });
+            await flush();
+            await screen("init", true, null);
+            await livePlay({ active: false, valid: true, ex_score: 918, bp: 7, observed_at_ms: 1_800, music: null }, null);
+            assert.deepEqual(eventLive.mock.calls.map(({ arguments: [sample] }) => sample), [
+              { elapsed_ms: 0, ex_score: 740, bp: 5, notes_judged: 1 },
+              { elapsed_ms: 0, ex_score: 740, bp: 5, notes_judged: 1, active: false, valid: true },
+              { elapsed_ms: 800, ex_score: 918, bp: 7, notes_judged: 1, active: false, valid: true },
+            ]);
+          });
+        }
+
+        for (const finish of ["invalid terminal", "init screen"]) {
+          await play();
+          eventLive.mock.resetCalls();
+          await livePlay({ ex_score: 740, bp: 5 });
+          await flush();
+          await livePlay({ valid: false });
+          assert.equal(eventLive.mock.callCount(), 1, "transient shutter darkness keeps the live value");
+          if (finish === "invalid terminal") await livePlay({ active: false, valid: false }, null);
+          else await screen("init", true, null);
+          assert.deepEqual(eventLive.mock.calls[1]?.arguments[0],
+            { elapsed_ms: 0, ex_score: 740, bp: 5, notes_judged: 1, active: false, valid: true });
+          await screen("init", true, null);
+          await screen("result", true, null);
+          assert.equal(eventLive.mock.callCount(), 2, "later screens do not resend the held score");
+        }
+
+        await play();
+        eventLive.mock.resetCalls();
+        await livePlay({ ex_score: 740 });
+        await flush();
+        await screen("unknown", false, null);
+        assert.equal(eventLive.mock.calls[1]?.arguments[0], null, "capture loss stops the live value");
+        await livePlay({ active: false, valid: false });
+        await screen("result", true, null);
+        assert.equal(eventLive.mock.callCount(), 2, "capture loss cannot be mistaken for a finished play");
+
         await play();
         eventLive.mock.resetCalls();
         await livePlay({ music: { title: "Song", style: "DP", difficulty: "ANOTHER" } });
@@ -315,6 +399,15 @@ for (const mode of ["NORMAL", "CASUAL", "TOURNAMENT"] as const) {
 
         let releaseChart!: (value: Response) => void;
         search = () => new Promise(resolve => { releaseChart = resolve; });
+        await play();
+        eventLive.mock.resetCalls();
+        await livePlay({ ex_score: 800 });
+        await screen("init", true, null);
+        assert.equal(eventLive.mock.callCount(), 0, "init waits for chart validation");
+        releaseChart(charts([chart]));
+        await flush();
+        assert.deepEqual(eventLive.mock.calls.map(({ arguments: [sample] }) => [sample?.ex_score, sample?.active]), [[800, false]]);
+
         await play();
         eventLive.mock.resetCalls();
         await livePlay();

@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
 import test, { mock } from "node:test";
-import type { EventLiveScoreEntry, EventRoomSnapshot, EventRoundResult } from "@infinitas/shared";
+import type { EventLiveScoreEntry, EventLiveScoreSnapshotPayload, EventRoomSnapshot, EventRoundResult } from "@infinitas/shared";
 import { getEventVisualScenario } from "../dev/event-visual-scenarios";
 import { eventRoomStore } from "../stores/event-room-store";
 import { eventHistoryService } from "./event-history";
 import { EventSocketClient, isSupportedEventSnapshot } from "./event-ws-client";
+import { visibleLiveScore } from "./live-score-timeline";
 
 const snapshot = {
   schema_version: 2, room_kind: "HOST_EVENT", room_id: "room", generation: 1, event_id: null,
@@ -136,6 +137,62 @@ test("event store sends ephemeral live frames and accepts only current, well-for
   assert.equal(eventRoomStore.publishLocalLiveScore(observations), false);
   eventRoomStore.disconnect();
   assert.equal(eventRoomStore.getState().liveScores.size, 0);
+});
+
+test("event store corrects finished-pending scores on the sending and receiving sides", async (t) => {
+  const originalWebSocket = globalThis.WebSocket;
+  globalThis.WebSocket = FakeWebSocket as unknown as typeof WebSocket;
+  t.mock.method(eventHistoryService, "ingestSnapshot", async () => undefined);
+  t.after(() => {
+    eventRoomStore.disconnect();
+    globalThis.WebSocket = originalWebSocket;
+  });
+  const { state } = getEventVisualScenario("event-live-tournament-ex")!;
+  const active = state.snapshot!;
+  const playerId = state.playerId!;
+  assert.equal(eventRoomStore.connect({
+    apiBaseUrl: "https://example.com", roomId: active.room_id, playerId, displayName: "NAOKI", joinCode: active.settings.join_code,
+  }), true);
+  await Promise.resolve();
+  const socket = FakeWebSocket.instances.at(-1)!;
+  function receive(type: string, payload: unknown) {
+    socket.dispatchEvent(new MessageEvent("message", { data: JSON.stringify({ type, room_id: active.room_id, payload }) }));
+  }
+  receive("EVENT_JOIN_ACCEPTED", { session_role: "PLAYER", event_room_snapshot: active });
+  assert.ok(active.current_round_id);
+  const round = { round_id: active.current_round_id, generation: active.generation };
+  const held = { elapsed_ms: 750, ex_score: 740, bp: 5, active: false, valid: true };
+  const terminal = { ...held, elapsed_ms: 850, ex_score: 918, bp: 7 };
+
+  await t.test("sends the late terminal frame and retains it locally", () => {
+    assert.equal(eventRoomStore.publishLocalLiveScore(held), true);
+    assert.equal(eventRoomStore.publishLocalLiveScore(terminal), true);
+    assert.equal(eventRoomStore.publishLocalLiveScore(held), false, "an older ending cannot replace the correction");
+    assert.equal(eventRoomStore.publishLocalLiveScore(null), false, "capture loss cannot replace a terminal value");
+    const sent = socket.sent.map(value => JSON.parse(value)).filter(({ type }) => type === "EVENT_LIVE_SCORE_UPDATE");
+    assert.deepEqual(sent.map(({ payload }) => payload), [{ ...round, ...held }, { ...round, ...terminal }]);
+  });
+
+  await t.test("applies the corrected aggregate and keeps it visible after expiry", () => {
+    function receiveScore(sample: typeof held, updatedAtMs: number, serverTimeMs: number) {
+      const payload = {
+        ...round, server_time_ms: serverTimeMs,
+        entries: [{ ...sample, player_id: playerId, updated_at_ms: updatedAtMs }],
+      } satisfies EventLiveScoreSnapshotPayload;
+      receive("EVENT_LIVE_SCORE_SNAPSHOT", payload);
+    }
+    const reading = () => eventRoomStore.getState().liveScores.get(playerId);
+    receiveScore(held, 12_000, 12_000);
+    assert.equal(reading()?.timeline.samples.at(-1)?.ex_score, 740);
+    receiveScore(terminal, 12_000, 14_000);
+    assert.equal(reading()?.timeline.samples.at(-1)?.ex_score, 918, "terminal corrections may share the held value's server timestamp");
+    const corrected = reading();
+    receiveScore({ ...terminal, active: false, valid: false }, 14_200, 16_000);
+    assert.equal(reading(), corrected, "a stop cannot replace the terminal value");
+    assert.equal(reading()?.timeline.status, "finished-pending");
+    const visible = visibleLiveScore(reading()?.timeline, performance.now() + 10_000);
+    assert.deepEqual([visible?.ex_score, visible?.bp], [918, 7]);
+  });
 });
 
 test("legacy, unknown, and incomplete snapshots stop before CONNECTED, render callbacks, or pending replay", async () => {

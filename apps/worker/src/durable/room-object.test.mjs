@@ -227,9 +227,23 @@ test("HOST_EVENT aggregates 20 players at a strict 2000ms cadence with zero stor
   assert.equal(latest.entries.length, 20);
   assert.equal(latest.entries[0].ex_score, 200);
   assert.equal(latest.entries[0].updated_at_ms, initial.server_time_ms + 1_000);
+
+  const held = { elapsed_ms: 4_000, ex_score: 740, bp: 5, active: false, valid: true };
+  const terminal = { ...held, elapsed_ms: 4_750, ex_score: 918, bp: 7 };
+  await update(0, held);
+  t.mock.timers.tick(2_000);
+  const heldSnapshot = aggregates(host).at(-1).payload;
+  assert.deepEqual(heldSnapshot.entries[0], { ...held, player_id: "p0", updated_at_ms: latest.server_time_ms });
+  await update(0, terminal);
+  t.mock.timers.tick(1_999);
+  assert.equal(aggregates(host).length, 3, "the correction waits for the next aggregate");
+  t.mock.timers.tick(1);
+  const corrected = aggregates(host)[3].payload;
+  assert.equal(corrected.server_time_ms - heldSnapshot.server_time_ms, 2_000);
+  assert.deepEqual(corrected.entries[0], { ...terminal, player_id: "p0", updated_at_ms: heldSnapshot.server_time_ms });
   for (const player of players) assert.deepEqual(aggregates(player), aggregates(host));
   t.mock.timers.tick(10_000);
-  assert.equal(aggregates(host).length, 2, "no periodic wake-ups while idle");
+  assert.equal(aggregates(host).length, 4, "no periodic wake-ups while idle");
 
   for (const operation of [put, persist, setAlarm, deleteAlarm, remember, log]) assert.equal(operation.mock.callCount(), 0);
   assert.equal(object.seenClientMessageIds.size, 0);
