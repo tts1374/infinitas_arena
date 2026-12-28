@@ -62,6 +62,67 @@ test("three ARENA lanes show an empty starting state before any score arrives", 
   assert.doesNotMatch(html, /1ST|2ND|3RD/);
 });
 
+test("ARENA hides an early opponent's live, finished and confirmed score before the first self note", () => {
+  const lanes = new Map([
+    [rival!.player_id, appendLiveScore(undefined, sample(900, 10, { notes: 1000 }), 100)],
+    [lost!.player_id, appendLiveScore(undefined, sample(1400, 6, { active: false, valid: true }), 100)],
+  ]);
+  const stage = buildLiveScoreStage(players, [{ player_id: stale!.player_id, status: "PLAYED", metric_value: 1700 }],
+    lanes, me!.player_id, "SCORE", null, 150);
+  assert.equal(stage.ceiling, 1);
+  assert.deepEqual(stage.columns.map(({ state, score, height, rank, comparison }) => [state, score, height, rank, comparison]), [
+    ["waiting-for-start", null, 0, undefined, null],
+    ["live", null, 0, undefined, null],
+    ["finished-pending", null, 0, undefined, null],
+    ["confirmed", null, 0, undefined, null],
+  ]);
+  const html = renderToStaticMarkup(<RoomLiveScoreGraph stage={stage} isBpl={false} onSkip={() => {}} />);
+  assert.match(html, />プレー中</);
+  assert.equal((html.match(/room-live-bar" aria-hidden="true" hidden/g) ?? []).length, 3);
+});
+
+test("ARENA aligns each rival independently, including finished and confirmed history", () => {
+  function rivalTimeline(terminal: boolean) {
+    return appendLiveScore(appendLiveScore(undefined, sample(2, 0, { elapsed_ms: 0 }), 100),
+      sample(301, 90, { elapsed_ms: 3000, ...(terminal ? { active: false, valid: true } : {}) }), 3100);
+  }
+  const mine = appendLiveScore(undefined, sample(130, 4, { elapsed_ms: 1500 }), 8400);
+  const lanes = new Map([
+    [me!.player_id, mine], [rival!.player_id, rivalTimeline(false)],
+    [lost!.player_id, rivalTimeline(true)],
+  ]);
+  const stage = buildLiveScoreStage(players, [{ player_id: rival!.player_id, status: "PLAYED", metric_value: 400 }],
+    lanes, me!.player_id, "SCORE", 1500, 8400);
+  assert.deepEqual(stage.columns.map(({ score, rank }) => [score, rank]), [[130, 3], [152, 1], [152, 1], [null, undefined]]);
+  for (const column of stage.columns.slice(1, 3)) {
+    assert.equal(column.comparison?.delta, -22);
+    assert.equal(column.height, 152 / 3000);
+  }
+  lanes.set(me!.player_id, appendLiveScore(mine, sample(260, 4, { elapsed_ms: 3000, active: false, valid: true }), 8500));
+  const finished = buildLiveScoreStage(players, [{ player_id: rival!.player_id, status: "PLAYED", metric_value: 400 }],
+    lanes, me!.player_id, "SCORE", 1500, 8500);
+  assert.deepEqual(finished.columns.map(({ score, comparison }) => [score, comparison]), [
+    [260, null], [400, null], [301, null], [null, null],
+  ]);
+});
+
+test("BPL uses the earlier elapsed time for a trailing opponent and falls back to confirmation without history", () => {
+  const mine = appendLiveScore(appendLiveScore(undefined, sample(2, 0, { elapsed_ms: 0 }), 10),
+    sample(300, 9, { elapsed_ms: 3000 }), 3100);
+  const lanes = new Map([
+    [me!.player_id, mine],
+    [rival!.player_id, appendLiveScore(undefined, sample(100, 7, { elapsed_ms: 1500 }), 3100)],
+  ]);
+  const stage = buildLiveScoreStage(players.slice(0, 2), [], lanes, me!.player_id, "MISSCOUNT", null, 3100);
+  assert.equal(stage.columns[1]?.score, 7);
+  assert.equal(stage.columns[1]?.comparison?.elapsedMs, 1500);
+  assert.equal(stage.columns[1]?.comparison?.delta, -2);
+  lanes.delete(rival!.player_id);
+  const confirmed = buildLiveScoreStage(players.slice(0, 2),
+    [{ player_id: rival!.player_id, status: "PLAYED", metric_value: 11 }], lanes, me!.player_id, "MISSCOUNT", null, 3100);
+  assert.equal(confirmed.columns[1]?.score, 11);
+});
+
 test("HOST_EVENT cannot render the usual room live score stage", (t) => {
   const original = roomStore.getState();
   t.after(() => {

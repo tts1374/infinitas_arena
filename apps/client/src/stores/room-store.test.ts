@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import type { ServerMessagePayloadMap } from "@infinitas/shared";
 import { getVisualScenario } from "../dev/visual-scenarios";
 import { activateParticipationMode, clearParticipationMode } from "../services/participation-mode";
 import { roomStore, selectLiveScoreComparison, type RoomConnectionSettings } from "./room-store";
@@ -51,7 +52,7 @@ test("再作成 API が失敗したときは次の操作と API のエラー文�
   });
 });
 
-test("live scores flow through the usual socket and clear on confirmation, round change and leave", (t) => {
+test("live scores refresh while elapsed time advances, stop at expiry and retain only current-round history", (t) => {
   const previous = roomStore.getState();
   const originalSocket = globalThis.WebSocket;
   const scenario = getVisualScenario("arena-playing")!;
@@ -107,23 +108,44 @@ test("live scores flow through the usual socket and clear on confirmation, round
   assert.equal(roomStore.getState().liveScoreTimelines.size, 1);
   receive("LIVE_SCORE_UPDATED", opponent);
   assert.equal(selectLiveScoreComparison(roomStore.getState(), opponentId).status, "live");
+  for (let elapsed_ms = 750; elapsed_ms <= 6_000; elapsed_ms += 750) {
+    nowMs += 750;
+    t.mock.timers.tick(750);
+    assert.equal(roomStore.publishLocalLiveScore({ ...mine, elapsed_ms }), true);
+    assert.deepEqual(socket.sent.at(-1)?.payload, { ...mine, elapsed_ms, active: true, round_index: 0, generation: 1 });
+  }
+  assert.equal(roomStore.getState().liveScoreTimelines.get(playerId)?.samples.length, 9);
   const statuses: string[] = [];
   const unsubscribe = roomStore.subscribe(() => statuses.push(selectLiveScoreComparison(roomStore.getState(), opponentId).status));
-  nowMs += 5_000;
-  t.mock.timers.tick(5_000);
+  nowMs += 4_999;
+  t.mock.timers.tick(4_999);
+  assert.deepEqual(statuses, []);
+  nowMs++;
+  t.mock.timers.tick(1);
   unsubscribe();
   assert.deepEqual(statuses, ["waiting-for-result"]);
   assert.equal(roomStore.publishLocalLiveScore(null), true);
   assert.equal(roomStore.publishLocalLiveScore(null), false);
-  assert.deepEqual(socket.sent.at(-1)?.payload, { ...mine, active: false, valid: false, round_index: 0, generation: 1 });
+  assert.deepEqual(socket.sent.at(-1)?.payload, { ...mine, elapsed_ms: 6_000, active: false, valid: false, round_index: 0, generation: 1 });
   assert.equal(selectLiveScoreComparison(roomStore.getState(), opponentId).status, "waiting-for-result");
   assert.equal(roomStore.publishLocalLiveScore({ ...mine, elapsed_ms: 6_000, ex_score: 80, active: false, valid: true }), true);
   assert.equal(roomStore.getState().liveScoreTimelines.get(playerId)?.status, "finished-pending");
   assert.equal(roomStore.getState().liveScoreTimelines.get(playerId)?.samples.at(-1)?.ex_score, 80);
+  assert.equal(roomStore.publishLocalLiveScore({ ...mine, elapsed_ms: 6_750, ex_score: 120, active: false, valid: true }), true);
+  assert.equal(roomStore.getState().liveScoreTimelines.get(playerId)?.samples.at(-1)?.ex_score, 120);
+  assert.equal(roomStore.publishLocalLiveScore({ ...mine, elapsed_ms: 6_000, ex_score: 50, active: false, valid: true }), false);
+  assert.equal(roomStore.publishLocalLiveScore({ ...mine, elapsed_ms: 7_500, ex_score: 200 }), false);
 
-  receive("PLAYER_ROUND_CONFIRMED", { round_index: 0, player_id: opponentId, status: "PLAYED" });
-  receive("LIVE_SCORE_UPDATED", opponent);
-  assert.equal(roomStore.getState().liveScoreTimelines.has(opponentId), false);
+  const confirmation = {
+    round_index: 0, player_id: opponentId, status: "PLAYED", metric_value: 500,
+    reason: null, submitted_by: "SELF", submitted_at: new Date().toISOString(), source_meta: null,
+  } satisfies ServerMessagePayloadMap["PLAYER_ROUND_CONFIRMED"];
+  const opponentHistory = roomStore.getState().liveScoreTimelines.get(opponentId);
+  receive("PLAYER_ROUND_CONFIRMED", confirmation);
+  receive("LIVE_SCORE_UPDATED", { ...opponent, elapsed_ms: 750, ex_score: 100 });
+  receive("ROOM_UPDATED", { room_state_snapshot: { ...snapshot, current_round: { ...snapshot.current_round, confirmed: [confirmation] } } });
+  assert.ok(opponentHistory);
+  assert.equal(roomStore.getState().liveScoreTimelines.get(opponentId), opponentHistory);
   receive("ROOM_UPDATED", { room_state_snapshot: { ...snapshot, current_round: { ...snapshot.current_round, round_index: 1 } } });
   assert.equal(roomStore.getState().liveScoreTimelines.size, 0);
   receive("LIVE_SCORE_UPDATED", opponent);

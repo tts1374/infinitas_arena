@@ -16,6 +16,17 @@ export interface LiveScoreTimeline {
   status: "live" | "finished-pending" | "stopped";
 }
 
+interface LiveScoreFinishOptions {
+  allowTerminalCorrection?: boolean;
+}
+
+function isFinishCorrection(last: TimedSample, sample: LiveScoreObservation | null): boolean {
+  return sample?.active === false && sample.valid === true && sample.elapsed_ms >= last.elapsed_ms &&
+    (sample.elapsed_ms !== last.elapsed_ms || sample.ex_score !== last.ex_score || sample.bp !== last.bp ||
+      (sample.notes_judged !== undefined && sample.notes_judged !== last.notes_judged) ||
+      (sample.notes !== undefined && sample.notes !== last.notes));
+}
+
 export function liveScoreDeadline(timeline: LiveScoreTimeline | undefined, expiryMs = LIVE_SCORE_EXPIRY_MS): number {
   return timeline?.status === "live" ? timeline.samples.at(-1)!.updatedAtMs + expiryMs : 0;
 }
@@ -31,9 +42,10 @@ export function nextLocalLiveScore(
   sample: LiveScoreObservation | null,
   nowMs: number,
   refreshUnchanged = false,
+  { allowTerminalCorrection = false }: LiveScoreFinishOptions = {},
 ): (LiveScoreObservation & { active: boolean }) | null {
-  if (timeline?.status === "finished-pending") return null;
   const last = timeline?.samples.at(-1);
+  if (timeline?.status === "finished-pending" && (!allowTerminalCorrection || !last || !isFinishCorrection(last, sample))) return null;
   if (sample === null || sample.valid === false || (sample.active === false && sample.valid !== true)) {
     return timeline?.status === "live" && last ? {
       elapsed_ms: last.elapsed_ms, ex_score: last.ex_score, bp: last.bp,
@@ -55,13 +67,14 @@ export function appendLiveScore(
   sample: LiveScoreObservation,
   updatedAtMs: number,
   expiryMs = LIVE_SCORE_EXPIRY_MS,
+  { allowTerminalCorrection = false }: LiveScoreFinishOptions = {},
 ): LiveScoreTimeline {
-  if (timeline?.status === "finished-pending") return timeline;
+  const last = timeline?.samples.at(-1);
+  if (timeline?.status === "finished-pending" && (!allowTerminalCorrection || !last || !isFinishCorrection(last, sample))) return timeline;
   const finished = sample.active === false && sample.valid === true;
   if (sample.valid === false || (sample.active === false && !finished)) {
     return timeline?.status === "stopped" ? timeline : { samples: timeline?.samples ?? [], status: "stopped" };
   }
-  const last = timeline?.samples.at(-1);
   if (!finished && timeline && last && liveScoreDeadline(timeline, expiryMs) > updatedAtMs && sample.elapsed_ms < last.elapsed_ms) return timeline;
   const elapsed_ms = finished && last ? Math.max(last.elapsed_ms, sample.elapsed_ms) : sample.elapsed_ms;
   const history = !last || elapsed_ms < last.elapsed_ms ? [] : timeline!.samples;

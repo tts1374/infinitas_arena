@@ -74,14 +74,16 @@ export function RoomLiveScoreGraph({ stage, isBpl, onSkip }: {
             const delayMs = column.comparison?.delayMs ?? 0;
             const showDelay = status === "live" && self?.state === "live" && Math.abs(delayMs) >= 1500;
             const allowSkip = isSelf && status !== "confirmed" && status !== "skipped" && status !== "timed-out";
+            const hideBar = score === null && (status === "live" || status === "finished-pending" || status === "confirmed");
             const badge = status === "confirmed" ? "✓ 確定"
               : status === "finished-pending" || status === "waiting-for-result" ? "確定待ち"
                 : status === "waiting-for-start" ? "開始待ち"
-                  : status === "skipped" ? "スキップ" : status === "timed-out" ? "タイムアウト" : null;
+                  : status === "skipped" ? "スキップ" : status === "timed-out" ? "タイムアウト"
+                    : hideBar ? "プレー中" : null;
             return (
               <div className="room-live-lane" data-color={colors[index]} data-score-state={status}
                 data-player-id={id} key={id}
-                style={{ "--live-height": `${score === null ? 27 : column.height * 100}%` } as CSSProperties}>
+                style={{ "--live-height": `${score === null && !hideBar ? 27 : column.height * 100}%` } as CSSProperties}>
                 <div className="room-live-track">
                   <div className="room-live-readout">
                     {column.rank && <span className="room-live-rank" data-rank={column.rank}>{rankLabels[column.rank - 1]}</span>}
@@ -92,7 +94,7 @@ export function RoomLiveScoreGraph({ stage, isBpl, onSkip }: {
                     )}
                     <span className="room-live-value">{formatScore(score)}{isBp && score !== null && <small> BP</small>}</span>
                   </div>
-                  <div className="room-live-bar" aria-hidden="true" />
+                  <div className="room-live-bar" aria-hidden="true" hidden={hideBar} />
                   {badge && <span className="room-live-status">{badge}</span>}
                 </div>
                 <div className="room-live-pedestal">

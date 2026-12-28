@@ -201,12 +201,18 @@ export async function findDakenApiChart(
     return charts;
   }
 
-  let candidates = await search(observation.title, chart => {
+  function matchesTitle(chart: ChartSearchEntry, caseSensitive: boolean): boolean {
     const title = chart.title.trim();
     const qualifier = chart.title_qualifier.trim();
     const baseTitle = qualifier && title.endsWith(qualifier) ? title.slice(0, -qualifier.length).trimEnd() : title;
-    return title === observation.title || baseTitle === observation.title;
-  });
+    return [title, baseTitle].some(value => caseSensitive ? value === observation.title
+      : value.toLowerCase() === observation.title.toLowerCase());
+  }
+
+  // The catalog keyword search already returns case-insensitive matches across all pages.
+  const titleMatches = await search(observation.title, chart => matchesTitle(chart, false));
+  let candidates = titleMatches.filter(chart => matchesTitle(chart, true));
+  if (candidates.length === 0) candidates = titleMatches;
   if (candidates.length === 0) {
     const aliases = await resolveChartAlias(apiBaseUrl, {
       alias: observation.title, play_style: observation.playStyle, difficulty: observation.difficulty,
