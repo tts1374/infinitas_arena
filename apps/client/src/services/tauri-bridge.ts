@@ -17,16 +17,6 @@ export interface ShowMatchHistoryWindowResponse {
   focusedExisting: boolean;
 }
 
-export interface NativeTtsSpeakRequest {
-  text: string;
-  voiceId?: string | null;
-  language?: string;
-  rate?: number;
-  pitch?: number;
-  volume?: number;
-  queueMode?: "flush" | "add";
-}
-
 export interface WriteE2eTextFileRequest {
   filePath: string;
   content: string;
@@ -81,34 +71,6 @@ export async function showMatchHistoryWindow(): Promise<ShowMatchHistoryWindowRe
 
   const { invoke } = await import("@tauri-apps/api/core");
   return invoke<ShowMatchHistoryWindowResponse>("show_match_history_window");
-}
-
-export async function speakNativeTts(request: NativeTtsSpeakRequest): Promise<void> {
-  if (!isTauriRuntime()) {
-    throw new Error("Native TTS is available only inside the Tauri desktop app.");
-  }
-
-  const { invoke } = await import("@tauri-apps/api/core");
-  await invoke("plugin:tts|speak", {
-    payload: {
-      text: request.text,
-      language: request.language ?? null,
-      voiceId: request.voiceId ?? null,
-      rate: request.rate ?? 1,
-      pitch: request.pitch ?? 1,
-      volume: request.volume ?? 1,
-      queueMode: request.queueMode ?? "flush",
-    },
-  });
-}
-
-export async function stopNativeTts(): Promise<void> {
-  if (!isTauriRuntime()) {
-    return;
-  }
-
-  const { invoke } = await import("@tauri-apps/api/core");
-  await invoke("plugin:tts|stop");
 }
 
 export async function writeE2eTextFile(
