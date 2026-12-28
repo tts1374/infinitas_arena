@@ -485,7 +485,9 @@ test("LIVE_SCORE_UPDATE serializes once and relays to each other current player 
   object.registerSocketSession(unjoined);
   const updates = [liveScoreMessage({}, { ignored: "extra field" }),
     liveScoreMessage({}, { active: false, valid: true, ex_score: 3_102, notes: 1_800 }),
-    liveScoreMessage({}, { active: false, valid: false })];
+    liveScoreMessage({}, { active: false, valid: false }),
+    liveScoreMessage({}, { active: true, valid: true, new_play: true, elapsed_ms: 0, ex_score: 2 }),
+    liveScoreMessage({}, { active: false, valid: true, new_play: true })];
   const frames = updates.map((message) => JSON.stringify(message));
   const put = t.mock.method(object.state.storage, "put");
   const setAlarm = t.mock.method(object.state.storage, "setAlarm");
@@ -510,11 +512,10 @@ test("LIVE_SCORE_UPDATE serializes once and relays to each other current player 
   assert.deepEqual(unjoined.sent, []);
   for (const socket of sockets.slice(1)) {
     assert.deepEqual(socket.sent, sockets[1].sent);
-    assert.deepEqual(socket.sent.map(({ type }) => type), Array(3).fill("LIVE_SCORE_UPDATED"));
-    const { ignored: _ignored, ...expected } = updates[0].payload;
-    assert.deepEqual(socket.sent[0].payload, { ...expected, player_id: "player-0" });
-    assert.deepEqual(socket.sent[1].payload, { ...updates[1].payload, player_id: "player-0" });
-    assert.deepEqual(socket.sent[2].payload, { ...updates[2].payload, player_id: "player-0" });
+    assert.deepEqual(socket.sent.map(({ type }) => type), Array(updates.length).fill("LIVE_SCORE_UPDATED"));
+    for (const [index, { payload: { ignored: _ignored, ...expected } }] of updates.entries()) {
+      assert.deepEqual(socket.sent[index].payload, { ...expected, player_id: "player-0" });
+    }
   }
 });
 
@@ -544,6 +545,9 @@ test("LIVE_SCORE_UPDATE silently ignores invalid or stale frames, including on a
     liveScoreMessage({}, { notes: 0 }),
     liveScoreMessage({}, { active: "false" }),
     liveScoreMessage({}, { valid: "true" }),
+    liveScoreMessage({}, { active: true, valid: true, new_play: "true" }),
+    liveScoreMessage({}, { active: false, valid: false, new_play: true }),
+    liveScoreMessage({}, { valid: true, new_play: true }),
   ]) await send(message);
   await object.webSocketMessage(sockets[0], JSON.stringify(liveScoreMessage({}, { bp: 123456 })).replace("123456", "1e400"));
   assert.equal(put.mock.callCount(), 0);

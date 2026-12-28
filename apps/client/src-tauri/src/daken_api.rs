@@ -109,6 +109,19 @@ struct FirstNote {
 
 impl FirstNote {
     fn observe(&mut self, envelope: &Envelope) -> Option<u64> {
+        if envelope.data["active"].as_bool() == Some(false)
+            && self.play.as_ref().is_some_and(|(session, id)| {
+                session == &envelope.session_id
+                    && envelope.play_id.as_ref().is_none_or(|play_id| play_id == id)
+            })
+        {
+            // Capture can go dark before the valid terminal observation arrives.
+            if envelope.data["valid"].as_bool() == Some(true) {
+                self.play = None;
+                return self.at_ms.take();
+            }
+            return None;
+        }
         let play = envelope
             .play_id
             .as_ref()
@@ -118,9 +131,9 @@ impl FirstNote {
             self.at_ms = None;
         }
         if envelope.data["active"].as_bool() != Some(true) || self.play.is_none() {
-            let timestamp = self.at_ms.take();
+            self.at_ms = None;
             self.play = None;
-            return timestamp;
+            return None;
         }
         if self.at_ms.is_none()
             && envelope.data["valid"].as_bool() == Some(true)

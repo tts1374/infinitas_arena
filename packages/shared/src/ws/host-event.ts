@@ -10,7 +10,7 @@ import type { SourceType } from "../enums/source";
 import { EVENT_MAX_PLAYERS } from "../constants/host-event";
 import type { LiveScoreUpdatePayload } from "./client";
 
-type EventLiveScoreSample = Omit<LiveScoreUpdatePayload, "round_index" | "generation">;
+type EventLiveScoreSample = Omit<LiveScoreUpdatePayload, "round_index" | "generation" | "new_play">;
 
 interface EventLiveScoreRound {
   round_id: string;

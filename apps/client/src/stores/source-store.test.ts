@@ -40,7 +40,10 @@ for (const mode of ["NORMAL", "CASUAL", "TOURNAMENT"] as const) {
     } satisfies ChartSearchEntry;
     const normal = getVisualScenario("arena-playing")!.room.snapshot;
     assert.ok(normal.current_round);
-    const normalRound = { ...normal, current_round: { ...normal.current_round, confirmed: [], expected_key: expected } };
+    const normalRound = {
+      ...normal, current_round: { ...normal.current_round, confirmed: [], expected_key: expected },
+      frozen_rounds: [{ ...normal.frozen_rounds[0]!, expected_key: expected, display: { title: "Song", level: 12 } }],
+    };
     const eventBase = getEventVisualScenario("event-playing-host-casual")!.state;
     assert.ok(eventBase.snapshot);
     const event = {
@@ -77,17 +80,20 @@ for (const mode of ["NORMAL", "CASUAL", "TOURNAMENT"] as const) {
     let session = "session-1";
     let counter = 0;
     let currentPlay = "";
-    async function play(snapshot = false) {
-      currentPlay = `play-${++counter}`;
-      await emit("daken-api-screen", {
+    function screen(mode: string, capture_ready = true, id: string | null = currentPlay, snapshot = false) {
+      return emit("daken-api-screen", {
         revision, connection, snapshot,
-        envelope: { session_id: session, play_id: currentPlay, data: { mode: "play", capture_ready: true } },
+        envelope: { session_id: session, play_id: id, data: { mode, capture_ready } },
       });
     }
-    function livePlay(data: Partial<DakenApiPlayUpdate["envelope"]["data"]> = {}) {
+    async function play(snapshot = false) {
+      currentPlay = `play-${++counter}`;
+      await screen("play", true, currentPlay, snapshot);
+    }
+    function livePlay(data: Partial<DakenApiPlayUpdate["envelope"]["data"]> = {}, id: string | null = currentPlay) {
       return emit<DakenApiPlayUpdate>("daken-api-play", {
         revision, connection, firstNoteAtMs: 1_000,
-        envelope: { session_id: session, play_id: currentPlay, timestamp_ms: 1_100,
+        envelope: { session_id: session, play_id: id, timestamp_ms: 1_100,
           data: { active: true, valid: true, observed_at_ms: 1_000, ex_score: 2, bp: 0,
             judge: { pg: 1, gr: 0, gd: 0, bd: 0, pr: 0 },
             ...(mode === "NORMAL" ? {} : { music: { title: "Song", style: "SP", difficulty: "ANOTHER", level: 12 } }), ...data },
@@ -96,7 +102,7 @@ for (const mode of ["NORMAL", "CASUAL", "TOURNAMENT"] as const) {
     }
     let sequence = 0;
     function result(options: {
-      confirmation?: number; snapshot?: boolean; music?: { title?: string; level?: number; notes?: number };
+      confirmation?: number; snapshot?: boolean; music?: Partial<NonNullable<DakenApiResultUpdate["envelope"]["data"]["music"]>>;
       exScore?: number | null; bp?: number | null; battle?: boolean; dead?: boolean; play?: string | null;
     } = {}) {
       const seq = ++sequence;
@@ -119,7 +125,7 @@ for (const mode of ["NORMAL", "CASUAL", "TOURNAMENT"] as const) {
       return Response.json({ charts: entries, next_cursor });
     }
     let search: (url: URL) => Response | Promise<Response> = () => charts([chart]);
-    t.mock.method(globalThis, "fetch", async (input: RequestInfo | URL) => {
+    const fetchChart = t.mock.method(globalThis, "fetch", async (input: RequestInfo | URL) => {
       const url = new URL(String(input));
       return url.pathname === "/api/charts" ? search(url) : Response.json({ title_search_keys: ["song"] });
     });
@@ -143,12 +149,11 @@ for (const mode of ["NORMAL", "CASUAL", "TOURNAMENT"] as const) {
       await livePlay();
       await flush();
       await livePlay({ valid: false });
-      await emit("daken-api-screen", { revision, connection, snapshot: false, envelope: {
-        session_id: session, play_id: currentPlay, data: { mode: "result", capture_ready: true },
-      } });
-      await livePlay({ active: false, ex_score: 3_102, bp: 7, observed_at_ms: 8_000 });
+      await screen("result");
+      await livePlay({ active: false, ex_score: 3_102, bp: 7, observed_at_ms: 8_000 }, mode === "NORMAL" ? null : currentPlay);
       assert.deepEqual(live.mock.calls.map(({ arguments: [sample] }) => sample), mode === "NORMAL"
-        ? [{ elapsed_ms: 0, ex_score: 2, bp: 0, notes_judged: 1 }, null,
+        ? [{ elapsed_ms: 0, ex_score: 2, bp: 0, notes_judged: 1 },
+          { elapsed_ms: 0, ex_score: 2, bp: 0, notes_judged: 1, active: false, valid: true },
           { elapsed_ms: 7_000, ex_score: 3_102, bp: 7, notes_judged: 1, active: false, valid: true }]
         : []);
       assert.deepEqual(eventLive.mock.calls.map(({ arguments: [sample] }) => sample), mode === "NORMAL" ? []
@@ -171,7 +176,137 @@ for (const mode of ["NORMAL", "CASUAL", "TOURNAMENT"] as const) {
       await result({ snapshot: true, confirmation: sequence - 1 });
       await flush();
       assert.equal(submitted.length, 1, "re-display and reconnect do not count again");
-      if (mode !== "NORMAL") {
+      if (mode === "NORMAL") {
+        let nowMs = 100;
+        t.mock.method(performance, "now", () => nowMs);
+        await play();
+        live.mock.resetCalls();
+        fetchChart.mock.resetCalls();
+        await livePlay({ music: { title: "sOnG", style: "SP", difficulty: "ANOTHER" }, ex_score: 600, bp: 3 });
+        await screen("unknown", false, null);
+        await livePlay({ active: false, valid: false });
+        assert.equal(live.mock.callCount(), 1, "capture gaps do not publish a stop");
+        assert.equal(fetchChart.mock.callCount(), 0, "the expected title needs no catalog request");
+        await screen("result", false, null);
+        assert.deepEqual(live.mock.calls[1]?.arguments[0],
+          { elapsed_ms: 0, ex_score: 600, bp: 3, notes_judged: 1, active: false, valid: true });
+
+        await play();
+        live.mock.resetCalls();
+        await livePlay();
+        await screen("unknown", false, null);
+        nowMs += 5_000;
+        await screen("result", true, null);
+        assert.equal(live.mock.callCount(), 1, "a result screen cannot revive an expired score");
+
+        await play();
+        live.mock.resetCalls();
+        await livePlay();
+        setRound(1);
+        await screen("result");
+        assert.equal(live.mock.callCount(), 1, "fallback cannot cross a round change");
+        setRound(0);
+
+        await play();
+        live.mock.resetCalls();
+        await livePlay();
+        await reportConnection(false);
+        connection++;
+        await reportConnection(true);
+        await screen("result");
+        await livePlay({ active: false, ex_score: 700 });
+        assert.equal(live.mock.callCount(), 1, "disconnect leaves expiry in charge and reconnect cannot finish an old play");
+
+        fetchChart.mock.resetCalls();
+        for (const music of [{ title: "Another Song" }, { style: "DP" }, { difficulty: "HYPER" }]) {
+          await play();
+          live.mock.resetCalls();
+          await livePlay({ music });
+          await livePlay();
+          await screen("result");
+          assert.equal(live.mock.callCount(), 0, "wrong chart cannot leak through a later frame without music");
+        }
+        assert.equal(fetchChart.mock.callCount(), 0, "partial or clearly mismatched metadata needs no catalog request");
+
+        await t.test("normal room relays a catalog alias, then keeps relaying through the terminal frame", async () => {
+          const music = { title: "Alias", style: "SP", difficulty: "ANOTHER" };
+          let releaseAlias: ((response: Response) => void) | undefined;
+          search = url => url.searchParams.get("keyword") === "song" ? charts([chart])
+            : new Promise(resolve => { releaseAlias = resolve; });
+          await play();
+          live.mock.resetCalls();
+          fetchChart.mock.resetCalls();
+          await livePlay({ music });
+          await livePlay({ music, ex_score: 4 });
+          await livePlay({ ex_score: 6 });
+          assert.equal(live.mock.callCount(), 0, "no scores leave during chart lookup");
+          assert.ok(releaseAlias, "a complete alternate title starts a catalog lookup");
+          releaseAlias(charts([]));
+          await flush();
+          assert.deepEqual(live.mock.calls.map(({ arguments: [sample] }) => sample?.ex_score), [6]);
+          assert.equal(fetchChart.mock.callCount(), 3, "one search, one alias lookup and one canonical search");
+
+          await livePlay({ music, ex_score: 8 });
+          await screen("result", true, null);
+          await livePlay({ active: false, ex_score: 10 }, null);
+          assert.deepEqual(live.mock.calls.map(({ arguments: [sample] }) => [sample?.ex_score, sample?.active]), [
+            [6, undefined], [8, undefined], [8, false], [10, false],
+          ]);
+          assert.equal(fetchChart.mock.callCount(), 3, "the result screen and later play frames reuse the resolution");
+
+          let failLookup = true;
+          let releaseRetry: ((response: Response) => void) | undefined;
+          search = url => {
+            if (failLookup) {
+              failLookup = false;
+              throw new Error("catalog unreachable");
+            }
+            return url.searchParams.get("keyword") === "song" ? charts([chart])
+              : new Promise(resolve => { releaseRetry = resolve; });
+          };
+          await play();
+          live.mock.resetCalls();
+          await livePlay({ music });
+          await flush();
+          assert.equal(live.mock.callCount(), 0, "a transport error cannot authorize a score");
+          await livePlay({ active: false, ex_score: 12 }, null);
+          assert.equal(live.mock.callCount(), 0, "the terminal frame waits while the same title is retried");
+          assert.ok(releaseRetry);
+          releaseRetry(charts([]));
+          await flush();
+          assert.deepEqual(live.mock.calls.map(({ arguments: [sample] }) => [sample?.ex_score, sample?.active]), [[12, false]]);
+        });
+
+        await t.test("normal room holds and rejects a resolved chart belonging to another song", async () => {
+          const different = { ...chart, chart_id: 44, title: "Other Song", title_search_key: "other song" };
+          let releaseOther: ((response: Response) => void) | undefined;
+          search = () => new Promise(resolve => { releaseOther = resolve; });
+          await play();
+          live.mock.resetCalls();
+          fetchChart.mock.resetCalls();
+          await livePlay({ music: { title: different.title, style: "SP", difficulty: "ANOTHER" } });
+          await livePlay({ active: false, ex_score: 4 }, null);
+          assert.equal(live.mock.callCount(), 0, "even a terminal frame waits for the chart");
+          assert.ok(releaseOther);
+          releaseOther(charts([different]));
+          await flush();
+          await livePlay({ ex_score: 6 });
+          assert.equal(live.mock.callCount(), 0, "a resolved mismatch cannot leak any score");
+          assert.equal(fetchChart.mock.callCount(), 1);
+
+          await play();
+          live.mock.resetCalls();
+          fetchChart.mock.resetCalls();
+          await livePlay({ music: { title: "Alias", style: "SP", difficulty: "ANOTHER" } });
+          assert.equal(fetchChart.mock.callCount(), 1);
+          setRound(1);
+          setRound(0);
+          releaseOther(charts([{ ...chart, title: "Alias" }]));
+          await flush();
+          assert.equal(live.mock.callCount(), 0, "even a matching lookup cannot relay a score across a round change");
+        });
+        search = () => charts([chart]);
+      } else {
         await play();
         eventLive.mock.resetCalls();
         await livePlay({ music: { title: "Song", style: "DP", difficulty: "ANOTHER" } });
@@ -223,6 +358,33 @@ for (const mode of ["NORMAL", "CASUAL", "TOURNAMENT"] as const) {
       await result();
       await flush();
       assert.equal(submitted.length, 2);
+      assert.deepEqual(sourceStore.getState().activeUnresolvedDialog?.expectedChart,
+        { title: "Song", playStyle: "SP", difficulty: "ANOTHER" });
+      sourceStore.closeUnresolvedDialog();
+
+      const different = {
+        ...chart, chart_id: 44, title: "Other Song", title_search_key: "other song", play_style: "DP", difficulty: "HYPER",
+      } satisfies ChartSearchEntry;
+      search = () => charts([different]);
+      await play();
+      await result({ music: { title: "Other Song", style: "DP", difficulty: "HYPER" } });
+      await flush();
+      assert.equal(submitted.length, 2);
+      assert.equal(sourceStore.getState().activeUnresolvedDialog?.chart.title, "Other Song");
+      assert.equal(sourceStore.getState().activeUnresolvedDialog?.expectedChart?.title, "Song");
+      sourceStore.closeUnresolvedDialog();
+
+      search = () => charts([chart]);
+      await play();
+      await result({ music: { title: "sOnG" } });
+      await flush();
+      assert.equal(submitted.length, 3, "case-insensitive chart match can submit");
+
+      search = () => charts([{ ...chart, title: "SONG", chart_id: 45 }, chart]);
+      await play();
+      await result();
+      await flush();
+      assert.equal(submitted.length, 4, "the exact title takes precedence over a folded match");
 
       search = url => url.searchParams.get("keyword") === "song" ? charts([chart]) : charts([]);
       session = "session-2";
@@ -230,13 +392,13 @@ for (const mode of ["NORMAL", "CASUAL", "TOURNAMENT"] as const) {
       await play();
       await result({ music: { title: "Alias" }, exScore: 0, bp: 0 });
       await flush();
-      assert.equal(submitted.length, 3, "a new session resets confirmation dedupe and an exact alias resolves independently");
+      assert.equal(submitted.length, 5, "a new session resets confirmation dedupe and an exact alias resolves independently");
 
       await play();
       setRound(1);
       await result();
       await flush();
-      assert.equal(submitted.length, 3, "a delayed confirmation retains its previous play context");
+      assert.equal(submitted.length, 5, "a delayed confirmation retains its previous play context");
 
       let complete: ((response: Response) => void) | undefined;
       search = () => new Promise<Response>(resolve => { complete = resolve; });
@@ -250,7 +412,7 @@ for (const mode of ["NORMAL", "CASUAL", "TOURNAMENT"] as const) {
       setRound(1);
       complete(charts([chart]));
       await flush();
-      assert.equal(submitted.length, 3, "in-flight and queued results cannot survive a transient round change");
+      assert.equal(submitted.length, 5, "in-flight and queued results cannot survive a transient round change");
     } finally {
       sourceStore.detach();
       await flush();

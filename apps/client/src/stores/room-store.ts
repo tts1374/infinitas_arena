@@ -18,7 +18,7 @@ import { logE2EEvent } from "../services/e2e-observability";
 import { RoomSocketClient, type SocketConnectionState } from "../services/ws-client";
 import { getActiveParticipationMode } from "../services/participation-mode";
 import {
-  appendLiveScore, compareLiveScores, liveScoreDeadline, nextLocalLiveScore,
+  appendLiveScore, compareLiveScores, liveScoreDeadline, LIVE_SCORE_EXPIRY_MS, nextLocalLiveScore,
   type LiveScoreComparison, type LiveScoreObservation, type LiveScoreTimeline,
 } from "../services/live-score-timeline";
 import { createExternalStore, useExternalStore } from "./create-store";
@@ -149,7 +149,7 @@ internalStore.subscribe(() => {
 function scheduleLiveScoreExpiry(): void {
   clearTimeout(liveScoreExpiryTimer);
   const nowMs = performance.now();
-  const deadlines = Array.from(scheduledTimelines.values(), liveScoreDeadline);
+  const deadlines = Array.from(scheduledTimelines.values(), (timeline) => liveScoreDeadline(timeline));
   const next = Math.min(...deadlines.filter((deadline) => deadline > nowMs));
   if (!Number.isFinite(next)) return;
   liveScoreExpiryTimer = setTimeout(() => {
@@ -184,14 +184,14 @@ function keepSnapshotLiveScores(state: RoomStoreState, next: RoomStateSnapshot):
       next.current_round.round_started_at !== previous.current_round?.round_started_at) return emptyLiveScores;
   const entries = [...state.liveScoreTimelines].filter(([id]) =>
     next.players.some((player) => player.player_id === id && player.connected) &&
-    !next.current_round?.confirmed.some((player) => player.player_id === id));
+    !next.current_round?.confirmed.some((player) => player.player_id === id && player.status !== "PLAYED"));
   return entries.length === state.liveScoreTimelines.size ? state.liveScoreTimelines : new Map(entries);
 }
 
-function recordLiveScore(playerId: string, payload: LiveScoreObservation, nowMs: number): void {
+function recordLiveScore(playerId: string, payload: LiveScoreObservation, nowMs: number, newPlay: boolean): void {
   const state = internalStore.getState();
   const current = state.liveScoreTimelines.get(playerId);
-  const next = appendLiveScore(current, payload, nowMs);
+  const next = appendLiveScore(newPlay ? undefined : current, payload, nowMs, LIVE_SCORE_EXPIRY_MS, { allowTerminalCorrection: true });
   if (next === current) return;
   internalStore.setState({ ...state, liveScoreTimelines: new Map(state.liveScoreTimelines).set(playerId, next) });
 }
@@ -208,8 +208,9 @@ function receiveLiveScore(message: ServerMessage<"LIVE_SCORE_UPDATED">): void {
         .every((value) => Number.isInteger(value) && value >= 0) ||
       (payload.notes !== undefined && (!Number.isInteger(payload.notes) || payload.notes <= 0)) ||
       (payload.active !== undefined && typeof payload.active !== "boolean") ||
-      (payload.valid !== undefined && typeof payload.valid !== "boolean")) return;
-  recordLiveScore(payload.player_id, payload, performance.now());
+      (payload.valid !== undefined && typeof payload.valid !== "boolean") ||
+      (payload.new_play !== undefined && (payload.new_play !== true || payload.valid !== true || payload.active === undefined))) return;
+  recordLiveScore(payload.player_id, payload, performance.now(), payload.new_play === true);
 }
 
 export function selectLiveScoreComparison(state: RoomStoreState, opponentId: string, nowMs = performance.now()): LiveScoreComparison {
@@ -402,7 +403,9 @@ function upsertRoundConfirmation(payload: ServerMessagePayloadMap["PLAYER_ROUND_
       ? currentEntries.map((entry) => (entry.player_id === payload.player_id ? payload : entry))
       : [...currentEntries, payload];
     const liveScoreTimelines = new Map(state.liveScoreTimelines);
-    if (state.snapshot?.current_round?.round_index === payload.round_index) liveScoreTimelines.delete(payload.player_id);
+    if (state.snapshot?.current_round?.round_index === payload.round_index && payload.status !== "PLAYED") {
+      liveScoreTimelines.delete(payload.player_id);
+    }
 
     return {
       ...state,
@@ -1210,23 +1213,25 @@ export const roomStore = {
       true,
     );
   },
-  publishLocalLiveScore(sample: LiveScoreObservation | null): boolean {
+  publishLocalLiveScore(sample: LiveScoreObservation | null, newPlay = false): boolean {
     const state = internalStore.getState();
     const context = liveScoreRound(state);
     const playerId = state.connectionPlayerId;
     if (!activeClient?.supportsLiveScore || !context || playerId === null || !canTrackLiveScore(state, playerId)) return false;
     const nowMs = performance.now();
-    const score = nextLocalLiveScore(state.liveScoreTimelines.get(playerId), sample, nowMs);
+    const previous = newPlay ? undefined : state.liveScoreTimelines.get(playerId);
+    const score = nextLocalLiveScore(previous, sample, nowMs, true, { allowTerminalCorrection: true });
     if (!score) return false;
     try {
       activeClient.send("LIVE_SCORE_UPDATE", {
         ...score, round_index: context.round.round_index, generation: context.generation,
+        ...(newPlay ? { new_play: true, valid: true } : {}),
       });
     } catch {
-      if (score.active) return false;
+      if (score.active || newPlay) return false;
       // Display the local stop even when the transport is already unavailable.
     }
-    recordLiveScore(playerId, score, nowMs);
+    recordLiveScore(playerId, score, nowMs, newPlay);
     return true;
   },
   leaveRoom(): void {

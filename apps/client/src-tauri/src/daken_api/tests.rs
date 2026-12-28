@@ -42,6 +42,34 @@ fn first_note_is_scoped_to_active_play_and_session() {
     assert_eq!(first.observe(&play), Some(1100));
 }
 
+#[test]
+fn terminal_frame_with_null_play_id_keeps_only_the_same_sessions_first_note() {
+    let mut envelope: Envelope = serde_json::from_value(json!({
+        "version": 1, "type": "play", "session_id": "session", "play_id": "play",
+        "sequence": 1, "timestamp_ms": 850,
+        "data": {"active": true, "valid": true, "judge": {"pg": 1}, "observed_at_ms": 800},
+    }))
+    .unwrap();
+    let mut first = FirstNote::default();
+    assert_eq!(first.observe(&envelope), Some(800));
+
+    envelope.play_id = None;
+    envelope.data["active"] = json!(false);
+    envelope.data["valid"] = json!(false);
+    assert_eq!(first.observe(&envelope), None);
+    envelope.data["valid"] = json!(true);
+    assert_eq!(first.observe(&envelope), Some(800));
+    assert_eq!(first.observe(&envelope), None);
+
+    envelope.play_id = Some("play".into());
+    envelope.data["active"] = json!(true);
+    assert_eq!(first.observe(&envelope), Some(800));
+    envelope.session_id = "other-session".into();
+    envelope.play_id = None;
+    envelope.data["active"] = json!(false);
+    assert_eq!(first.observe(&envelope), None);
+}
+
 async fn listener() -> (TcpListener, u16) {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();

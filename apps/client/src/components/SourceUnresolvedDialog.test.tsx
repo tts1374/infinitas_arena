@@ -24,3 +24,20 @@ test("打鍵カウンタv3 の照合失敗で譜面と対処を表示し、内�
     assert.doesNotMatch(eventMarkup, /「SKIP」/);
   }
 });
+
+test("別の曲の結果では双方の譜面を表示して再プレーとスキップを案内する", () => {
+  const dialog = {
+    expectedChart: { title: "24h Endurance Race", playStyle: "SP", difficulty: "HYPER" },
+    chart: {
+      title: "Time To Empress", titleSearchKey: "time to empress", playStyle: "SP", difficulty: "ANOTHER",
+      metricLabel: "EX SCORE", metricValue: 1800,
+    },
+  } satisfies Dialog;
+  const markup = renderToStaticMarkup(<SourceUnresolvedDialog dialog={dialog} onClose={() => undefined} />);
+  assert.match(markup, /現在の課題曲とは異なる曲の結果を受信しました/);
+  assert.match(markup, />課題曲<.*24h Endurance Race.*HYPER/);
+  assert.match(markup, />受信曲<.*Time To Empress.*ANOTHER/);
+  assert.match(markup, /課題曲をプレーし直してください/);
+  assert.match(markup, /「SKIP」/);
+  assert.doesNotMatch(markup, /譜面を特定できませんでした|title_search_key/);
+});
