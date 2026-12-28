@@ -195,6 +195,27 @@ Smoke check: /api/charts?play_style=SP&level_filter=ANY
 - [ ] `channels/stable/latest.json` を artifact upload 成功後にのみ更新する手順を確認した
 - [ ] Wrangler v4 の `--remote` を使うことを確認した
 
+### 4.2 Desktop・Web・Worker の配布順序
+
+`npm run release:phase-d` は Desktop → Web → Worker の順に実行します。既定では各ワークフローの成功を待ちます。順に配布する場合はこの既定を使います。対戦の終了確認は運用担当が行います。
+
+v2.0.0 は [回帰防止追補 §6](design/10_regression_guard_addendum.md) に従って段階配布します。`2.0.0` のマニフェストと Worker 設定を含む `main` が公開対象です。まず両方のコマンドに `--dry-run` を付けて計画を確認します。どちらも直前のリリースタグ `v1.5.0` を差分基点とします。
+
+1. Desktop と Web を先行公開します。
+
+   ```powershell
+   npm run release:phase-d -- --version 2.0.0 --from-ref v1.5.0 --no-bump-min-supported --no-push --force-desktop-release --force-web-deploy --skip-worker-deploy --no-update-release-notes
+   ```
+
+2. Desktop v2.0.0 の配布と Web の公開を確認し、旧クライアントで進行中の対戦がすべて終了するまで待ちます。Host 開催の切り替えを含む場合は、同追補 §7 の公開条件も確認します。
+3. Worker だけをデプロイし、最小対応版を `2.0.0` に切り替えます。
+
+   ```powershell
+   npm run release:phase-d -- --version 2.0.0 --from-ref v1.5.0 --no-bump-min-supported --no-push --skip-desktop-release --skip-web-deploy --force-worker-deploy --no-update-release-notes
+   ```
+
+`--no-bump-min-supported` は最小対応版のソースを書き換える操作を省略します。Worker の最低対応版は、デプロイ対象の `wrangler.toml` に従います。
+
 ---
 
 ## 5. 仕様準拠チェック
