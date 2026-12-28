@@ -156,17 +156,17 @@ function PlayerCard({ player, isSelf, hostId, eligible, kickDisabled, onKick, li
     return (
       <article className="event-player event-live-player" data-live-state={live.state} data-self={isSelf}>
         <div className="flex min-w-0 items-center gap-1.5">
-          <span className="event-live-rank font-mono" data-rank={live.rank} aria-label={live.rank === null ? "暫定順位なし" : `暫定 ${live.rank}位`}>{live.rank === null ? "—" : eventLiveRank(live.rank)}</span>
+          {live.fill !== null ? <span className="event-live-rank font-mono" data-rank={live.rank} aria-label={live.rank === null ? "暫定順位なし" : `暫定 ${live.rank}位`}>{live.rank === null ? "—" : eventLiveRank(live.rank)}</span> : null}
           <h3 title={player.display_name} className="min-w-0 flex-1 truncate text-[13px] leading-tight font-black italic">{player.display_name}</h3>
           {isSelf ? <span aria-label={player.player_id === hostId ? "あなた・Host" : "あなた"} className="shrink-0 rounded border border-cyan-400/50 bg-cyan-400/20 px-1 text-[9px] font-black text-cyan-200">YOU</span> : null}
           {kick}
         </div>
         <div className="flex min-w-0 items-baseline justify-between gap-1">
           {live.score !== null ? <span className="event-live-value font-mono"><span>{metricLabel}</span> {live.score.toLocaleString("en-US")}</span>
-            : <span className="event-live-value event-live-missing font-mono">{signalLost ? "----" : live.state === "skipped" ? "SKIP" : "--"}</span>}
+            : <span className="event-live-value event-live-missing font-mono">{signalLost || live.fill === null ? "----" : live.state === "skipped" ? "SKIP" : "--"}</span>}
           {live.gap !== null ? <span className="event-live-gap font-mono" data-top={live.gap === 0} aria-label={live.gap === 0 ? "暫定1位" : `1位差 ${eventLiveGap(live.gap)}`}>{eventLiveGap(live.gap)}</span> : null}
         </div>
-        <div className="event-live-track" aria-hidden="true"><div style={{ width: `${100 * live.fill}%` }} /></div>
+        {live.fill !== null ? <div className="event-live-track" aria-hidden="true"><div style={{ width: `${100 * live.fill}%` }} /></div> : null}
         <div className="flex flex-wrap items-center justify-between gap-x-1 gap-y-0.5 text-[10px] font-bold">
           {connectionLabel}
           <span className={`event-live-pill${live.state === "live" ? " event-live-pulse" : ""}`}>{eventLiveStatusLabel[live.state]}</span>
@@ -257,12 +257,13 @@ export function EventRoomPage({ onReturnToEntry }: { onReturnToEntry: () => void
     .filter((player) => snapshot.host.plays || player.player_id !== snapshot.host.player_id)
     .sort((left, right) => Number(right.player_id === state.playerId) - Number(left.player_id === state.playerId));
   const self = participants.find((player) => player.player_id === state.playerId);
-  const cards = active
-    ? buildEventLiveScoreStage(participants, state.liveScores, state.playerId, snapshot.settings.win_metric, liveNow)
-    : participants.map(player => ({ player, live: null }));
-  const selfLive = cards.find(({ player }) => player.player_id === state.playerId)?.live;
   const eligible = new Set(snapshot.current_eligible_player_ids);
   const playing = new Set(snapshot.current_playing_player_ids);
+  const playingSelfId = state.playerId !== null && playing.has(state.playerId) ? state.playerId : null;
+  const cards = active
+    ? buildEventLiveScoreStage(participants, state.liveScores, playingSelfId, snapshot.settings.win_metric, liveNow)
+    : participants.map(player => ({ player, live: null }));
+  const selfLive = cards.find(({ player }) => player.player_id === state.playerId)?.live;
   const seats = participants.filter((player) => player.connection_state === "CONNECTED" || player.connection_state === "DISCONNECTED").length;
   const done = participants.filter((player) => playing.has(player.player_id) && player.round_status !== null && player.round_status !== "PENDING").length;
   const remaining = Math.max(0, playing.size - done);
@@ -446,7 +447,7 @@ export function EventRoomPage({ onReturnToEntry }: { onReturnToEntry: () => void
                       <div className="flex flex-wrap items-center gap-2">
                         <h2 className="text-[12.5px] font-black">あなたの提出状況</h2>
                         {selfLive?.state === "live" && !sending ? <span className="event-live-pill event-live-pulse text-[10px] text-cyan-200">LIVE</span> :
-                          <StatusPill tone={self.round_status === "SUBMITTED" ? "submitted" : showSkip ? "pending" : "neutral"}>{sending && showSkip ? "送信中" : selfLive?.state === "finished-pending" ? "確定待ち" : participantStatusLabel(self)}</StatusPill>}
+                          <StatusPill tone={self.round_status === "SUBMITTED" ? "submitted" : showSkip ? "pending" : "neutral"}>{sending && showSkip ? "送信中" : selfLive?.state === "finished-pending" ? "確定待ち" : showSkip && selfLive?.state === "waiting" ? "開始待ち" : participantStatusLabel(self)}</StatusPill>}
                       </div>
                       {selfLive?.rank != null && selfLive.score !== null && selfLive.gap !== null ? (
                         <p className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5 font-mono text-[11px] font-bold text-[#a1a9b8]">

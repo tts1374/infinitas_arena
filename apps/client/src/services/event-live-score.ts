@@ -53,14 +53,24 @@ export function applyEventLiveScores(
       next.set(id, previous);
       continue;
     }
+    if (entry.confirmed) {
+      // The confirmed value has no independent elapsed time. Keep the observed curve for comparisons.
+      next.set(id, { entry, timeline: previous?.timeline ?? { samples: [], status: "finished-pending" } });
+      continue;
+    }
     // Carry forward the age on the server so a later aggregate cannot refresh an idle player.
     const updatedAt = receivedAtMs - (payload.server_time_ms - entry.updated_at_ms);
     const timeline = appendLiveScore(previous?.timeline, entry, updatedAt, EVENT_LIVE_SCORE_EXPIRY_MS, { allowTerminalCorrection: true });
-    if (previous && wasFinished && timeline === previous.timeline && !entry.confirmed) {
+    if (previous && wasFinished && timeline === previous.timeline) {
       next.set(id, previous);
     } else {
       next.set(id, { entry, timeline });
     }
+  }
+  // An aggregate can omit a newly submitted player before their confirmed entry is ready.
+  for (const { player_id: id, round_status } of snapshot.participants) {
+    const previous = current.get(id);
+    if (round_status === "SUBMITTED" && eligible.has(id) && previous && !next.has(id)) next.set(id, previous);
   }
   return next;
 }
