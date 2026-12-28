@@ -125,7 +125,7 @@ for (const mode of ["NORMAL", "CASUAL", "TOURNAMENT"] as const) {
       return Response.json({ charts: entries, next_cursor });
     }
     let search: (url: URL) => Response | Promise<Response> = () => charts([chart]);
-    t.mock.method(globalThis, "fetch", async (input: RequestInfo | URL) => {
+    const fetchChart = t.mock.method(globalThis, "fetch", async (input: RequestInfo | URL) => {
       const url = new URL(String(input));
       return url.pathname === "/api/charts" ? search(url) : Response.json({ title_search_keys: ["song"] });
     });
@@ -181,10 +181,12 @@ for (const mode of ["NORMAL", "CASUAL", "TOURNAMENT"] as const) {
         t.mock.method(performance, "now", () => nowMs);
         await play();
         live.mock.resetCalls();
+        fetchChart.mock.resetCalls();
         await livePlay({ music: { title: "sOnG", style: "SP", difficulty: "ANOTHER" }, ex_score: 600, bp: 3 });
         await screen("unknown", false, null);
         await livePlay({ active: false, valid: false });
         assert.equal(live.mock.callCount(), 1, "capture gaps do not publish a stop");
+        assert.equal(fetchChart.mock.callCount(), 0, "the expected title needs no catalog request");
         await screen("result", false, null);
         assert.deepEqual(live.mock.calls[1]?.arguments[0],
           { elapsed_ms: 0, ex_score: 600, bp: 3, notes_judged: 1, active: false, valid: true });
@@ -215,6 +217,7 @@ for (const mode of ["NORMAL", "CASUAL", "TOURNAMENT"] as const) {
         await livePlay({ active: false, ex_score: 700 });
         assert.equal(live.mock.callCount(), 1, "disconnect leaves expiry in charge and reconnect cannot finish an old play");
 
+        fetchChart.mock.resetCalls();
         for (const music of [{ title: "Another Song" }, { style: "DP" }, { difficulty: "HYPER" }]) {
           await play();
           live.mock.resetCalls();
@@ -223,6 +226,86 @@ for (const mode of ["NORMAL", "CASUAL", "TOURNAMENT"] as const) {
           await screen("result");
           assert.equal(live.mock.callCount(), 0, "wrong chart cannot leak through a later frame without music");
         }
+        assert.equal(fetchChart.mock.callCount(), 0, "partial or clearly mismatched metadata needs no catalog request");
+
+        await t.test("normal room relays a catalog alias, then keeps relaying through the terminal frame", async () => {
+          const music = { title: "Alias", style: "SP", difficulty: "ANOTHER" };
+          let releaseAlias: ((response: Response) => void) | undefined;
+          search = url => url.searchParams.get("keyword") === "song" ? charts([chart])
+            : new Promise(resolve => { releaseAlias = resolve; });
+          await play();
+          live.mock.resetCalls();
+          fetchChart.mock.resetCalls();
+          await livePlay({ music });
+          await livePlay({ music, ex_score: 4 });
+          await livePlay({ ex_score: 6 });
+          assert.equal(live.mock.callCount(), 0, "no scores leave during chart lookup");
+          assert.ok(releaseAlias, "a complete alternate title starts a catalog lookup");
+          releaseAlias(charts([]));
+          await flush();
+          assert.deepEqual(live.mock.calls.map(({ arguments: [sample] }) => sample?.ex_score), [6]);
+          assert.equal(fetchChart.mock.callCount(), 3, "one search, one alias lookup and one canonical search");
+
+          await livePlay({ music, ex_score: 8 });
+          await screen("result", true, null);
+          await livePlay({ active: false, ex_score: 10 }, null);
+          assert.deepEqual(live.mock.calls.map(({ arguments: [sample] }) => [sample?.ex_score, sample?.active]), [
+            [6, undefined], [8, undefined], [8, false], [10, false],
+          ]);
+          assert.equal(fetchChart.mock.callCount(), 3, "the result screen and later play frames reuse the resolution");
+
+          let failLookup = true;
+          let releaseRetry: ((response: Response) => void) | undefined;
+          search = url => {
+            if (failLookup) {
+              failLookup = false;
+              throw new Error("catalog unreachable");
+            }
+            return url.searchParams.get("keyword") === "song" ? charts([chart])
+              : new Promise(resolve => { releaseRetry = resolve; });
+          };
+          await play();
+          live.mock.resetCalls();
+          await livePlay({ music });
+          await flush();
+          assert.equal(live.mock.callCount(), 0, "a transport error cannot authorize a score");
+          await livePlay({ active: false, ex_score: 12 }, null);
+          assert.equal(live.mock.callCount(), 0, "the terminal frame waits while the same title is retried");
+          assert.ok(releaseRetry);
+          releaseRetry(charts([]));
+          await flush();
+          assert.deepEqual(live.mock.calls.map(({ arguments: [sample] }) => [sample?.ex_score, sample?.active]), [[12, false]]);
+        });
+
+        await t.test("normal room holds and rejects a resolved chart belonging to another song", async () => {
+          const different = { ...chart, chart_id: 44, title: "Other Song", title_search_key: "other song" };
+          let releaseOther: ((response: Response) => void) | undefined;
+          search = () => new Promise(resolve => { releaseOther = resolve; });
+          await play();
+          live.mock.resetCalls();
+          fetchChart.mock.resetCalls();
+          await livePlay({ music: { title: different.title, style: "SP", difficulty: "ANOTHER" } });
+          await livePlay({ active: false, ex_score: 4 }, null);
+          assert.equal(live.mock.callCount(), 0, "even a terminal frame waits for the chart");
+          assert.ok(releaseOther);
+          releaseOther(charts([different]));
+          await flush();
+          await livePlay({ ex_score: 6 });
+          assert.equal(live.mock.callCount(), 0, "a resolved mismatch cannot leak any score");
+          assert.equal(fetchChart.mock.callCount(), 1);
+
+          await play();
+          live.mock.resetCalls();
+          fetchChart.mock.resetCalls();
+          await livePlay({ music: { title: "Alias", style: "SP", difficulty: "ANOTHER" } });
+          assert.equal(fetchChart.mock.callCount(), 1);
+          setRound(1);
+          setRound(0);
+          releaseOther(charts([{ ...chart, title: "Alias" }]));
+          await flush();
+          assert.equal(live.mock.callCount(), 0, "even a matching lookup cannot relay a score across a round change");
+        });
+        search = () => charts([chart]);
       } else {
         await play();
         eventLive.mock.resetCalls();

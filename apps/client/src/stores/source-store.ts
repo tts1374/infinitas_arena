@@ -53,14 +53,27 @@ let dakenApiCommands = Promise.resolve();
 let dakenApiResults = Promise.resolve();
 let dakenApiSession: string | null = null;
 let dakenApiConfirmation = 0;
+interface ReceivedLiveScore {
+  sample: LiveScoreObservation;
+  receivedAtMs: number;
+}
+
+interface NormalLiveChartCheck {
+  key: string;
+  chart: DakenApiChartObservation;
+  status: "pending" | "matched" | "retry";
+  latest?: ReceivedLiveScore;
+}
+
 interface DakenApiPlaySession {
   session: string;
   id: string;
   round: string | null;
   liveConnection: number | null;
-  lastLive?: { sample: LiveScoreObservation; receivedAtMs: number };
+  lastLive?: ReceivedLiveScore;
   resultSeen?: boolean;
   liveChartMismatch?: boolean;
+  normalChart?: NormalLiveChartCheck;
   eventChart?: { key: string; matched: boolean; latest: LiveScoreObservation | null };
 }
 let dakenApiPlay: DakenApiPlaySession | null = null;
@@ -226,10 +239,8 @@ function handleDakenApiScreen(update: DakenApiScreenUpdate): void {
       play?.session === session && (id === null || id === play.id) && play.liveConnection === update.connection &&
       !play.resultSeen && play.round !== null && play.round === currentDakenCounterV3RoundContext()?.identity) {
     play.resultSeen = true;
-    const last = play.lastLive;
-    if (last && performance.now() - last.receivedAtMs < LIVE_SCORE_EXPIRY_MS) {
-      // Keep the last reading visible while the terminal frame is still in flight.
-      roomStore.publishLocalLiveScore({ ...last.sample, active: false, valid: true });
+    if (!play.normalChart || play.normalChart.status === "matched") {
+      holdNormalLiveScore(play.lastLive);
     }
   }
   if ((!data.capture_ready && eventParticipation) ||
@@ -271,28 +282,111 @@ function handleDakenApiPlay(update: DakenApiPlayUpdate): void {
   if (data.valid !== true || play.liveChartMismatch) return;
   const { expectedKey, expectedTitle } = round;
   const music = data.music;
-  const title = music?.title?.trim().toLowerCase();
+  const title = typeof music?.title === "string" ? music.title.trim().toLowerCase() : "";
   if ((music?.style && music.style !== expectedKey.play_style) ||
-      (music?.difficulty && music.difficulty !== expectedKey.difficulty) ||
-      (title && title !== expectedTitle.trim().toLowerCase() && title !== expectedKey.title_search_key.toLowerCase())) {
-    play.liveChartMismatch = true;
-    // A later frame can omit music, so keep the mismatch scoped to this play.
-    if (play.lastLive) stopLocalLiveScore();
+      (music?.difficulty && music.difficulty !== expectedKey.difficulty)) {
+    rejectNormalLiveChart(play);
     return;
   }
-  const sample = parseDakenApiPlay(update);
-  if (finished) {
-    if (sample) {
-      play.liveConnection = null;
-      roomStore.publishLocalLiveScore(sample);
+
+  const settings = latestSettings;
+  let chart = play.normalChart?.chart;
+  if (title && title !== expectedTitle.trim().toLowerCase() && title !== expectedKey.title_search_key.toLowerCase()) {
+    const parsed = parseDakenApiPlayChart(update);
+    if (!parsed || !settings) {
+      rejectNormalLiveChart(play);
+      return;
     }
+    chart = parsed;
+  }
+
+  const canRead = finished || (!play.resultSeen && dakenApiScreenMode === "play" && dakenApiCaptureReady === true);
+  const sample = canRead ? parseDakenApiPlay(update) : null;
+  if (chart && settings) {
+    checkNormalLiveChart(play, round, update, settings.apiBaseUrl, chart, sample);
     return;
   }
-  // Leave a transient capture gap to the regular expiry timer while waiting for a result.
-  if (!sample || play.resultSeen || dakenApiScreenMode !== "play" || dakenApiCaptureReady !== true) return;
-  if (roomStore.publishLocalLiveScore(sample)) {
-    play.lastLive = { sample, receivedAtMs: performance.now() };
+  if (sample && !chart) publishNormalLiveScore(play, { sample, receivedAtMs: performance.now() });
+}
+
+function rejectNormalLiveChart(play: DakenApiPlaySession): void {
+  // Keep the rejection for later frames that omit music.
+  play.liveChartMismatch = true;
+  delete play.normalChart;
+  if (play.lastLive) stopLocalLiveScore();
+}
+
+function holdNormalLiveScore(reading: ReceivedLiveScore | undefined): void {
+  if (reading && performance.now() - reading.receivedAtMs < LIVE_SCORE_EXPIRY_MS) {
+    // Keep the last reading visible while the terminal frame is still in flight.
+    roomStore.publishLocalLiveScore({ ...reading.sample, active: false, valid: true });
   }
+}
+
+function publishNormalLiveScore(play: DakenApiPlaySession, reading: ReceivedLiveScore): void {
+  if (reading.sample.active === false) {
+    play.liveConnection = null;
+    roomStore.publishLocalLiveScore(reading.sample);
+  } else if (roomStore.publishLocalLiveScore(reading.sample)) {
+    play.lastLive = reading;
+  }
+}
+
+function checkNormalLiveChart(
+  play: DakenApiPlaySession,
+  round: DakenCounterV3RoundContext,
+  update: DakenApiPlayUpdate,
+  apiBaseUrl: string,
+  chart: DakenApiChartObservation,
+  sample: LiveScoreObservation | null,
+): void {
+  const key = JSON.stringify([apiBaseUrl, chart]);
+  const previous = play.normalChart;
+  const check: NormalLiveChartCheck = previous?.key === key ? previous : { key, chart, status: "retry" };
+  play.normalChart = check;
+  if (check.status === "matched") {
+    if (sample) publishNormalLiveScore(play, { sample, receivedAtMs: performance.now() });
+    return;
+  }
+
+  if (sample && (sample.active === false || check.latest?.sample.active !== false)) {
+    check.latest = { sample, receivedAtMs: performance.now() };
+  }
+  if (check.status === "pending") return;
+
+  check.status = "pending";
+  let changed = false;
+  const checkRound = () => { changed ||= currentDakenCounterV3RoundContext()?.identity !== round.identity; };
+  const stopNormal = roomStore.subscribe(checkRound);
+  const stopEvent = eventRoomStore.subscribe(checkRound);
+  function clearPending() {
+    check.status = "retry";
+    delete check.latest;
+  }
+  void resolveCurrentChart(chart, round.expectedKey, apiBaseUrl).then(resolved => {
+    if (dakenApiPlay !== play || play.normalChart !== check) return;
+    if (changed || !isCurrentDakenApiUpdate(update) || latestSettings?.apiBaseUrl !== apiBaseUrl ||
+        isEventParticipation() || currentDakenCounterV3RoundContext()?.identity !== round.identity) {
+      clearPending();
+      return;
+    }
+    if (!resolved) {
+      rejectNormalLiveChart(play);
+      return;
+    }
+
+    check.status = "matched";
+    const latest = check.latest;
+    delete check.latest;
+    if (latest?.sample.active === false) {
+      publishNormalLiveScore(play, latest);
+    } else if (play.resultSeen) {
+      holdNormalLiveScore(latest ?? play.lastLive);
+    } else if (latest && dakenApiScreenMode === "play" && dakenApiCaptureReady === true &&
+        performance.now() - latest.receivedAtMs < LIVE_SCORE_EXPIRY_MS) {
+      publishNormalLiveScore(play, latest);
+    }
+  }).catch(clearPending).finally(() => { stopNormal(); stopEvent(); });
 }
 
 function handleEventLivePlay(play: DakenApiPlaySession, round: DakenCounterV3RoundContext, update: DakenApiPlayUpdate): void {
