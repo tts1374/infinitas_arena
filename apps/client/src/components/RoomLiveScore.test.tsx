@@ -13,6 +13,37 @@ const [me, rival, lost, stale] = players;
 const sample = (ex_score: number, bp: number, extra: Partial<LiveScoreObservation> = {}): LiveScoreObservation =>
   ({ elapsed_ms: 1000, ex_score, bp, ...extra });
 
+function renderedRulers(html: string) {
+  return Array.from(html.matchAll(/class="room-live-ruler" style="top:([\d.]+)%"><span>([^<]*)<\/span>/g),
+    ([, top, label]) => [Number(top), label]);
+}
+
+test("EX SCORE with known notes marks DJ levels at their exact fractions of MAX", () => {
+  const stage = buildLiveScoreStage(players, [], new Map(), me!.player_id, "SCORE", 1801, 100);
+  const html = renderToStaticMarkup(<RoomLiveScoreGraph stage={stage} isBpl={false} onSkip={() => {}} />);
+  assert.deepEqual(renderedRulers(html), [
+    [0, "MAX"], [1 / 9 * 100, "AAA"], [2 / 9 * 100, "AA"], [3 / 9 * 100, "A"], [100, ""],
+  ]);
+});
+
+test("EX SCORE without known notes keeps the numeric thirds of the dynamic ceiling", () => {
+  const lanes = new Map([[me!.player_id, appendLiveScore(undefined, sample(3000, 20), 100)]]);
+  const stage = buildLiveScoreStage(players, [], lanes, me!.player_id, "SCORE", null, 100);
+  const html = renderToStaticMarkup(<RoomLiveScoreGraph stage={stage} isBpl={false} onSkip={() => {}} />);
+  assert.deepEqual(renderedRulers(html), [
+    [0, "EX SCORE"], [1 / 3 * 100, "2,300"], [2 / 3 * 100, "1,150"], [100, ""],
+  ]);
+});
+
+test("BP keeps the ascending numeric thirds even with known notes", () => {
+  const lanes = new Map([[me!.player_id, appendLiveScore(undefined, sample(1000, 35), 100)]]);
+  const stage = buildLiveScoreStage(players.slice(0, 2), [], lanes, me!.player_id, "MISSCOUNT", 1801, 100);
+  const html = renderToStaticMarkup(<RoomLiveScoreGraph stage={stage} isBpl onSkip={() => {}} />);
+  assert.deepEqual(renderedRulers(html), [
+    [0, "0 BP"], [1 / 3 * 100, "15 BP"], [2 / 3 * 100, "30 BP"], [100, "45 BP"],
+  ]);
+});
+
 test("ARENA distinguishes a finished score from stopped and expired readings while keeping the confirmation", () => {
   const lanes = new Map([
     [me!.player_id, appendLiveScore(undefined, sample(2450, 15, { active: false, valid: true, notes: 2000 }), 100)],
