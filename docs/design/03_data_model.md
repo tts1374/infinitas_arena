@@ -56,7 +56,7 @@
 ### 2.3 Player
 - `player_id: string`
 - `display_name: string`
-- `source: inf_daken_counter|inf-notebook|daken_counter_v3|reflux`（端末設定）
+- `source` は入室時の連携ツール。v2.0.0 の入室では `daken_counter_v3` を受理する。保存済みデータと snapshot の列挙は `inf_daken_counter|inf-notebook|daken_counter_v3|reflux` を維持する。
 - `song_unlocks: { bit_unlocked: bool, djp_unlocked: bool, allow_leggendaria: bool, owned_pack_ids: int[] }`（クライアント申告。共通解禁フィルタ計算に使用）
 - `connected: bool`
 - `ready: bool`
@@ -65,13 +65,9 @@
 - `rejoin_until: datetime|null`（退出後の再入室クールダウン終端）
 - `role: HOST|GUEST`（ホスト判定補助）
 
-### 2.3.1 Spectator Session（read-only）
-- spectator は `Player` エンティティとして永続化しない（`players[]` 非包含）
-- spectator は WS セッション属性としてのみ保持する
-  - `session_role = SPECTATOR`
-  - `player_id` は接続識別子として利用可
-- spectator 接続は `max_players` / `currentPlayers` / 勝敗集計へ影響しない
-- spectator 向け `RoomStateSnapshot` は redacted 形で返す（少なくとも `settings.join_code=null`）
+### 2.3.1 WS 接続属性
+- 通常ルームの入室は最大4人のプレイヤーに限る。入室済みの接続ロールは `HOST` / `PLAYER` とする。
+- v2.0.0 への切替時、旧観戦接続の属性は未入室として扱う。旧プレイヤー属性とルームの保存データは引き続き読み込む。
 
 ### 2.3.2 QuickChatMessage
 - `message_id: string`（UUID）
@@ -82,7 +78,6 @@
 
 備考:
 - 投稿可能状態は `LOBBY` / `PICKING` のみ
-- spectator は投稿不可だが、snapshot / broadcast の閲覧は可
 - 履歴は RoomDO state に直近30件だけ保持し、reconnect / hibernation 復帰後も snapshot に含める
 
 ### 2.4 Pick（指名）
@@ -96,6 +91,11 @@
 - `display: { title: string, level: int|null }`
 - `started_at: datetime|null`（`ROUND_BEGIN` 時点。演出開始時刻）
 - `soft_ttl_seconds: int = 300`
+
+### 2.5.1 ライブスコア（通常ルーム・クライアントメモリ）
+- 現在のラウンドでプレイヤーごとに `elapsed_ms / ex_score / bp / notes_judged? / notes? / updatedAtMs` と活動状態を保持する。 `updatedAtMs` は受信側の単調時計を使用する。
+- 該当プレイヤーの結果受理、切断、ラウンド切替、部屋離脱で履歴を破棄する。プレー中の5秒間の無更新または取得停止では比較を中断する。正常終了時のライブ値は有効な暫定値として保持し、時間による失効の対象外とする。
+- `RoomStateSnapshot`、DO record、対戦アーカイブ、統計、開催履歴にライブスコアのフィールドを追加しない。
 
 ### 2.6 Submission（ラウンド確定結果）
 - `submission_id: string`（UUID。冪等用）
@@ -262,97 +262,28 @@ type LobbyRoomSummary = {
 - 同点は勝ち数加算なし
 - 既定ラウンド終了時の総勝ち数で勝敗を決め、同勝ち数なら総合引き分け
 
-## 6. タイトル同定（Ph1 v1）
+## 6. タイトル同定
 
-### 6.1 inf-notebook
-- `records/summary.json.musicname`（DB由来）を同定入力に使う
-- `music_title_alias` の exact 一致のみで解決する
-  - `alias_scope = 'inf' AND alias = ?`
-- `alias_norm` / case-fold / fuzzy は使わない
-- runtime alias API（`/api/chart-aliases/resolve`）が利用可能な場合は trim exact で候補補完し、短TTLキャッシュで追従する
+新クライアントは打鍵カウンタv3 の曲情報を曲マスタで照合する。スタイル・難易度・譜面 ID を含む照合と、一意に特定できない場合の扱いは [連携ツール I/O 仕様](06_source_io_spec.md) に従う。
 
-### 6.2 inf_daken_counter
-従来どおり `normalize_title_input(raw_title)` を同定処理側で実施する。
+## 7. リザルトの抽出
 
-最低限:
-- Unicode NFKC
-- trim
-- 連続空白1つ化
-- `\s+\(` -> `(`（括弧直前空白除去）
-- 英字小文字化
-- 記号の標準化（最小）
-
-解決失敗:
-- UnmatchedTitleLogへ記録
-- Ph1は「未同定＝SKIP/TIMEOUTで割り切り」（手動再割当UIは入れない）
-
-## 7. 監視ソース別の抽出仕様（Ph1）
-
-### 7.1 リザルト手帳（inf-notebook）
+### 7.1 打鍵カウンタv3（daken_counter_v3）
 入力:
-- `records/summary.json`
-- `export/recent.json.list[]`（補完専用）
+- Tauri がローカル API v1 (`ws://127.0.0.1:{port}/api/v1`、既定 `8769`) に接続
 使用:
-- summary:
-  - `musicname`
-  - `playtype`
-  - `difficulty`
-  - `latest.timestamp`
-- recent:
-  - SCORE: `score`（EX SCORE絶対値）
-  - MISSCOUNT: `misscount`
+- SCORE: `data.ex_score`
+- MISSCOUNT: `data.bp`
 同定:
-- summary の `musicname` を alias exact 解決
-- chart は `textage_id + playtype + difficulty` で特定
+- `data.music` の曲名・スタイル・難易度で曲マスタから `chart_id` を逆引きし、`ExpectedKey` と照合
+- `data.option.battle == true`、または EX SCORE / BP が `null` の結果は提出しない
 新規イベント判定:
-- summary の `latest` 差分のみ抽出
-- recent は `timestamp -> record[]` の multimap で突合
-
-補助:
-- `recent.music` / `recent.difficulty` は warning 用（採否条件には使わない）
-
-### 7.2 打鍵カウンタv3（daken_counter_v3）
-入力:
-- local WebSocket `ws://localhost:{port}`（default `8767`）
-使用:
-- SCORE: `score`
-- MISSCOUNT: `bp`
-同定:
-- `difficulty` 略記を `play_style + difficulty` へ変換
-- `chart_id` が得られる場合は `ExpectedKey.chart_id` と突合
-- `battle == 1` は v1 非対応として破棄
-新規イベント判定:
-- `today_updates` の前回スナップショットとの差分のみ候補化
-- LOBBY は採用せず baseline 更新のみ、PLAYING でのみ採用判定を実施
-
-### 7.3 Reflux
-入力:
-- `latest.json`
-- `tracker.tsv`
-使用:
-- SCORE: `exscore`
-- MISSCOUNT: `bad + poor`
-同定:
-- `title` 優先、未解決時 `title2` フォールバック
-- `diff` と `playtype` から譜面同定（不整合は warning）
-- `tracker.tsv` から譜面単位 best（score/bp）を補助情報として参照
-新規イベント判定:
-- `latest.json` 内容ハッシュで重複抑止
-
-### 7.4 打鍵カウンタ（legacy: inf_daken_counter）
-入力:
-- `today_update.xml`
-使用:
-- SCORE: `score_cur`
-- MISSCOUNT: `bp`
-同定:
-- `difficulty`（DPH等）を `play_style + difficulty` に変換し統一
-- `title` を normalize
-
-新規イベント判定:
-- fingerprint = `(title_key, chart_difficulty, score_cur, bp)` を last_seen として保持
+- PLAYING で観測したプレーの確定通知を候補化し、`session_id` と `data.confirmation_sequence` で重複を除外
 
 ## 8. ローカル保存（クライアント）
+
+- 設定読み込みでは旧 source を `daken_counter_v3` として扱い、旧監視パスは参照しない。
+- `schema_version = 1` の対戦アーカイブ・統計・開催履歴に保存された旧 source は、保存時の値のまま読み込む。
 
 ### 8.1 ルーム結果アーカイブ
 - 保存単位: ラウンド確定ごと
@@ -474,10 +405,13 @@ type LobbyRoomSummary = {
 - state、公開結果、idempotencyを同じ確定境界で保存し、ACK/配信は保存後に行う。
 - 復元時はschema2/room_kindを検証し、接続をstable player idへ再関連付け、絶対Host期限を現在時刻で評価する。alarm/再起動/接続試行で期限を書き換えない。schema1の対象集合/固定N/round/revision/期限/private submission/idempotencyをschema2として再計算しない。
 - 開催中に通常30分TTLを適用しない。終了から1800秒後にsocket、開催record、round、idempotencyを回収する。
+- 開催ライブスコアは現行曲のplayer IDをキーにDOメモリだけで管理する。通常のaggregateは2秒以上の間隔を空け、接続時は現在の値を個別に返せる。切断・退出・Kick・SKIPで該当者、曲確定・無効化・開催終了・全接続切断で全件を破棄し、配信予約を取り消す。DO復元時のライブ状態は空から開始する。
+- Clientは現行のround ID/世代に一致する集約だけをメモリのタイムラインへ取り込み、曲終了・退出・切断時に破棄する。更新の古さはaggregate送信時刻と個別更新時刻の差を受信側の単調時計へ反映する。
 
 ### 10.3 EventHistoryRecord
 
 - 保存単位は開催。新保存は`schema_version=2`、history専用participant DTOを使いlive snapshot型へ直接依存しない。DTOからreadyを除き、開催ID/名称/種別、開始終了時刻/理由、Host/兼任区分、SP/DP・指標、大会名簿/N、曲ID/譜面/対象者、確定時刻、各人の結果/欠場理由/順位/pt、無効状態、総合、最終受信時刻、受信revision、最終同期済み曲数、`complete|partial`を保持する。
+- `EVENT_LIVE_SCORE_SNAPSHOT`の値と暫定順位は `latest_result`、`overall_results`、開催履歴へ取り込まない。
 - browser/WebView localStorageの新保存keyは`infinitas.client.event-results.v2`、Tauri JSONは既存app data配下`event-results/<sanitized_event_id>.v2.json`とする。曲ID/revision単位でupsertし、重複通知で曲やptを重複追加しない。履歴一覧はTauriでもlocalStorageのv1/v2両keyを読み、RustはJSON保存だけを担う。JSONディレクトリの自動走査は追加しない。
 - 直前history1は専用validator/読取adapterで支持し、保存済みplaying集合、順位/pt、無効状態、完全/部分を維持する。v1のreadyは表示・開始判定・計算に使わない。読取正規化はメモリ内のみで、v1 key `infinitas.client.event-results.v1` と旧`event-results/<sanitized_event_id>.json`原本を読込だけで上書き/削除しない。同event_idに読めるv2があれば一覧はv2を優先し、v1原本は保持する。
 - 最終結果と全公開曲が揃うまでpartial。途中退出/Kick/切断は受信済み範囲を残し、専任Hostも保存する。

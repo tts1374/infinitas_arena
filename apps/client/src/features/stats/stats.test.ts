@@ -608,6 +608,29 @@ runCase("BPL4 closed matches are complete and visible in BPL history", () => {
   assert.equal(history[0]?.detail, "0-4");
 });
 
+runCase("schema v1 stats retain historical source IDs and scores", () => {
+  const archive = createEmptyStatsArchive();
+  const sources = ["inf-notebook", "reflux"] as const;
+  const plays = sources.map((source, index) => ({
+    play_result_id: `legacy-${index}`,
+    played_at: iso(index),
+    battle_type: "BPL",
+    play_mode: "SP",
+    chart_id: "SP::ANOTHER::song",
+    chart_title: "Song",
+    chart_difficulty: "ANOTHER",
+    chart_level: 12,
+    my_ex_score: 2000 + index,
+    my_bp: 10 - index,
+    source_match_id: `match-${index}`,
+    source,
+  } satisfies PlayResult & { source: (typeof sources)[number] }));
+  const stored = JSON.parse(JSON.stringify({ ...archive, play_results: plays })) as unknown;
+  const restored = createArchiveFromStorage(stored);
+  assert.equal(restored.schema_version, 1);
+  assert.deepEqual(restored.play_results, plays);
+});
+
 runCase("legacy BPL3/BPL4 storage entries are normalized and shown in BPL stats", () => {
   const matchId = "legacy-bpl4-match";
   const rawArchive: unknown = {

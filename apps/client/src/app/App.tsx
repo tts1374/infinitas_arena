@@ -10,7 +10,6 @@ import type { EventFormError } from "../features/event/EventForm";
 import { LobbyPage } from "../pages/LobbyPage";
 import { RoomPage } from "../pages/RoomPage";
 import { SettingsPage } from "../pages/SettingsPage";
-import { SpectatorPage } from "../pages/SpectatorPage";
 import { StatsPage } from "../pages/StatsPage";
 import { EventHistoryPage } from "../pages/EventHistoryPage";
 import { EventRoomPage } from "../pages/EventRoomPage";
@@ -91,7 +90,6 @@ export function App() {
   const pendingDeepLinkRoomIdRef = useRef<string | null>(null);
   const [pendingDeepLinkRoomId, setPendingDeepLinkRoomId] = useState<string | null>(null);
   const [pendingRecoveryJoin, setPendingRecoveryJoin] = useState<{ roomId: string; joinCode: string } | null>(null);
-  const [spectatorRequest, setSpectatorRequest] = useState<{ roomId: string; joinCode: string | null } | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [isOpeningMatchHistory, setIsOpeningMatchHistory] = useState(false);
   const [hostEventsAvailable, setHostEventsAvailable] = useState(false);
@@ -328,7 +326,6 @@ export function App() {
       };
     }
 
-    void sourceStore.attach();
     localResultArchiveService.start();
     matchHistoryOverlayService.start();
     statsArchiveService.start();
@@ -367,11 +364,15 @@ export function App() {
   }, [activeView, eventMockScenario]);
 
   useEffect(() => {
+    if (!mockScenarioRequested) sourceStore.setSettingsVisible(activeView === "settings");
+  }, [activeView, mockScenarioRequested]);
+
+  useEffect(() => {
     if (mockScenarioRequested) {
       return;
     }
 
-    void sourceStore.start(savedSettings, { force: false });
+    void sourceStore.start(savedSettings);
   }, [mockScenarioRequested, savedSettings]);
 
   useEffect(() => {
@@ -383,7 +384,6 @@ export function App() {
   }, [
     mockScenarioRequested,
     roomSnapshot,
-    savedSettings.source,
     savedSettings.dakenCounterV3Port,
   ]);
 
@@ -610,9 +610,6 @@ export function App() {
     }
   }
 
-  function resolveSourceUnresolvedDialog(action: "accept" | "skip" | "close"): void {
-    sourceStore.resolveActiveUnresolvedDialog(action);
-  }
 
   async function handleOpenMatchHistory(): Promise<void> {
     setIsOpeningMatchHistory(true);
@@ -667,7 +664,7 @@ export function App() {
 
   return (
     <main className="flex h-screen w-screen overflow-hidden bg-[#1e1e1e]">
-      {activeView !== "room" && activeView !== "automatch" && activeView !== "spectate" ? (
+      {activeView !== "room" && activeView !== "automatch" ? (
         <AppSidebar
           activeView={activeView}
           hasRoom={roomSnapshot !== null || roomConnectionStatus !== "DISCONNECTED"}
@@ -694,27 +691,12 @@ export function App() {
             onNavigateToAutoMatch={() => {
               navigate("automatch");
             }}
-            onSpectateRoom={(request) => {
-              setSpectatorRequest(request);
-              navigate("spectate");
-            }}
-
           />
         ) : null}
         {activeView === "settings" ? (
           <SettingsPage
-            roomJoined={roomSnapshot !== null}
+            roomJoined={roomSnapshot !== null || eventSnapshot !== null}
             onNavigateToLobby={() => {
-              navigate("lobby");
-            }}
-          />
-        ) : null}
-        {activeView === "spectate" && spectatorRequest !== null ? (
-          <SpectatorPage
-            roomId={spectatorRequest.roomId}
-            initialJoinCode={spectatorRequest.joinCode}
-            onReturnToLobby={() => {
-              setSpectatorRequest(null);
               navigate("lobby");
             }}
           />
@@ -744,7 +726,8 @@ export function App() {
       {sourceUnresolvedDialog ? (
         <SourceUnresolvedDialog
           dialog={sourceUnresolvedDialog}
-          onAction={resolveSourceUnresolvedDialog}
+          eventRoom={eventSnapshot !== null}
+          onClose={sourceStore.closeUnresolvedDialog}
         />
       ) : null}
       {dialog ? (

@@ -7,24 +7,15 @@ const repoRoot = new URL("../..", import.meta.url).pathname.replace(/^\/([A-Za-z
 export default defineConfig({
   plugins: [react(), tailwindcss()],
   build: {
-    rollupOptions: {
+    rolldownOptions: {
       output: {
-        manualChunks(id) {
-          if (!id.includes("node_modules")) {
-            return undefined;
-          }
-
-          if (id.includes("/react/") || id.includes("/react-dom/") || id.includes("/scheduler/")) {
-            return "vendor-react";
-          }
-          if (id.includes("/lucide-react/")) {
-            return "vendor-icons";
-          }
-          if (id.includes("/@tauri-apps/")) {
-            return "vendor-tauri";
-          }
-
-          return "vendor";
+        codeSplitting: {
+          groups: [
+            { name: "vendor-react", test: /\/node_modules\/(?:react|react-dom|scheduler)\//, priority: 1 },
+            { name: "vendor-icons", test: /\/node_modules\/lucide-react\//, priority: 1 },
+            { name: "vendor-tauri", test: /\/node_modules\/@tauri-apps\//, priority: 1 },
+            { name: "vendor", test: /\/node_modules\// },
+          ],
         },
       },
     },

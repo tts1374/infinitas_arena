@@ -22,7 +22,7 @@ import { lobbyRequestError, lobbyStore, useLobbyStore, type LobbyRequestError } 
 import { roomStore } from "../stores/room-store";
 import { isRoomEntryReady, useSettingsStore } from "../stores/settings-store";
 
-const roomEntryRequiredMessage = "ルームの作成や参加の前に、DJ NAME と連携ツールを設定してください。";
+const roomEntryRequiredMessage = "ルームの作成や参加の前に、設定で DJ NAME と打鍵カウンタv3 のポート番号を確認してください。";
 
 const defaultCreateDraft: RoomSettings = {
   visibility: "PUBLIC",
@@ -47,7 +47,7 @@ const levelLabels: Record<RoomSettings["level_filter"], string> = {
 const modeLabels: Record<RoomSettings["mode"], string> = {
   ARENA: "ARENA",
   BPL: `BPL (${BPL_ROUNDS} STAGE)`,
-  BPL4: `BPL(${BPL4_ROUNDS} STAGE)`,
+  BPL4: `BPL (${BPL4_ROUNDS} STAGE)`,
 };
 
 function isBplMode(mode: RoomSettings["mode"]): boolean {
@@ -55,8 +55,8 @@ function isBplMode(mode: RoomSettings["mode"]): boolean {
 }
 
 const winMetricLabels: Record<RoomSettings["win_metric"], string> = {
-  SCORE: "SCORE (EX SCORE)",
-  MISSCOUNT: "MISSCOUNT (BP)",
+  SCORE: "EX SCORE",
+  MISSCOUNT: "BP",
 };
 
 function normalizeJoinCodeInput(value: string): string {
@@ -127,7 +127,6 @@ interface LobbyPageProps {
   onConsumePendingJoinRoomId?: () => void;
   onConsumePendingRecoveryJoin?: () => void;
   onNavigateToAutoMatch?: () => void;
-  onSpectateRoom: (input: { roomId: string; joinCode: string | null }) => void;
 }
 
 export function LobbyPage({
@@ -136,7 +135,6 @@ export function LobbyPage({
   onConsumePendingJoinRoomId,
   onConsumePendingRecoveryJoin,
   onNavigateToAutoMatch,
-  onSpectateRoom,
 }: LobbyPageProps) {
   const savedSettings = useSettingsStore((state) => state.saved);
   const rooms = useLobbyStore((state) => state.rooms);
@@ -155,7 +153,6 @@ export function LobbyPage({
   const [createValidationSummary, setCreateValidationSummary] = useState<string | null>(null);
   const [createValidationFocusField, setCreateValidationFocusField] = useState<CreateRoomErrorField | null>(null);
   const [selectedRoomForJoin, setSelectedRoomForJoin] = useState<LobbyRoomSummary | null>(null);
-  const [selectedRoomAction, setSelectedRoomAction] = useState<"join" | "spectate">("join");
   const [showRoomJoinCode, setShowRoomJoinCode] = useState(false);
   const [joinModalCode, setJoinModalCode] = useState("");
   const [joinModalError, setJoinModalError] = useState<string | null>(null);
@@ -285,7 +282,6 @@ export function LobbyPage({
     }
 
     if (room.hasJoinCode) {
-      setSelectedRoomAction("join");
       setSelectedRoomForJoin(room);
       setJoinModalCode("");
       setJoinModalError(null);
@@ -294,19 +290,6 @@ export function LobbyPage({
     }
 
     void joinRoomFromList(room);
-  }
-
-  function requestSpectate(room: LobbyRoomSummary): void {
-    if (room.hasJoinCode) {
-      setSelectedRoomAction("spectate");
-      setSelectedRoomForJoin(room);
-      setJoinModalCode("");
-      setJoinModalError(null);
-      setShowRoomJoinCode(false);
-      return;
-    }
-
-    onSpectateRoom({ roomId: room.roomId, joinCode: null });
   }
 
   function collectCreateRoomValidationErrors(): CreateRoomValidationError[] {
@@ -355,7 +338,7 @@ export function LobbyPage({
             onClick={onNavigateToAutoMatch}
           >
             <Zap className="text-yellow-400" size={20} />
-            <span>自動・Auto Match</span>
+            <span>自動マッチ</span>
           </button>
           <button
             type="button"
@@ -473,13 +456,13 @@ export function LobbyPage({
                 className="group relative flex items-center justify-between overflow-hidden rounded-xl border border-white/5 bg-[#2d2d30] p-5 transition-all hover:translate-x-1 hover:border-cyan-500/40 hover:bg-[#353538]"
               >
                 <div className="absolute -bottom-4 right-24 select-none text-7xl font-black italic uppercase tracking-tighter text-white/[0.02]">
-                  {room.mode}
+                  {modeLabels[room.mode]}
                 </div>
                 <div className="relative z-10 flex flex-col gap-2">
                   <div className="flex items-center gap-3">
                     <h3 className="text-lg font-bold transition-colors group-hover:text-cyan-400">{roomTitle(room)}</h3>
                     <span className="rounded-sm border border-cyan-500/20 bg-cyan-500/10 px-2 py-0.5 text-[10px] font-black text-cyan-400">
-                      {room.mode === "ARENA" ? "ARENA" : room.mode === "BPL4" ? "BPL(4 STAGE)" : "BPL(3)"}
+                      {modeLabels[room.mode]}
                     </span>
                     {room.hasJoinCode ? <Lock size={14} className="text-amber-500/70" /> : null}
                   </div>
@@ -494,7 +477,7 @@ export function LobbyPage({
                     </span>
                     <span className="flex items-center gap-1.5">
                       <span className="h-1 w-1 rounded-full bg-cyan-500" />
-                      {room.winMetric}
+                      {winMetricLabels[room.winMetric]}
                     </span>
                   </div>
                 </div>
@@ -513,14 +496,6 @@ export function LobbyPage({
                       className="rounded-lg border border-white/10 bg-white/5 px-6 py-2.5 font-bold transition-all hover:border-cyan-400 hover:bg-cyan-500 hover:text-black disabled:cursor-not-allowed disabled:border-white/5 disabled:bg-transparent disabled:text-gray-600"
                     >
                       参加
-                    </button>
-                    <button
-                      type="button"
-                      disabled={busyAction !== null}
-                      onClick={() => requestSpectate(room)}
-                      className="rounded-lg border border-emerald-400/25 bg-emerald-500/10 px-6 py-2.5 font-bold text-emerald-100 transition-all hover:bg-emerald-400 hover:text-black disabled:cursor-not-allowed disabled:opacity-50"
-                    >
-                      観戦
                     </button>
                   </div>
                 </div>
@@ -591,7 +566,7 @@ export function LobbyPage({
                       </button>
                     </div>
                   </div>
-                  <div className="mt-4 grid grid-cols-3 gap-3">
+                  <div className="mt-4 grid grid-cols-2 gap-3">
                     <button
                       type="button"
                       onClick={closeManualJoinModal}
@@ -615,20 +590,6 @@ export function LobbyPage({
                       }}
                     >
                       参加を確定
-                    </button>
-                    <button
-                      type="button"
-                      disabled={busyAction !== null || manualRoomId.trim().length === 0 || manualJoinCodeError !== null}
-                      className="rounded-xl border border-emerald-400/25 bg-emerald-500/15 py-4 font-black text-emerald-100 transition-all hover:bg-emerald-400 hover:text-black disabled:cursor-not-allowed disabled:border-white/5 disabled:bg-gray-800 disabled:text-gray-600"
-                      onClick={() => {
-                        onSpectateRoom({
-                          roomId: manualRoomId.trim(),
-                          joinCode: manualJoinCode.trim() || null,
-                        });
-                        closeManualJoinModal();
-                      }}
-                    >
-                      観戦する
                     </button>
                   </div>
                 </div>
@@ -845,7 +806,7 @@ export function LobbyPage({
                       </button>
                     </label>
                     <p className="text-[11px] font-medium text-cyan-200/80">
-                      対戦終了の{AUTO_REMATCH_RESULT_SECONDS}秒後に次戦へ進みます。PRIVATE ルームのみ有効です（PUBLIC は常に OFF）。
+                      対戦終了の{AUTO_REMATCH_RESULT_SECONDS}秒後に次戦へ進みます。
                     </p>
                   </div>
                 ) : null}
@@ -1027,8 +988,7 @@ export function LobbyPage({
               </div>
               <h2 className="mb-2 text-2xl font-black tracking-tight text-white">合言葉が必要です</h2>
               <p className="px-8 text-sm text-gray-500">
-                「<span className="font-bold text-gray-300">{roomTitle(selectedRoomForJoin)}</span>」
-                {selectedRoomAction === "join" ? "に参加するには" : "を観戦するには"}、ホストが設定した合言葉を入力してください。
+                「<span className="font-bold text-gray-300">{roomTitle(selectedRoomForJoin)}</span>」に参加するには、ホストが設定した合言葉を入力してください。
               </p>
             </div>
             <div className="flex flex-col gap-8 p-8 pt-4">
@@ -1082,13 +1042,13 @@ export function LobbyPage({
                 <button
                   type="button"
                   disabled={
-                    (selectedRoomAction === "join" && !roomEntryReady) ||
+                    !roomEntryReady ||
                     busyAction !== null ||
                     joinModalError !== null ||
                     joinModalCode.length !== JOIN_CODE_LENGTH
                   }
                   onClick={() => {
-                    if (selectedRoomAction === "join" && !roomEntryReady) {
+                    if (!roomEntryReady) {
                       setJoinModalError(roomEntryRequiredMessage);
                       return;
                     }
@@ -1100,32 +1060,21 @@ export function LobbyPage({
                     if (validationError !== null) {
                       return;
                     }
-                    if (selectedRoomAction === "spectate") {
-                      onSpectateRoom({
-                        roomId: selectedRoomForJoin.roomId,
-                        joinCode: normalizedCode,
-                      });
-                      setShowRoomJoinCode(false);
-                      setSelectedRoomForJoin(null);
-                      return;
-                    }
                     void joinRoomFromList(selectedRoomForJoin, normalizedCode).then(() => {
                       setShowRoomJoinCode(false);
                       setSelectedRoomForJoin(null);
                     });
                   }}
                   className={`rounded-2xl py-4 font-black transition-all ${
-                    (selectedRoomAction === "join" && !roomEntryReady) ||
+                    !roomEntryReady ||
                     busyAction !== null ||
                     joinModalError !== null ||
                     joinModalCode.length !== JOIN_CODE_LENGTH
                       ? "cursor-not-allowed bg-gray-800 text-gray-600 opacity-50"
-                      : selectedRoomAction === "join"
-                        ? "bg-cyan-500 text-black shadow-[0_10px_30px_rgba(6,182,212,0.3)] hover:bg-cyan-400"
-                        : "bg-emerald-400 text-black shadow-[0_10px_30px_rgba(52,211,153,0.25)] hover:bg-emerald-300"
+                      : "bg-cyan-500 text-black shadow-[0_10px_30px_rgba(6,182,212,0.3)] hover:bg-cyan-400"
                   }`}
                 >
-                  {selectedRoomAction === "join" ? "参加する" : "観戦する"}
+                  参加する
                 </button>
               </div>
             </div>

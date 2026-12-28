@@ -28,7 +28,7 @@ impl RestartOptions {
     fn validate(&self) -> Result<(), String> {
         if !["ARENA", "BPL", "BPL4", "CASUAL", "TOURNAMENT"].contains(&self.mode.as_str()) ||
             !["A", "B"].contains(&self.host_client_id.as_str()) ||
-            !["inf-notebook", "reflux", "daken_counter_v3"].contains(&self.opponent_source.as_str()) {
+            self.opponent_source != "daken_counter_v3" {
             return Err("Unsupported restart option".into());
         }
         if !(2..=20).contains(&self.player_count) || self.visible_opponents == 0 || self.visible_opponents >= self.player_count ||
@@ -862,7 +862,7 @@ mod tests {
     }
     #[test]
     fn restart_options_are_closed_and_never_accept_paths_urls_or_cli_arguments() {
-        let base = json!({"protocolVersion":1,"sessionId":"session","options":{"mode":"ARENA","hostClientId":"B","opponentSource":"reflux","visibleOpponents":1,"playerCount":4}});
+        let base = json!({"protocolVersion":1,"sessionId":"session","options":{"mode":"ARENA","hostClientId":"B","opponentSource":"daken_counter_v3","visibleOpponents":1,"playerCount":4}});
         let parsed: RestartRequest = serde_json::from_value(base.clone()).unwrap();
         assert!(parsed.options.validate().is_ok());
         for (field, value) in [("selfDirectory", json!("C:/private")), ("apiBaseUrl", json!("https://example.com")), ("extraArgs", json!(["-Command", "exit"]))] {

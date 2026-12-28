@@ -300,14 +300,14 @@ test('a supply already awaiting completion stays unknown after stop and cannot b
 });
 
 test('v3 source arms require and carry the exact parser fingerprint',async()=>{
-  for(const sourceFingerprint of [undefined,'1234abcd']){
+  for(const sourceFingerprint of [undefined,'1234abcd','c417fcee-3329-4148-b75a-48653de28281:3']){
     const supplier={prepareInput:async input=>({...input,inputId:'v3',source:'daken_counter_v3',timestamp:'x',sourceFingerprint}),supply:async()=>{},invalidate:async()=>{},stop:async()=>{}};
     const f=await fixture({createSupplier:async()=>supplier});
     try {
       await f.report();await f.request('command',f.command('draft.update',{exScore:100,missCount:1}));
       const response=await f.request('command',f.command('result.send',{valueRevision:f.client().context.valueRevision}));
       const polled=(await f.request('poll',undefined,'B')).body;
-      if(sourceFingerprint){assert.equal(response.body.status,'pending');assert.equal(polled[0].input.sourceFingerprint,sourceFingerprint);}
+      if(sourceFingerprint?.includes(':')){assert.equal(response.body.status,'pending');assert.equal(polled[0].input.sourceFingerprint,sourceFingerprint);}
       else {assert.equal(response.body.status,'failed');assert.equal(polled.length,0);}
     } finally { await f.close(); }
   }

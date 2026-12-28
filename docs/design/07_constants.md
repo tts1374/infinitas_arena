@@ -65,7 +65,7 @@ Ph1で固定するタイマー値、制約値、表示/運用上の定数を整�
   - v1 のロビー一覧同期周期（polling）
 
 ## 2.3 クライアント version gate
-- `MIN_SUPPORTED_CLIENT_VERSION = "1.4.0"`
+- `MIN_SUPPORTED_CLIENT_VERSION = "2.0.0"`
   - `ROOM_JOIN` 時に `client_version` がこの値未満、または未送信の場合は参加拒否
 - `CLIENT_VERSION_UNSUPPORTED`
   - `ROOM_JOIN_REJECTED.reason` の先頭識別子として利用（更新案内文を後続に含める）
@@ -129,14 +129,18 @@ Ph1で固定するタイマー値、制約値、表示/運用上の定数を整�
 
 ---
 
-## 5. ソース監視定数
+## 5. 連携ツール定数
 
 ## 5.1 source options
-- `SOURCE_OPTIONS = ["inf_daken_counter", "inf-notebook", "daken_counter_v3", "reflux"]`
-- 設定UIでの選択対象は `inf-notebook` / `daken_counter_v3` / `reflux`（`inf_daken_counter` はlegacy非表示）
-- `DAKEN_COUNTER_V3_DEFAULT_PORT = 8767`
-- `DEPRECATED_SOURCE_OPTIONS = ["inf_daken_counter"]`
-- `SOURCE_DEPRECATED_JOIN_REJECT = true`（legacy source 無効構成では `ROOM_JOIN` を拒否）
+- 新クライアントの `SOURCE_OPTIONS = ["daken_counter_v3"]`。
+- Worker の入室検査は `daken_counter_v3` のみを受理する。保存・復元・既存 snapshot の読み込みには `SOURCE_TYPES = ["inf_daken_counter", "inf-notebook", "daken_counter_v3", "reflux"]` を使用する。
+- `DAKEN_COUNTER_V3_DEFAULT_PORT = 8769`（旧既定値 `8767` は保存済み設定から一度だけ移行）
+- 対象の旧ツール（`DEPRECATED_SOURCE_OPTIONS`）は `inf_daken_counter` / `inf-notebook` / `reflux`。
+- `SOURCE_DEPRECATED_JOIN_REJECT = true`（`ROOM_JOIN` / `EVENT_JOIN` で旧ツールを拒否）
+
+## 5.1.1 ライブスコア
+- Rust の通常通知間隔は 750 ms。Client の有効サンプル送信は前回から 500 ms 以上空け、スコアや消化ノーツ数が変化した場合に限る。停止通知は間引きの対象外。
+- `LIVE_SCORE_EXPIRY_MS = 5000`。Client はプレイヤーごとに最大 2048 サンプルをメモリに保持する。
 
 ## 5.2 source制約
 - `SOURCE_FIXED_PER_DEVICE = true`

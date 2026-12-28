@@ -3,6 +3,7 @@ import {
   type ClientMessage,
   type ClientMessagePayloadMap,
   type ClientMessageType,
+  type RoomJoinAcceptedPayload,
   type ServerMessage,
   type SourceType,
 } from "@infinitas/shared";
@@ -60,9 +61,14 @@ function buildWebSocketUrl(baseUrl: string, roomId: string): string {
 
 export class RoomSocketClient {
   private socket: WebSocket | null = null;
+  private liveScoreSupported = false;
 
   constructor(private readonly options: RoomSocketClientOptions) {
     if (import.meta.env?.MODE === "dev-control") devClients.set(`${options.roomId}:${options.playerId}`, this);
+  }
+
+  get supportsLiveScore(): boolean {
+    return this.liveScoreSupported;
   }
 
   setDevControlPaused(paused: boolean): void {
@@ -80,6 +86,7 @@ export class RoomSocketClient {
       return;
     }
 
+    this.liveScoreSupported = false;
     const wsUrl = buildWebSocketUrl(this.options.apiBaseUrl, this.options.roomId);
     this.options.onStateChange?.("CONNECTING", "Opening WebSocket.");
 
@@ -206,6 +213,7 @@ export class RoomSocketClient {
     }
 
     if (message.type === "ROOM_JOIN_ACCEPTED") {
+      this.liveScoreSupported = (message.payload as RoomJoinAcceptedPayload).live_score_supported === true;
       this.options.onStateChange?.("CONNECTED", "ROOM_JOIN_ACCEPTED received.");
     }
 

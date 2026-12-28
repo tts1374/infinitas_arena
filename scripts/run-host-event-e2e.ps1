@@ -10,6 +10,7 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
+. (Join-Path $PSScriptRoot "daken-e2e-result.ps1")
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 $timestamp = (Get-Date).ToString("yyyyMMdd-HHmmss")
 $scenario = "host-event-$($EventType.ToLowerInvariant())"
@@ -112,26 +113,6 @@ function Wait-Event([string]$Path, [string]$Name) {
   throw "Timed out waiting for event $Name ($Path)."
 }
 
-function Write-Reflux([string]$WatchDir, [object]$ExpectedKey, [int]$Score, [int]$Misscount) {
-  $difficultyCode = switch ([string]$ExpectedKey.difficulty) {
-    "BEGINNER" { "B" }; "NORMAL" { "N" }; "HYPER" { "H" }; "ANOTHER" { "A" }; "LEGGENDARIA" { "L" }
-  }
-  $now = Get-Date
-  $payload = [ordered]@{
-    timestamp = $now.ToString("yyyyMMdd-HHmmssfff")
-    title = [string]$ExpectedKey.title_search_key
-    title2 = [string]$ExpectedKey.title_search_key
-    diff = "$($ExpectedKey.play_style)$difficultyCode"
-    exscore = [string]$Score
-    bad = [string][Math]::Floor($Misscount / 2)
-    poor = [string][Math]::Ceiling($Misscount / 2)
-    assist = "OFF"
-    lamp = "AC"
-    playtype = [string]$ExpectedKey.play_style
-  }
-  Write-Utf8NoBomFile (Join-Path $WatchDir "latest.json") (($payload | ConvertTo-Json -Depth 6) + "`n")
-}
-
 function Capture-ClientWindow([string]$Profile, [string]$Label, [string]$ExpectedRole, [string]$ExpectedPhase, [string]$ExpectedRoundPhase = "", [switch]$Mobile, [switch]$Background) {
   $statePath = Join-Path $runtimeRoot "runtime\$Profile\$Profile.state.json"
   $expectedView = if ($Background) { "lobby" } else { "event-room" }
@@ -218,7 +199,7 @@ try {
   $peersEvidence = Join-Path $runtimeRoot "ws-participants.json"
   $participantsProcess = Start-HiddenProcess (Get-Command node).Source @((Join-Path $repoRoot "testdata/e2e/host-event/ws-participants.mjs"), $apiBaseUrl, $roomId, "$peerCount", $peersEvidence) $repoRoot (Join-Path $runtimeRoot "logs/ws-participants.log")
 
-  & (Join-Path $PSScriptRoot "start-local-two-clients.ps1") -ClientCount 2 -RuntimeRoot $runtimeRoot -CargoTargetRoot $CargoTargetRoot -E2E -Scenario $scenario -E2EMatchCount 1 -RoomId $roomId -JoinCode $joinCode -ApiBaseUrl $apiBaseUrl -RoomKind HOST_EVENT -EventRoundCount $RoundCount -EventDisconnectHost:(-not $SkipHostDisconnect) -ClientASource reflux -ClientBSource reflux -SkipWorker -SkipFrontend
+  & (Join-Path $PSScriptRoot "start-local-two-clients.ps1") -ClientCount 2 -RuntimeRoot $runtimeRoot -CargoTargetRoot $CargoTargetRoot -E2E -Scenario $scenario -E2EMatchCount 1 -RoomId $roomId -JoinCode $joinCode -ApiBaseUrl $apiBaseUrl -RoomKind HOST_EVENT -EventRoundCount $RoundCount -EventDisconnectHost:(-not $SkipHostDisconnect) -SkipWorker -SkipFrontend
 
   $stateA = Join-Path $runtimeRoot "runtime\client-a\client-a.state.json"
   $stateB = Join-Path $runtimeRoot "runtime\client-b\client-b.state.json"
@@ -255,10 +236,13 @@ try {
       }
       Capture-ClientWindow "client-b" "event-background-submission" "PLAYER" "PLAYING" "ACTIVE" -Background
     }
-    $expected = $active.state.eventRoom.snapshot.selected_chart.expected_key
-    if ($hostPlays) { Write-Reflux (Join-Path $runtimeRoot "watch\client-a") $expected (2600 + $round * 20) (8 + $round) }
+    $selected = $active.state.eventRoom.snapshot.selected_chart
+    $expected = $selected.expected_key
+    if ($hostPlays) {
+      Write-DakenCounterV3Payload -ControlFilePath (Join-Path $runtimeRoot "runtime\client-a\daken-control.json") -Title $selected.display.title -PlayStyle $expected.play_style -Difficulty $expected.difficulty -Score (2600 + $round * 20) -Misscount (8 + $round)
+    }
     Start-Sleep -Milliseconds 400
-    Write-Reflux (Join-Path $runtimeRoot "watch\client-b") $expected (2500 + $round * 20) (10 + $round)
+    Write-DakenCounterV3Payload -ControlFilePath (Join-Path $runtimeRoot "runtime\client-b\daken-control.json") -Title $selected.display.title -PlayStyle $expected.play_style -Difficulty $expected.difficulty -Score (2500 + $round * 20) -Misscount (10 + $round)
     Wait-State $stateA "published result $($round + 1)" {
       param($value)
       return @($value.state.eventRoom.resultRounds).Count -ge ($round + 1)

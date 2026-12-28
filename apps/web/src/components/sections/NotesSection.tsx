@@ -1,11 +1,11 @@
 import { AlertTriangle, ShieldAlert } from "lucide-react";
 import type { FC } from "react";
+import { WEB_LINKS } from "../../lib/config";
 
 const notes = [
   "対応OSは Windows のみです。",
-  "外部トラッカーツールとの連携設定が必要です。",
+  "対戦前に連携ツールの打鍵カウンタv3 を起動し、ローカル API を有効にしてください。",
   "beatmania IIDX INFINITAS の非公式ツールです。",
-  "既知の制約・注意点は Issues を参照してください。",
 ];
 
 export const NotesSection: FC = () => (
@@ -28,6 +28,21 @@ export const NotesSection: FC = () => (
               <span>{note}</span>
             </li>
           ))}
+          <li className="flex items-start gap-3">
+            <AlertTriangle size={16} className="mt-0.5 shrink-0 text-amber-300" />
+            <span>
+              既知の制約・注意点は
+              <a
+                href={WEB_LINKS.knownIssues}
+                target="_blank"
+                rel="noreferrer"
+                className="text-cyan-300 underline hover:text-cyan-200"
+              >
+                サポートページ
+              </a>
+              を参照してください。
+            </span>
+          </li>
         </ul>
       </article>
     </div>

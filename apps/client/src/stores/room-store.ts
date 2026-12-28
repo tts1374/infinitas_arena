@@ -4,6 +4,7 @@ import {
   type ClientMessagePayloadMap,
   type ClientMessageType,
   type ErrorCode,
+  type LiveScoreUpdatedPayload,
   type ResultReadyPayload,
   type RoomStateSnapshot,
   type ServerMessage,
@@ -16,6 +17,10 @@ import { recreateRoom } from "../services/worker-api-client";
 import { logE2EEvent } from "../services/e2e-observability";
 import { RoomSocketClient, type SocketConnectionState } from "../services/ws-client";
 import { getActiveParticipationMode } from "../services/participation-mode";
+import {
+  appendLiveScore, compareLiveScores, liveScoreDeadline, LIVE_SCORE_EXPIRY_MS, nextLocalLiveScore,
+  type LiveScoreComparison, type LiveScoreObservation, type LiveScoreTimeline,
+} from "../services/live-score-timeline";
 import { createExternalStore, useExternalStore } from "./create-store";
 
 export type RoomConnectionStatus =
@@ -48,6 +53,7 @@ export interface RoomStoreState {
   endedRoundIndices: number[];
   eventLog: string[];
   audioEvents: RoomAudioEvent[];
+  liveScoreTimelines: ReadonlyMap<string, LiveScoreTimeline>;
 }
 
 export interface RoomConnectionSettings {
@@ -79,7 +85,7 @@ const RECONNECT_WINDOW_SECONDS = REJOIN_COOLDOWN_SECONDS;
 const RECONNECT_MAX_ATTEMPTS = Math.ceil((RECONNECT_WINDOW_SECONDS * 1_000) / RECONNECT_DELAY_MS);
 const ROOM_EXPIRED_MESSAGE = "部屋の有効期限が切れました。一覧に戻って再参加してください。";
 const ROOM_STATE_CHANGED_MESSAGE = "部屋の状態が変わりました。一覧に戻ってください。";
-const DEPRECATED_SOURCE_MESSAGE = "旧打鍵カウンタは使えません。設定で打鍵カウンタv3、Reflux、リザルト手帳のいずれかを連携ツールに選んでください。";
+const DEPRECATED_SOURCE_MESSAGE = "打鍵カウンタv3を連携ツールに設定してから、もう一度参加してください。";
 const QUICK_CHAT_POST_MESSAGE_TYPE = "QUICK_CHAT_POST" as ClientMessageType;
 let reconnectContext: RoomReconnectContext | null = null;
 let reconnectTimer: number | null = null;
@@ -110,6 +116,7 @@ export interface RoomAudioEvent {
   closeReason?: CloseReason | null;
 }
 
+const emptyLiveScores: RoomStoreState["liveScoreTimelines"] = new Map();
 const initialState: RoomStoreState = {
   roomId: null,
   joinCode: null,
@@ -124,9 +131,100 @@ const initialState: RoomStoreState = {
   endedRoundIndices: [],
   eventLog: [],
   audioEvents: [],
+  liveScoreTimelines: emptyLiveScores,
 };
 
 const internalStore = createExternalStore<RoomStoreState>(initialState);
+let liveScoreExpiryTimer: ReturnType<typeof setTimeout> | undefined;
+let scheduledTimelines = emptyLiveScores;
+
+internalStore.subscribe(() => {
+  const { liveScoreTimelines } = internalStore.getState();
+  if (liveScoreTimelines !== scheduledTimelines) {
+    scheduledTimelines = liveScoreTimelines;
+    scheduleLiveScoreExpiry();
+  }
+});
+
+function scheduleLiveScoreExpiry(): void {
+  clearTimeout(liveScoreExpiryTimer);
+  const nowMs = performance.now();
+  const deadlines = Array.from(scheduledTimelines.values(), (timeline) => liveScoreDeadline(timeline));
+  const next = Math.min(...deadlines.filter((deadline) => deadline > nowMs));
+  if (!Number.isFinite(next)) return;
+  liveScoreExpiryTimer = setTimeout(() => {
+    // Notify subscribers when an update expires even if the socket is silent.
+    internalStore.setState((state) => ({ ...state }));
+    scheduleLiveScoreExpiry();
+  }, Math.ceil(next - nowMs));
+}
+
+function liveScoreRound(state: RoomStoreState) {
+  const { snapshot } = state;
+  const round = snapshot?.current_round;
+  if (getActiveParticipationMode() === "HOST_EVENT" || state.connectionStatus !== "CONNECTED" ||
+      snapshot?.room_state !== "PLAYING" || !round || snapshot.generation === undefined ||
+      state.endedRoundIndices.includes(round.round_index)) return null;
+  return { snapshot, round, generation: snapshot.generation };
+}
+
+function canTrackLiveScore(state: RoomStoreState, playerId: string): boolean {
+  const context = liveScoreRound(state);
+  return context !== null && context.snapshot.players.some((player) => player.player_id === playerId && player.connected) &&
+    !context.round.confirmed.some((player) => player.player_id === playerId) &&
+    !state.roundConfirmations[context.round.round_index]?.some((player) => player.player_id === playerId);
+}
+
+function keepSnapshotLiveScores(state: RoomStoreState, next: RoomStateSnapshot): RoomStoreState["liveScoreTimelines"] {
+  const previous = state.snapshot;
+  if (!previous || next.room_state !== "PLAYING" || !next.current_round ||
+      next.room_id !== previous.room_id || next.generation !== previous.generation ||
+      next.current_match_id !== previous.current_match_id ||
+      next.current_round.round_index !== previous.current_round?.round_index ||
+      next.current_round.round_started_at !== previous.current_round?.round_started_at) return emptyLiveScores;
+  const entries = [...state.liveScoreTimelines].filter(([id]) =>
+    next.players.some((player) => player.player_id === id && player.connected) &&
+    !next.current_round?.confirmed.some((player) => player.player_id === id && player.status !== "PLAYED"));
+  return entries.length === state.liveScoreTimelines.size ? state.liveScoreTimelines : new Map(entries);
+}
+
+function recordLiveScore(playerId: string, payload: LiveScoreObservation, nowMs: number, newPlay: boolean): void {
+  const state = internalStore.getState();
+  const current = state.liveScoreTimelines.get(playerId);
+  const next = appendLiveScore(newPlay ? undefined : current, payload, nowMs, LIVE_SCORE_EXPIRY_MS, { allowTerminalCorrection: true });
+  if (next === current) return;
+  internalStore.setState({ ...state, liveScoreTimelines: new Map(state.liveScoreTimelines).set(playerId, next) });
+}
+
+function receiveLiveScore(message: ServerMessage<"LIVE_SCORE_UPDATED">): void {
+  const state = internalStore.getState();
+  const context = liveScoreRound(state);
+  const payload: LiveScoreUpdatedPayload | undefined = message.payload;
+  if (!context || message.room_id !== context.snapshot.room_id || !payload ||
+      payload.round_index !== context.round.round_index || payload.generation !== context.generation ||
+      typeof payload.player_id !== "string" || payload.player_id === state.connectionPlayerId ||
+      !canTrackLiveScore(state, payload.player_id) ||
+      ![payload.elapsed_ms, payload.ex_score, payload.bp, payload.notes_judged === undefined ? 0 : payload.notes_judged]
+        .every((value) => Number.isInteger(value) && value >= 0) ||
+      (payload.notes !== undefined && (!Number.isInteger(payload.notes) || payload.notes <= 0)) ||
+      (payload.active !== undefined && typeof payload.active !== "boolean") ||
+      (payload.valid !== undefined && typeof payload.valid !== "boolean") ||
+      (payload.new_play !== undefined && (payload.new_play !== true || payload.valid !== true || payload.active === undefined))) return;
+  recordLiveScore(payload.player_id, payload, performance.now(), payload.new_play === true);
+}
+
+export function selectLiveScoreComparison(state: RoomStoreState, opponentId: string, nowMs = performance.now()): LiveScoreComparison {
+  const context = liveScoreRound(state);
+  const myId = state.connectionPlayerId;
+  if (!context || myId === null || opponentId === myId ||
+      !canTrackLiveScore(state, myId) || !canTrackLiveScore(state, opponentId)) return { status: "waiting-for-result" };
+  return compareLiveScores(state.liveScoreTimelines.get(myId), state.liveScoreTimelines.get(opponentId),
+    context.snapshot.settings.win_metric, nowMs);
+}
+
+export function useRoomLiveScore(opponentId: string): LiveScoreComparison {
+  return selectLiveScoreComparison(useRoomStore((state) => state), opponentId);
+}
 
 function mapSocketState(state: SocketConnectionState): RoomConnectionStatus {
   switch (state) {
@@ -304,9 +402,14 @@ function upsertRoundConfirmation(payload: ServerMessagePayloadMap["PLAYER_ROUND_
     const nextEntries = currentEntries.some((entry) => entry.player_id === payload.player_id)
       ? currentEntries.map((entry) => (entry.player_id === payload.player_id ? payload : entry))
       : [...currentEntries, payload];
+    const liveScoreTimelines = new Map(state.liveScoreTimelines);
+    if (state.snapshot?.current_round?.round_index === payload.round_index && payload.status !== "PLAYED") {
+      liveScoreTimelines.delete(payload.player_id);
+    }
 
     return {
       ...state,
+      liveScoreTimelines,
       roundConfirmations: {
         ...state.roundConfirmations,
         [payload.round_index]: nextEntries,
@@ -318,6 +421,7 @@ function upsertRoundConfirmation(payload: ServerMessagePayloadMap["PLAYER_ROUND_
 function markRoundEnded(roundIndex: number): void {
   internalStore.setState((state) => ({
     ...state,
+    liveScoreTimelines: state.snapshot?.current_round?.round_index === roundIndex ? emptyLiveScores : state.liveScoreTimelines,
     endedRoundIndices: state.endedRoundIndices.includes(roundIndex)
       ? state.endedRoundIndices
       : [...state.endedRoundIndices, roundIndex].sort((left, right) => left - right),
@@ -327,7 +431,7 @@ function markRoundEnded(roundIndex: number): void {
 function buildSourceUnavailableDescription(roomState: RoomStateSnapshot["room_state"] | undefined): string {
   const guidance = "連携ツールの起動状態とアプリの連携設定を確認してください。";
   if (roomState === "PLAYING") {
-    return `${guidance} このラウンドのスコアを自動提出できない場合は、TECHでスキップしてください。`;
+    return `${guidance} スコアを自動提出できない場合は、対戦画面の「SKIP」ボタンでこのラウンドをスキップしてください。`;
   }
 
   return guidance;
@@ -424,15 +528,14 @@ function roomClosedDialog(reason: CloseReason): {
 
 function joinRejectDialog(reason: string, hasSnapshot: boolean): Omit<RoomDialogState, "blocking"> & { blocking?: boolean } {
   const unsupportedVersionPrefix = "CLIENT_VERSION_UNSUPPORTED:";
-  if (reason.startsWith(unsupportedVersionPrefix)) {
+  if (reason === "CLIENT_VERSION_UNSUPPORTED" || reason.startsWith(unsupportedVersionPrefix)) {
     const message = reason.slice(unsupportedVersionPrefix.length).trim();
+    const requiredVersion = /v\d+\.\d+\.\d+(?= 以上)/.exec(message)?.[0];
     return {
       title: "アップデートが必要です",
-      description:
-        message.length > 0
-          ? message
-          : "このバージョンのクライアントはサポート対象外です。最新版へアップデートしてください。",
+      description: `アプリを${requiredVersion ? `${requiredVersion}以上` : "最新版"}に更新してから、ルームへ入り直してください。`,
       code: "CLIENT_VERSION_UNSUPPORTED",
+      ...(message ? { technicalDetail: message } : {}),
     };
   }
 
@@ -568,6 +671,7 @@ function formatEvent(message: ServerMessage): string | null {
 function updateClosedSnapshot(closeReason: CloseReason, closedAt: string, resultReady: boolean): void {
   internalStore.setState((state) => ({
     ...state,
+    liveScoreTimelines: emptyLiveScores,
     snapshot:
       state.snapshot === null
         ? null
@@ -658,6 +762,7 @@ function startSocketConnection(
         connectionStatus:
           currentState.connectionStatus === "CLOSED" ? currentState.connectionStatus : mapSocketState(state),
         connectionDetail: detail,
+        liveScoreTimelines: state === "CONNECTED" ? currentState.liveScoreTimelines : emptyLiveScores,
       }));
     },
     onError(error) {
@@ -669,6 +774,7 @@ function startSocketConnection(
         ...state,
         connectionStatus: "ERROR",
         connectionDetail: error.message,
+        liveScoreTimelines: emptyLiveScores,
       }));
     },
     onClose(event) {
@@ -786,6 +892,10 @@ function handleServerMessage(client: RoomSocketClient, message: ServerMessage): 
   if (activeClient !== client) {
     return;
   }
+  if (message.type === "LIVE_SCORE_UPDATED") {
+    receiveLiveScore(message as ServerMessage<"LIVE_SCORE_UPDATED">);
+    return;
+  }
   updateServerTimeOffset(message.server_time, Date.now());
   void logE2EEvent("websocket_message_received", {
     messageType: message.type,
@@ -867,6 +977,7 @@ function handleServerMessage(client: RoomSocketClient, message: ServerMessage): 
       internalStore.setState((state) => ({
         ...state,
         snapshot: payload.room_state_snapshot,
+        liveScoreTimelines: keepSnapshotLiveScores(state, payload.room_state_snapshot),
         resultReady:
           payload.room_state_snapshot.result_ready && !shouldResetRoundHistory
             ? state.resultReady
@@ -942,6 +1053,7 @@ function handleServerMessage(client: RoomSocketClient, message: ServerMessage): 
       internalStore.setState((state) => ({
         ...state,
         resultReady: payload,
+        liveScoreTimelines: emptyLiveScores,
       }));
       void logE2EEvent("result_received", {
         roomId: internalStore.getState().roomId,
@@ -1065,7 +1177,7 @@ export const roomStore = {
       setErrorDialog("開催に参加中", "開催から退出してから通常対戦へ参加してください。", "PARTICIPATION_CONFLICT");
       return false;
     }
-    if (settings.source === "inf_daken_counter") {
+    if (settings.source !== "daken_counter_v3") {
       setErrorDialog(
         "この連携ツールでは参加できません",
         DEPRECATED_SOURCE_MESSAGE,
@@ -1100,6 +1212,27 @@ export const roomStore = {
       settings,
       true,
     );
+  },
+  publishLocalLiveScore(sample: LiveScoreObservation | null, newPlay = false): boolean {
+    const state = internalStore.getState();
+    const context = liveScoreRound(state);
+    const playerId = state.connectionPlayerId;
+    if (!activeClient?.supportsLiveScore || !context || playerId === null || !canTrackLiveScore(state, playerId)) return false;
+    const nowMs = performance.now();
+    const previous = newPlay ? undefined : state.liveScoreTimelines.get(playerId);
+    const score = nextLocalLiveScore(previous, sample, nowMs, true, { allowTerminalCorrection: true });
+    if (!score) return false;
+    try {
+      activeClient.send("LIVE_SCORE_UPDATE", {
+        ...score, round_index: context.round.round_index, generation: context.generation,
+        ...(newPlay ? { new_play: true, valid: true } : {}),
+      });
+    } catch {
+      if (score.active || newPlay) return false;
+      // Display the local stop even when the transport is already unavailable.
+    }
+    recordLiveScore(playerId, score, nowMs, newPlay);
+    return true;
   },
   leaveRoom(): void {
     clearReconnectContext();
@@ -1145,8 +1278,13 @@ export const roomStore = {
         settings,
       );
     } catch (error) {
-      const message = error instanceof Error ? error.message : "同じ ROOM ID での再作成に失敗しました。";
-      setErrorDialog("再作成に失敗しました", message);
+      setErrorDialog(
+        "再作成に失敗しました",
+        "ロビー一覧に戻って、新しくルームを作成してください。",
+        "RECREATE_FAILED",
+        false,
+        error instanceof Error ? error.message : String(error),
+      );
       return false;
     }
   },

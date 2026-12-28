@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { ExpectedKey, RoomStateSnapshot, ServerMessagePayloadMap } from "@infinitas/shared";
-import type { ParsedSourceObservationPayload } from "./tauri-bridge";
+import type { ParsedSourceObservationPayload } from "./source-observation";
 import { roomStore } from "../stores/room-store";
 import { settingsStore } from "../stores/settings-store";
 import { getVisualScenario } from "../dev/visual-scenarios";
@@ -11,16 +11,11 @@ import { observationMatchesExpected } from "./source-observation";
 const expected = { play_style: "SP", difficulty: "ANOTHER", title_search_key: "Song", chart_id: 42 } satisfies ExpectedKey;
 const observed = { timestamp: "20260907-120000", playStyle: "SP", difficulty: "ANOTHER", title: "Song", titleSearchKey: "Song", chartId: 42, score: 2000, misscount: 10 } satisfies ParsedSourceObservationPayload;
 
-for (const source of ["inf-notebook", "daken_counter_v3", "reflux", "inf_daken_counter"] as const) {
-  test(`${source} adopts only an observation matching the authoritative expected key`, () => {
-    assert.equal(observationMatchesExpected(observed, expected, source), true);
-    assert.equal(observationMatchesExpected({ ...observed, difficulty: "HYPER" }, expected, source), false);
-  });
-}
-
-test("daken_counter_v3 requires chart id when the expected key has one", () => {
-  assert.equal(observationMatchesExpected({ ...observed, chartId: null }, expected, "daken_counter_v3"), false);
-  assert.equal(observationMatchesExpected({ ...observed, chartId: null }, expected, "reflux"), true);
+test("an observation must match the expected tuple and any chart IDs present on both sides", () => {
+  assert.equal(observationMatchesExpected(observed, expected), true);
+  assert.equal(observationMatchesExpected({ ...observed, chartId: null }, expected), true);
+  assert.equal(observationMatchesExpected({ ...observed, difficulty: "HYPER", chartId: null }, expected), false);
+  assert.equal(observationMatchesExpected({ ...observed, chartId: 43 }, expected), false);
 });
 
 class Socket extends EventTarget {
@@ -34,15 +29,15 @@ class Socket extends EventTarget {
   receive(type: string, payload: unknown): void { this.dispatchEvent(new MessageEvent("message", { data: JSON.stringify({ type, payload }) })); }
 }
 
-test("normal SOURCE_UNAVAILABLE preserves the active round and allows TECH self skip", async () => {
+test("normal SOURCE_UNAVAILABLE points to SKIP and preserves the active round and TECH submission", async () => {
   const previousSocket = globalThis.WebSocket;
   const previousSettings = settingsStore.getState().saved;
   const scenario = getVisualScenario("arena-playing")!;
   const snapshot = { ...scenario.room.snapshot, current_round: { ...scenario.room.snapshot.current_round!, confirmed: [] } } satisfies RoomStateSnapshot;
   globalThis.WebSocket = Socket as unknown as typeof WebSocket;
   try {
-    settingsStore.save({ ...scenario.settings, displayName: "TEST", source: "reflux" });
-    assert.equal(roomStore.connect({ roomId: scenario.room.roomId!, joinCode: scenario.room.joinCode }, { ...scenario.settings, displayName: "TEST", source: "reflux" }), true);
+    settingsStore.save({ ...scenario.settings, displayName: "TEST" });
+    assert.equal(roomStore.connect({ roomId: scenario.room.roomId!, joinCode: scenario.room.joinCode }, { ...scenario.settings, displayName: "TEST", source: "daken_counter_v3" }), true);
     await Promise.resolve();
     const socket = Socket.latest;
     socket.receive("ROOM_JOIN_ACCEPTED", { room_state_snapshot: snapshot });
@@ -51,7 +46,7 @@ test("normal SOURCE_UNAVAILABLE preserves the active round and allows TECH self 
     const dialog = roomStore.getState().errorDialog;
     assert.equal(dialog?.code, "SOURCE_UNAVAILABLE");
     assert.equal(dialog?.title, "連携ツールを利用できません");
-    assert.match(dialog.description, /TECHでスキップしてください/);
+    assert.match(dialog.description, /対戦画面の「SKIP」ボタンでこのラウンドをスキップしてください/);
     assert.equal(dialog.technicalDetail, "入力ファイルを読み取れません");
     assert.equal(dialog.blocking, true);
     assert.equal(submitSkipReason("TECH", "source unavailable").ok, true);

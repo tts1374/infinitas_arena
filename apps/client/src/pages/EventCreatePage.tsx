@@ -69,8 +69,8 @@ export function EventCreatePage({ draft, onChange, busy, error, identityReady, s
         <label className={eventFieldLabelClass}>
           順位の決め方
           <select className={eventInputClass} value={draft.win_metric} onChange={(event) => onChange({ ...draft, win_metric: event.currentTarget.value as EventRoomSettings["win_metric"] })}>
-            <option value="SCORE">EXスコア</option>
-            <option value="MISSCOUNT">ミスカウント</option>
+            <option value="SCORE">EX SCORE</option>
+            <option value="MISSCOUNT">BP</option>
           </select>
         </label>
       </div>

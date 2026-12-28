@@ -3,6 +3,7 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import process from "node:process";
+import { pathToFileURL } from "node:url";
 
 const SEMVER_PATTERN = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
 
@@ -82,6 +83,9 @@ function updateJsonVersion(content, filePath, nextVersion) {
   }
 
   const previousVersion = parsed.version;
+  if (previousVersion === nextVersion) {
+    return { nextContent: content, previousVersion };
+  }
   parsed.version = nextVersion;
   const nextContent = `${JSON.stringify(parsed, null, 2)}\n`;
   return { nextContent, previousVersion };
@@ -179,8 +183,7 @@ async function applyTarget(rootDir, target, nextVersion, dryRun) {
   };
 }
 
-async function main() {
-  const { nextVersion, bumpMinSupported, dryRun } = parseArgs(process.argv.slice(2));
+export async function bumpVersion(nextVersion, { bumpMinSupported, dryRun }) {
   const rootDir = process.cwd();
   const targets = bumpMinSupported
     ? [...VERSION_TARGETS, ...MIN_SUPPORTED_TARGETS]
@@ -194,8 +197,7 @@ async function main() {
 
   const changedUpdates = updates.filter((update) => update.changed);
   if (changedUpdates.length === 0) {
-    console.log("[info] No files changed.");
-    return;
+    return changedUpdates;
   }
 
   for (const update of changedUpdates) {
@@ -204,14 +206,24 @@ async function main() {
 
   if (dryRun) {
     console.log(`[dry-run] ${changedUpdates.length} file(s) would be updated.`);
-    return;
+  } else {
+    console.log(`[done] Updated ${changedUpdates.length} file(s).`);
   }
-
-  console.log(`[done] Updated ${changedUpdates.length} file(s).`);
+  return changedUpdates;
 }
 
-main().catch((error) => {
-  console.error(`[error] ${error instanceof Error ? error.message : String(error)}`);
-  printUsage();
-  process.exit(1);
-});
+async function main() {
+  const { nextVersion, bumpMinSupported, dryRun } = parseArgs(process.argv.slice(2));
+  const changedUpdates = await bumpVersion(nextVersion, { bumpMinSupported, dryRun });
+  if (changedUpdates.length === 0) {
+    console.log("[info] No files changed.");
+  }
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  main().catch((error) => {
+    console.error(`[error] ${error instanceof Error ? error.message : String(error)}`);
+    printUsage();
+    process.exitCode = 1;
+  });
+}

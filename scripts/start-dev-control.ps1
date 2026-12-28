@@ -3,7 +3,7 @@ param(
   [ValidateSet('A','B')][string]$HostClient = 'B',
   [ValidateSet('inf-notebook','reflux','daken_counter_v3')][string]$SelfSource = 'daken_counter_v3',
   [string]$SelfDirectory = '',
-  [ValidateRange(1,65535)][int]$SelfPort = 8767,
+  [ValidateRange(1,65535)][int]$SelfPort = 8769,
   [ValidateSet('inf-notebook','reflux','daken_counter_v3')][string]$OpponentSource = 'inf-notebook',
   [ValidateRange(1,19)][int]$VisibleOpponents = 1,
   [ValidateRange(2,20)][int]$PlayerCount = 4,

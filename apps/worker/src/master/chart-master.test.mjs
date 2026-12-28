@@ -2,6 +2,26 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createRoomChartMaster } from "./chart-master.ts";
 
+test("missing chart IDs require a unique catalog chart even when title qualifiers differ", () => {
+  const snapshot = createSnapshot();
+  const chart = snapshot.charts[0];
+  const unique = createRoomChartMaster(snapshot);
+  assert.equal(unique.canMatchChartWithoutId(chart), true);
+  assert.equal(unique.canMatchChartWithoutId({ ...chart, chart_id: 999 }), false);
+  assert.equal(unique.canMatchChartWithoutId({ ...chart, title_search_key: "wrong" }), false);
+
+  snapshot.charts.push({
+    ...chart, chart_id: 105, title: "Blue Fire (different chart)", title_qualifier: "(different chart)",
+    title_search_key: "blue fire variant", level: 11,
+  });
+  const ambiguous = createRoomChartMaster(snapshot);
+  assert.equal(ambiguous.canMatchChartWithoutId(chart), false);
+  const result = ambiguous.searchCharts({
+    play_style: "SP", difficulty: "HYPER", level_filter: "ANY", keyword: "blue fire variant",
+  });
+  assert.deepEqual(result.charts.map(entry => entry.chart_id), [105]);
+});
+
 function createSnapshot() {
   return {
     metadata: {

@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { renderToStaticMarkup } from "react-dom/server";
-import type { EventParticipantState, EventRoomSnapshot, EventRoundResult } from "@infinitas/shared";
+import { EVENT_LIVE_SCORE_EXPIRY_MS, type EventLiveScoreSnapshotPayload, type EventParticipantState, type EventRoomSnapshot, type EventRoundResult } from "@infinitas/shared";
 import { getEventVisualScenario } from "../dev/event-visual-scenarios";
 import { EventRoundsReview } from "../features/event/EventFinalReview";
 import { EventConfirmDialog } from "../features/event/EventConfirmDialog";
+import { buildEventLiveScoreStage } from "../features/event/event-live-score-stage";
+import { applyEventLiveScores } from "../services/event-live-score";
 import { EventRoomPage } from "./EventRoomPage";
 import { eventRoomStore, type EventRoomStoreState } from "../stores/event-room-store";
 import { roomStore } from "../stores/room-store";
@@ -58,6 +60,7 @@ function render(snapshot: EventRoomSnapshot, state: Partial<EventRoomStoreState>
     playerId: "player-1",
     sessionRole: "PLAYER",
     snapshot,
+    liveScores: new Map(),
     resultRounds: [],
     resultsPublicRevision: null,
     resultsNextCursor: null,
@@ -124,6 +127,206 @@ test("20-player ACTIVE view preserves responsive layout and source failure skip 
   assert.match(markup, /event-player-grid/);
   assert.match(markup, /event-main-action/);
 });
+
+test("Plan A renders a sorted 16-player tournament and a 20-player BP Host view with Kick", () => {
+  const tournament = getEventVisualScenario("event-live-tournament-ex")!.state;
+  const tournamentMarkup = render(tournament.snapshot!, tournament);
+  for (const text of ["LIVE・2秒更新", "あなたの提出状況", "1,842", "-26", "確定待ち", "✓ 確定", "取得停止", "切断中", "----", "SKIP"]) {
+    assert.ok(tournamentMarkup.includes(text), text);
+  }
+  assert.match(tournamentMarkup, /KAZU[\s\S]+RYO-TA[\s\S]+NAOKI[\s\S]+SORA/);
+  assert.equal((tournamentMarkup.match(/data-live-state=/g) ?? []).length, 16);
+  assert.doesNotMatch(tournamentMarkup, /KAZUの管理/);
+
+  const bp = getEventVisualScenario("event-live-casual-bp")!.state;
+  const bpMarkup = render(bp.snapshot!, bp);
+  assert.match(bpMarkup, /TAKUMI[\s\S]+SAYA[\s\S]+\+3[\s\S]+KAZUKI/);
+  assert.match(bpMarkup, /TAKUMIの管理/);
+  assert.match(bpMarkup, /次曲から参加/);
+  assert.equal((bpMarkup.match(/data-live-state=/g) ?? []).length, 20);
+  assert.doesNotMatch(bpMarkup, /あなたの提出状況|この曲をスキップする/);
+  const ranks = buildEventLiveScoreStage(bp.snapshot!.participants, bp.liveScores, bp.playerId, "MISSCOUNT", performance.now());
+  const [first, second, third] = ranks.map(({ live }) => live.fill ?? 0);
+  assert.ok(first! > second! && second! > third!);
+});
+
+test("live comparison uses the shorter elapsed time and preserves received sample age", () => {
+  const participants = [participant(1, { round_status: "PENDING" }), participant(2, { round_status: "PENDING" }),
+    participant(3, { round_status: "PENDING" }), participant(4, { round_status: "SUBMITTED" })];
+  const active = { ...baseSnapshot, phase: "PLAYING", round_phase: "ACTIVE", participants,
+    current_eligible_player_ids: participants.map(player => player.player_id),
+    current_playing_player_ids: participants.map(player => player.player_id),
+  } satisfies EventRoomSnapshot;
+  type Entry = Parameters<typeof applyEventLiveScores>[2]["entries"][number];
+  const score = (player_id: string, elapsed_ms: number, ex_score: number, updated_at_ms: number, fields: Partial<Entry> = {}): Entry =>
+    ({ player_id, elapsed_ms, ex_score, bp: 2, updated_at_ms, ...fields });
+  const first = score("player-2", 1_000, 80, 10_000);
+  const finished = score("player-3", 2_000, 75, 10_000, { active: false, valid: true });
+  const confirmed = score("player-4", 2_000, 70, 10_000, { confirmed: true });
+  const snapshot = { round_id: "round-1", generation: 1 };
+  const previous = applyEventLiveScores(active, new Map(), { ...snapshot, server_time_ms: 10_000, entries: [first, finished, confirmed] }, 300);
+  const self = score("player-1", 2_000, 100, 12_000);
+  const opponent = score("player-2", 3_000, 160, 12_000);
+  const entries = [self, opponent, finished, confirmed];
+  const latest = applyEventLiveScores(active, previous, { ...snapshot, server_time_ms: 12_000, entries }, 2_300);
+  const playerView = buildEventLiveScoreStage(participants, latest, "player-1", "SCORE", 2_300);
+  assert.deepEqual(playerView.slice(0, 2).map(({ live }) => [live.score, live.gap]), [[120, 0], [100, -20]]);
+  const hostView = buildEventLiveScoreStage(participants, latest, "host", "SCORE", 2_300);
+  assert.equal(hostView[1]?.live.gap, -60);
+  const later = applyEventLiveScores(active, latest, { ...snapshot, server_time_ms: 19_999, entries }, 10_299);
+  assert.equal(buildEventLiveScoreStage(participants, later, "player-1", "SCORE", 10_299)[0]?.live.state, "live");
+  const expired = buildEventLiveScoreStage(participants, later, "player-1", "SCORE", 10_300);
+  assert.deepEqual(expired.map(({ live }) => [live.state, live.score]), [
+    ["finished-pending", 75], ["confirmed", 70], ["stale", null], ["stale", null],
+  ]);
+});
+
+function eventLiveComparisonFixture() {
+  const participants = [participant(1, { round_status: "PENDING" }), participant(2, { round_status: "PENDING" }),
+    participant(3, { round_status: "PENDING" }), participant(4, { round_status: "SUBMITTED" }),
+    participant(5, { round_status: "PENDING" }), participant(6, { round_status: "SUBMITTED" }),
+    participant(7, { round_status: "PENDING" })];
+  const ids = participants.map(player => player.player_id);
+  const active = { ...baseSnapshot, phase: "PLAYING", round_phase: "ACTIVE", participants,
+    current_eligible_player_ids: ids, current_playing_player_ids: ids,
+  } satisfies EventRoomSnapshot;
+  type Entry = EventLiveScoreSnapshotPayload["entries"][number];
+  const score = (id: string, elapsed_ms: number, ex_score: number, fields: Partial<Entry> = {}): Entry =>
+    ({ player_id: id, elapsed_ms, ex_score, bp: 200 - ex_score, notes: 100, updated_at_ms: 2_000, ...fields });
+  const terminal = { active: false, valid: true };
+  const confirmed = { ...terminal, confirmed: true };
+  const aggregate = { round_id: "round-1", generation: 1, server_time_ms: 2_000 };
+  const initial = applyEventLiveScores(active, new Map(), { ...aggregate, entries: [
+    score("player-2", 10_000, 60), score("player-3", 10_000, 80), score("player-4", 10_000, 90),
+  ] }, 100);
+  const entries = [
+    score("player-2", 30_000, 180), score("player-3", 30_000, 171, terminal), score("player-4", 30_000, 130),
+    score("player-5", 2_000, 15), score("player-6", 0, 155, confirmed), score("player-7", 25_000, 185),
+  ].map(entry => ({ ...entry, updated_at_ms: 4_000 }));
+  const later = applyEventLiveScores(active, initial, { ...aggregate, server_time_ms: 4_000, entries }, 2_100);
+  entries[2] = score("player-4", 30_000, 190, { ...confirmed, updated_at_ms: 6_000 });
+  const waiting = applyEventLiveScores(active, later, { ...aggregate, server_time_ms: 6_000, entries }, 4_100);
+  const self = score("player-1", 20_000, 100, { updated_at_ms: 6_000 });
+  const playing = applyEventLiveScores(active, waiting, { ...aggregate, server_time_ms: 6_000, entries: [self, ...entries] }, 4_100);
+  const finish = (submitted: boolean) => {
+    const room: EventRoomSnapshot = submitted
+      ? { ...active, participants: [participant(1, { round_status: "SUBMITTED" }), ...participants.slice(1)] } : active;
+    const scores = applyEventLiveScores(room, playing, { ...aggregate, server_time_ms: 7_000, entries: [
+      { ...self, ex_score: 105, ...terminal, confirmed: submitted, updated_at_ms: 7_000 }, ...entries,
+    ] }, 5_100);
+    return { room, scores };
+  };
+  return { active, participants, waiting, playing, finish };
+}
+
+test("start wait conceals scores, tracks, gaps and ranks in seat order for a playing Host and a guest", t => {
+  t.mock.method(performance, "now", () => 4_100);
+  const { active, participants, waiting } = eventLiveComparisonFixture();
+  const cards = buildEventLiveScoreStage(participants, waiting, "player-1", "SCORE", 4_100);
+  assert.deepEqual(cards.map(({ player }) => player.player_id), participants.map(player => player.player_id));
+  assert.deepEqual(cards.map(({ live }) => live.state), ["waiting", "live", "finished-pending", "confirmed", "live", "confirmed", "live"]);
+  for (const { live } of cards) {
+    assert.deepEqual([live.score, live.rank, live.gap, live.fill], [null, null, null, null]);
+  }
+  for (const sessionRole of ["PLAYER", "HOST"] as const) {
+    const snapshot = sessionRole === "HOST" ? {
+      ...active, host: { ...active.host, player_id: "player-1", plays: true }, settings: { ...active.settings, host_plays: true },
+    } : active;
+    const markup = render(snapshot, { sessionRole, liveScores: waiting });
+    assert.deepEqual([...markup.matchAll(/<h3 title="(PLAYER_\d+)"/g)].map(match => match[1]), participants.map(player => player.display_name));
+    assert.equal((markup.match(/event-live-missing font-mono">----/g) ?? []).length, 7);
+    assert.match(markup, /あなたの提出状況[\s\S]*?開始待ち/);
+    assert.doesNotMatch(markup, /event-live-track|data-rank=|event-live-gap|暫定 <strong/);
+    for (const badge of ["LIVE", "確定待ち", "✓ 確定"]) assert.ok(markup.includes(">" + badge + "</span>"));
+  }
+});
+
+test("while playing, each interpolated score drives track, rank and leader gap, including finished and confirmed opponents", t => {
+  t.mock.method(performance, "now", () => 4_100);
+  const { active, participants, playing } = eventLiveComparisonFixture();
+  const cards = buildEventLiveScoreStage(participants, playing, "player-1", "SCORE", 4_100);
+  assert.deepEqual(cards.map(({ player, live }) => [player.player_id, live.score, live.rank, live.gap, live.fill]), [
+    ["player-6", 155, 1, 0, 155 / 200],
+    ["player-3", 126, 2, -29, 126 / 200],
+    ["player-2", 120, 3, -35, 120 / 200],
+    ["player-4", 110, 4, -45, 110 / 200],
+    ["player-1", 100, 5, -55, 100 / 200],
+    ["player-5", 15, 6, -140, 15 / 200],
+    ["player-7", null, null, null, null],
+  ]);
+  const markup = render(active, { liveScores: playing });
+  assert.match(markup, /あなたの提出状況[\s\S]*?暫定 <strong[^>]*>5TH<\/strong>[\s\S]*?EX SCORE <strong[^>]*>100<\/strong>[\s\S]*?1位差 <strong>-55<\/strong>/);
+  assert.match(markup, /PLAYER_02<\/h3>[\s\S]*?EX SCORE<\/span> 120[\s\S]*?>-35<\/span>[\s\S]*?width:60%/);
+  assert.match(markup, /PLAYER_07<\/h3>[\s\S]*?event-live-missing font-mono">----<\/span>/);
+});
+
+test("interpolated BP ranks ascending and uses the same values for gaps and tracks", () => {
+  const { participants, playing } = eventLiveComparisonFixture();
+  const cards = buildEventLiveScoreStage(participants, playing, "player-1", "MISSCOUNT", 4_100);
+  assert.deepEqual(cards.map(({ live }) => [live.score, live.rank, live.gap]), [
+    [45, 1, 0], [75, 2, 30], [80, 3, 35], [90, 4, 45], [100, 5, 55], [185, 6, 140], [null, null, null],
+  ]);
+  assert.equal(cards[1]?.live.fill, 1 - 75 / 195);
+});
+
+test("after play or outside the song roster, current and confirmed scores drive ranks", t => {
+  t.mock.method(performance, "now", () => 4_100);
+  const { active, participants, waiting, playing, finish } = eventLiveComparisonFixture();
+  for (const submitted of [false, true]) {
+    const { room, scores } = finish(submitted);
+    const cards = buildEventLiveScoreStage(room.participants, scores, "player-1", "SCORE", 5_100);
+    assert.deepEqual(cards.map(({ live }) => live.score), [190, 185, 180, 171, 155, 105, 15]);
+    assert.deepEqual(cards[5]?.live, { state: submitted ? "confirmed" : "finished-pending", score: 105, rank: 6, gap: -85, fill: 105 / 200 });
+  }
+  const host = buildEventLiveScoreStage(participants, playing, "host", "SCORE", 4_100);
+  assert.deepEqual(host.map(({ live }) => live.score), [190, 185, 180, 171, 155, 100, 15]);
+  assert.deepEqual(host[2]?.live, { state: "live", score: 180, rank: 3, gap: -10, fill: 180 / 200 });
+  const outside = { ...active, current_playing_player_ids: active.current_playing_player_ids.slice(1) } satisfies EventRoomSnapshot;
+  const observerMarkup = render(outside, { liveScores: waiting });
+  assert.match(observerMarkup, /PLAYER_04<\/h3>[\s\S]*?EX SCORE<\/span> 190[\s\S]*?PLAYER_07<\/h3>[\s\S]*?EX SCORE<\/span> 185/);
+  const hostMarkup = render(active, { playerId: "host", sessionRole: "HOST", liveScores: playing });
+  assert.doesNotMatch(hostMarkup, /あなたの提出状況/);
+});
+
+for (const active of [false, true]) {
+  test(`a submitted player keeps their ${active ? "live" : "finished-pending"} score and rank until the confirmed aggregate arrives`, () => {
+    const participants = [participant(1, { round_status: "PENDING" }), participant(2, { round_status: "PENDING" }),
+      participant(3, { round_status: "SUBMITTED" })];
+    const playing = {
+      ...baseSnapshot, phase: "PLAYING", round_phase: "ACTIVE", participants,
+      current_eligible_player_ids: participants.map(player => player.player_id),
+      current_playing_player_ids: participants.map(player => player.player_id),
+    } satisfies EventRoomSnapshot;
+    const lastReading = { player_id: "player-1", elapsed_ms: 2_000, ex_score: 140, bp: 2, active, valid: true, updated_at_ms: 10_000 };
+    const rival = { ...lastReading, player_id: "player-2", ex_score: 120, active: false };
+    const aggregate = {
+      round_id: "round-1", generation: 1, server_time_ms: 10_000, entries: [lastReading, rival],
+    } satisfies EventLiveScoreSnapshotPayload;
+    const readings = applyEventLiveScores(playing, new Map(), aggregate, 300);
+    const before = buildEventLiveScoreStage(participants, readings, "host", "SCORE", 300);
+    assert.equal(before[0]?.player.player_id, "player-1");
+    assert.equal(before[0]?.live.state, active ? "live" : "finished-pending");
+    assert.equal(before[0]?.live.rank, 1);
+
+    const submitted = { ...playing, participants: [participant(1, { round_status: "SUBMITTED" }), ...participants.slice(1)] } satisfies EventRoomSnapshot;
+    const pending = buildEventLiveScoreStage(submitted.participants, readings, "host", "SCORE", 301);
+    assert.equal(pending[0]?.player.player_id, "player-1");
+    assert.deepEqual([pending[0]?.live.state, pending[0]?.live.score, pending[0]?.live.rank], ["confirmed", 140, 1]);
+    const missing = pending.find(({ player }) => player.player_id === "player-3")?.live;
+    assert.deepEqual([missing?.score, missing?.rank], [null, null]);
+
+    const afterExpiry = buildEventLiveScoreStage(submitted.participants, readings, "host", "SCORE", 300 + EVENT_LIVE_SCORE_EXPIRY_MS);
+    assert.equal(afterExpiry.find(({ player }) => player.player_id === "player-1")?.live.score, active ? null : 140);
+
+    const confirmed = applyEventLiveScores(submitted, readings, {
+      ...aggregate, server_time_ms: 12_000,
+      entries: [{ ...lastReading, ex_score: 95, active: false, confirmed: true, updated_at_ms: 12_000 }, rival],
+    }, 2_300);
+    const final = buildEventLiveScoreStage(submitted.participants, confirmed, "host", "SCORE", 2_300);
+    assert.equal(final[1]?.player.player_id, "player-1");
+    assert.deepEqual([final[1]?.live.state, final[1]?.live.score, final[1]?.live.rank], ["confirmed", 95, 2]);
+  });
+}
 
 test("disconnected Host and tournament result expose wait, tie, absence, and end reason", () => {
   const results = [

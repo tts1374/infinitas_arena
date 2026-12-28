@@ -26,6 +26,8 @@ export function ErrorDialog({ dialog, onClose, onRetryReconnect, onReturnToLobby
   const archiveLastSavedAt = useLocalResultArchiveStore((state) => state.lastSavedAt);
   const archiveSaveCount = useLocalResultArchiveStore((state) => state.saveCount);
   const archiveLocation = archivePath ?? archiveStorageKey;
+  const showArchive = dialog.code === "ROOM_STATE_LOST" && dialog.blocking;
+  const archiveFormat = archiveStorage === "TAURI_FILE" ? "JSONファイル" : "ブラウザーのローカルストレージ";
   const variant =
     dialog.code === "ROOM_FULL"
       ? {
@@ -81,6 +83,7 @@ export function ErrorDialog({ dialog, onClose, onRetryReconnect, onReturnToLobby
     dialog.code === "ROOM_EXPIRED" &&
     typeof onRecreateRoom === "function" &&
     typeof onReturnToLobby === "function";
+  const returnToLobbyAfterRecreateFailure = dialog.code === "RECREATE_FAILED" && onReturnToLobby;
 
   return (
     <div
@@ -106,26 +109,19 @@ export function ErrorDialog({ dialog, onClose, onRetryReconnect, onReturnToLobby
           <p className="mt-3 px-4 text-sm leading-relaxed text-gray-400">{dialog.description}</p>
         </div>
 
-        {dialog.code === "ROOM_STATE_LOST" && dialog.blocking ? (
+        {showArchive ? (
           <div className="mx-8 mb-8 rounded-2xl border border-white/5 bg-white/[0.03] p-5 text-left">
             <span className="block text-[10px] font-black uppercase tracking-[0.28em] text-amber-400">
-              この端末に保存された対戦記録
+              対戦記録
             </span>
             <strong className="mt-2 block text-sm font-black text-white">{ARCHIVE_STATUS_LABELS[archiveStatus]}</strong>
             <span className="mt-2 block text-xs text-gray-400">
-              {archiveStorage === "TAURI_FILE"
-                ? "JSONファイルとして保存されています。"
-                : archiveStorage === "LOCAL_STORAGE"
-                  ? "このブラウザーに保存されています。"
-                  : "保存済みの対戦記録はありません。"}
+              {archiveStorage === "NONE"
+                ? "保存済みの対戦記録はありません。"
+                : "この端末に対戦記録が保存されています。"}
             </span>
             <span className="mt-2 block text-xs text-gray-400">保存件数 {archiveSaveCount}件</span>
             <span className="mt-1 block text-xs text-gray-400">最終保存 {formatDateTime(archiveLastSavedAt)}</span>
-            {archiveLocation ? (
-              <code className="mt-3 block break-all rounded-xl border border-white/5 bg-black/30 px-3 py-2 text-[11px] text-gray-300">
-                保存先 {archiveLocation}
-              </code>
-            ) : null}
           </div>
         ) : null}
 
@@ -167,10 +163,10 @@ export function ErrorDialog({ dialog, onClose, onRetryReconnect, onReturnToLobby
           <div className="px-8 pb-8">
             <button
               type="button"
-              onClick={onClose}
+              onClick={returnToLobbyAfterRecreateFailure || onClose}
               className={`w-full rounded-2xl py-4 text-xs font-black uppercase tracking-widest transition-all ${variant.buttonClass}`}
             >
-              OK
+              {returnToLobbyAfterRecreateFailure ? "ロビー一覧へ戻る" : "OK"}
             </button>
           </div>
         )}
@@ -186,6 +182,10 @@ export function ErrorDialog({ dialog, onClose, onRetryReconnect, onReturnToLobby
               {dialog.code ? <p className="mt-2 wrap-break-word">エラーコード: {dialog.code}</p> : null}
               {dialog.technicalDetail ? (
                 <p className="mt-2 whitespace-pre-wrap wrap-break-word text-left">{dialog.technicalDetail}</p>
+              ) : null}
+              {showArchive && archiveStorage !== "NONE" ? <p className="mt-2">保存形式: {archiveFormat}</p> : null}
+              {showArchive && archiveLocation ? (
+                <code className="mt-2 block break-all text-left">保存先: {archiveLocation}</code>
               ) : null}
             </details>
           ) : null}

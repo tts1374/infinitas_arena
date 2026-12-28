@@ -1,20 +1,8 @@
-import { SOURCE_TYPES, type SourceType } from "@infinitas/shared";
-
-export interface RuntimeSourcePathDefaults {
-  dakenTodayUpdateXml: string | undefined;
-  notebookExportRecentJson: string | undefined;
-  notebookRecordsRecentJson: string | undefined;
-  refluxLatestJson: string | undefined;
-  refluxTrackerTsv: string | undefined;
-}
-
 export interface RuntimeSettingsDefaults {
   apiBaseUrl: string | undefined;
   playerId: string | undefined;
   displayName: string | undefined;
-  source: SourceType | undefined;
   dakenCounterV3Port: number | undefined;
-  sourcePaths: RuntimeSourcePathDefaults;
 }
 
 export interface RuntimeUpdaterConfig {
@@ -42,7 +30,6 @@ export interface RuntimeE2EConfig {
   matchCount: number;
   roomId: string | null;
   joinCode: string | null;
-  watchDir: string | null;
   runtimeDir: string | null;
   logDir: string | null;
   roomKind: "NORMAL" | "HOST_EVENT";
@@ -112,10 +99,6 @@ function normalizeInstanceId(value: string | undefined): string | null {
   return normalized.length > 0 && normalized !== "default" ? normalized : null;
 }
 
-function parseSourceType(value: string | undefined): SourceType | undefined {
-  return SOURCE_TYPES.includes(value as SourceType) ? (value as SourceType) : undefined;
-}
-
 function normalizeDirectoryPath(value: string | undefined): string | null {
   const trimmed = value?.trim() ?? "";
   if (trimmed.length === 0) {
@@ -123,61 +106,6 @@ function normalizeDirectoryPath(value: string | undefined): string | null {
   }
 
   return trimmed.replace(/[\\/]+$/, "");
-}
-
-function joinPath(directory: string, ...segments: string[]): string {
-  const separator = directory.includes("\\") ? "\\" : "/";
-  return [directory, ...segments].join(separator);
-}
-
-function resolveE2ESourcePaths(source: SourceType | undefined, watchDir: string | null): RuntimeSourcePathDefaults {
-  if (watchDir === null || source === undefined) {
-    return {
-      dakenTodayUpdateXml: undefined,
-      notebookExportRecentJson: undefined,
-      notebookRecordsRecentJson: undefined,
-      refluxLatestJson: undefined,
-      refluxTrackerTsv: undefined,
-    };
-  }
-
-  if (source === "inf_daken_counter") {
-    return {
-      dakenTodayUpdateXml: joinPath(watchDir, "today_update.xml"),
-      notebookExportRecentJson: undefined,
-      notebookRecordsRecentJson: undefined,
-      refluxLatestJson: undefined,
-      refluxTrackerTsv: undefined,
-    };
-  }
-
-  if (source === "inf-notebook") {
-    return {
-      dakenTodayUpdateXml: undefined,
-      notebookExportRecentJson: joinPath(watchDir, "export", "recent.json"),
-      notebookRecordsRecentJson: joinPath(watchDir, "records", "summary.json"),
-      refluxLatestJson: undefined,
-      refluxTrackerTsv: undefined,
-    };
-  }
-
-  if (source === "reflux") {
-    return {
-      dakenTodayUpdateXml: undefined,
-      notebookExportRecentJson: undefined,
-      notebookRecordsRecentJson: undefined,
-      refluxLatestJson: joinPath(watchDir, "latest.json"),
-      refluxTrackerTsv: joinPath(watchDir, "tracker.tsv"),
-    };
-  }
-
-  return {
-    dakenTodayUpdateXml: undefined,
-    notebookExportRecentJson: undefined,
-    notebookRecordsRecentJson: undefined,
-    refluxLatestJson: undefined,
-    refluxTrackerTsv: undefined,
-  };
 }
 
 function normalizeE2ERole(value: string | undefined): "host" | "guest" | null {
@@ -204,10 +132,6 @@ const apiBaseUrlFromEnv = viteEnv.VITE_WORKER_API_BASE_URL?.trim();
 const apiBaseUrl =
   apiBaseUrlFromEnv && apiBaseUrlFromEnv.length > 0 ? apiBaseUrlFromEnv : readSearchParam("api");
 const e2eEnabled = isTruthyValue(readRuntimeParam(["INF_ARENA_E2E", "e2e"]));
-const e2eDatasource = parseSourceType(
-  readRuntimeParam(["INF_ARENA_DATASOURCE", "datasource", "source"]),
-);
-const source = e2eDatasource ?? parseSourceType(readSearchParam("source"));
 const dakenCounterV3PortRaw = readRuntimeParam([
   "INF_ARENA_DAKEN_COUNTER_V3_PORT",
   "dakenCounterV3Port",
@@ -217,9 +141,6 @@ const dakenCounterV3PortFromRuntime =
   dakenCounterV3PortRaw === undefined ? undefined : Math.trunc(Number(dakenCounterV3PortRaw));
 const dakenCounterV3Port =
   (Number.isFinite(dakenCounterV3PortFromRuntime) ? dakenCounterV3PortFromRuntime : undefined);
-const e2eWatchDir = normalizeDirectoryPath(
-  readRuntimeParam(["INF_ARENA_WATCH_DIR", "watchDir"]),
-);
 const e2eRuntimeDir = normalizeDirectoryPath(
   readRuntimeParam(["INF_ARENA_RUNTIME_DIR", "runtimeDir"]),
 );
@@ -237,14 +158,6 @@ const e2eRoomKind = readRuntimeParam(["INF_ARENA_E2E_ROOM_KIND", "e2eRoomKind"])
   ? "HOST_EVENT" as const
   : "NORMAL" as const;
 const e2eEventRoundCount = Math.max(1, Math.trunc(readNumberParam("e2eEventRoundCount", 2)));
-const baseSourcePaths: RuntimeSourcePathDefaults = {
-  dakenTodayUpdateXml: readSearchParam("dakenPath"),
-  notebookExportRecentJson: readSearchParam("notebookPath"),
-  notebookRecordsRecentJson: readSearchParam("recordsPath"),
-  refluxLatestJson: readSearchParam("refluxLatestPath"),
-  refluxTrackerTsv: readSearchParam("refluxTrackerPath"),
-};
-const e2eSourcePaths = resolveE2ESourcePaths(source, e2eEnabled ? e2eWatchDir : null);
 const updaterTarget =
   readSearchParam("updateTarget") ?? viteEnv.VITE_UPDATER_TARGET?.trim() ?? "windows-x86_64";
 const updaterTimeoutEnvRaw = viteEnv.VITE_UPDATER_CHECK_TIMEOUT_MS?.trim();
@@ -271,16 +184,7 @@ export const runtimeConfig: RuntimeConfig = {
     apiBaseUrl,
     playerId,
     displayName,
-    source,
     dakenCounterV3Port,
-    sourcePaths: {
-      dakenTodayUpdateXml: e2eSourcePaths.dakenTodayUpdateXml ?? baseSourcePaths.dakenTodayUpdateXml,
-      notebookExportRecentJson: e2eSourcePaths.notebookExportRecentJson ?? baseSourcePaths.notebookExportRecentJson,
-      notebookRecordsRecentJson:
-        e2eSourcePaths.notebookRecordsRecentJson ?? baseSourcePaths.notebookRecordsRecentJson,
-      refluxLatestJson: e2eSourcePaths.refluxLatestJson ?? baseSourcePaths.refluxLatestJson,
-      refluxTrackerTsv: e2eSourcePaths.refluxTrackerTsv ?? baseSourcePaths.refluxTrackerTsv,
-    },
   },
   e2e: {
     enabled: e2eEnabled,
@@ -290,7 +194,6 @@ export const runtimeConfig: RuntimeConfig = {
     matchCount: e2eMatchCount,
     roomId: readRuntimeParam(["INF_ARENA_ROOM_ID", "roomId"]) ?? null,
     joinCode: readRuntimeParam(["INF_ARENA_JOIN_CODE", "joinCode"]) ?? null,
-    watchDir: e2eWatchDir,
     runtimeDir: e2eRuntimeDir,
     logDir: e2eLogDir,
     roomKind: e2eRoomKind,
