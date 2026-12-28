@@ -4,8 +4,7 @@ param(
   [Parameter(Mandatory = $true)]
   [string]$ControlFile,
   [Parameter(Mandatory = $true)]
-  [string]$LogPath,
-  [string]$SubProtocol = "infinitas-arena-daken-v3"
+  [string]$LogPath
 )
 
 $ErrorActionPreference = "Stop"
@@ -52,9 +51,17 @@ function Send-WebSocketText([System.Net.WebSockets.WebSocket]$Socket, [string]$M
   ).GetAwaiter().GetResult()
 }
 
+function Send-Screen($Socket, $Result, [string]$Mode) {
+  $screen = @{
+    version = 1; type = 'screen'; session_id = $Result.session_id; play_id = $Result.play_id
+    sequence = $Result.sequence; timestamp_ms = $Result.timestamp_ms
+    data = @{ mode = $Mode; capture_ready = $true; layout = $null }
+  }
+  Send-WebSocketText -Socket $Socket -Message ($screen | ConvertTo-Json -Depth 4 -Compress)
+}
+
 function Accept-WebSocketContext(
-  [System.Net.HttpListenerContext]$Context,
-  [string]$PreferredSubProtocol
+  [System.Net.HttpListenerContext]$Context
 ) {
   # HTTP.sys owns the socket (PID 4); a child-only nonce attests this launcher.
   $readyToken = $env:INF_ARENA_DEV_CONTROL_SOURCE_NONCE
@@ -73,24 +80,15 @@ function Accept-WebSocketContext(
     return $null
   }
 
+  if ($Context.Request.Url.AbsolutePath -cne '/api/v1' -or
+    $Context.Request.Url.Query -cne '?topics=play,result,screen' -or
+    $null -ne $Context.Request.Headers['Origin']) {
+    $Context.Response.StatusCode = 403
+    $Context.Response.Close()
+    return $null
+  }
+
   try {
-    $requestedHeader = $Context.Request.Headers["Sec-WebSocket-Protocol"]
-    $requestedProtocols = @()
-    if (-not [string]::IsNullOrWhiteSpace($requestedHeader)) {
-      $requestedProtocols = $requestedHeader.Split(",") |
-        ForEach-Object { $_.Trim() } |
-        Where-Object { -not [string]::IsNullOrWhiteSpace($_) }
-    }
-
-    if ($requestedProtocols.Count -gt 0) {
-      $selectedProtocol = if ($requestedProtocols -contains $PreferredSubProtocol) {
-        $PreferredSubProtocol
-      } else {
-        $requestedProtocols[0]
-      }
-      return $Context.AcceptWebSocketAsync($selectedProtocol).GetAwaiter().GetResult()
-    }
-
     $method = $Context.GetType().GetMethod(
       "AcceptWebSocketAsync",
       [System.Reflection.BindingFlags]::Public -bor [System.Reflection.BindingFlags]::Instance,
@@ -134,10 +132,10 @@ Write-Utf8NoBomFile -Path $logPath -Content ""
 $listener = [System.Net.HttpListener]::new()
 $listener.Prefixes.Add("http://127.0.0.1:$Port/")
 $listener.Start()
-Write-Log "daken-counter-v3 mock started. port=$Port control=$controlFilePath subprotocol=$SubProtocol"
+Write-Log "daken-counter-v3 mock started. port=$Port control=$controlFilePath"
 
 $sockets = [System.Collections.Generic.List[System.Net.WebSockets.WebSocket]]::new()
-$latestBroadcastPayload = $null
+$latestBroadcastPayload = '{"version":1,"type":"result","session_id":"initial","play_id":null,"sequence":1,"timestamp_ms":0,"data":{"status":"inactive","confirmation_sequence":null,"music":null,"judge":null,"ex_score":null,"bp":null,"lamp":null,"option":null,"dead":null,"previous":null,"chart_changed":null}}'
 $acceptTask = $listener.GetContextAsync()
 
 while ($true) {
@@ -145,12 +143,14 @@ while ($true) {
     if ($acceptTask.Wait(50)) {
       $context = $acceptTask.GetAwaiter().GetResult()
       $acceptTask = $listener.GetContextAsync()
-      $wsContext = Accept-WebSocketContext -Context $context -PreferredSubProtocol $SubProtocol
+      $wsContext = Accept-WebSocketContext -Context $context
       if ($wsContext -ne $null) {
         $socket = $wsContext.WebSocket
         $sockets.Add($socket)
         Write-Log "client connected. active=$($sockets.Count)"
         if (-not [string]::IsNullOrWhiteSpace($latestBroadcastPayload) -and $socket.State -eq [System.Net.WebSockets.WebSocketState]::Open) {
+          $current = $latestBroadcastPayload | ConvertFrom-Json
+          Send-Screen -Socket $socket -Result $current -Mode $(if ($current.data.status -eq 'confirmed') { 'result' } else { 'init' })
           Send-WebSocketText -Socket $socket -Message $latestBroadcastPayload
           Write-Log "latest payload replayed to new client."
         }
@@ -171,6 +171,11 @@ while ($true) {
   if (Test-Path -LiteralPath $controlFilePath) {
     $payload = Read-Utf8Text $controlFilePath
     if (-not [string]::IsNullOrWhiteSpace($payload) -and $payload -ne $latestBroadcastPayload) {
+      try {
+        $result = $payload | ConvertFrom-Json -ErrorAction Stop
+      } catch {
+        continue
+      }
       $latestBroadcastPayload = $payload
       $sent = 0
       for ($index = $sockets.Count - 1; $index -ge 0; $index -= 1) {
@@ -180,6 +185,9 @@ while ($true) {
           continue
         }
         try {
+          if ($result.data.status -eq 'confirmed') {
+            Send-Screen -Socket $socket -Result $result -Mode 'play'
+          }
           Send-WebSocketText -Socket $socket -Message $payload
           $sent += 1
         } catch {

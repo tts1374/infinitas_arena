@@ -1,8 +1,11 @@
 import assert from "node:assert/strict";
 import test, { mock } from "node:test";
-import type { EventRoomSnapshot, EventRoundResult } from "@infinitas/shared";
-import { buildEventNotebookFingerprint, eventNotebookReplayGuard } from "./event-notebook-replay";
+import type { EventLiveScoreEntry, EventLiveScoreSnapshotPayload, EventRoomSnapshot, EventRoundResult } from "@infinitas/shared";
+import { getEventVisualScenario } from "../dev/event-visual-scenarios";
+import { eventRoomStore } from "../stores/event-room-store";
+import { eventHistoryService } from "./event-history";
 import { EventSocketClient, isSupportedEventSnapshot } from "./event-ws-client";
+import { visibleLiveScore } from "./live-score-timeline";
 
 const snapshot = {
   schema_version: 2, room_kind: "HOST_EVENT", room_id: "room", generation: 1, event_id: null,
@@ -76,6 +79,138 @@ class FakeWebSocket extends EventTarget {
   }
 }
 
+test("event store sends ephemeral live frames and accepts only current, well-formed aggregates outside result history", async t => {
+  const originalWebSocket = globalThis.WebSocket;
+  globalThis.WebSocket = FakeWebSocket as unknown as typeof WebSocket;
+  const ingest = t.mock.method(eventHistoryService, "ingestSnapshot", async () => undefined);
+  const { state } = getEventVisualScenario("event-live-tournament-ex")!;
+  const active = state.snapshot!;
+  const playerId = state.playerId!;
+  eventRoomStore.disconnect();
+  t.after(() => {
+    eventRoomStore.disconnect();
+    globalThis.WebSocket = originalWebSocket;
+  });
+  assert.equal(eventRoomStore.connect({
+    apiBaseUrl: "https://example.com", roomId: active.room_id, playerId, displayName: "NAOKI", joinCode: active.settings.join_code,
+  }), true);
+  await Promise.resolve();
+  const socket = FakeWebSocket.instances.at(-1)!;
+  const receive = (type: string, payload: unknown, room = active.room_id) =>
+    socket.dispatchEvent(new MessageEvent("message", { data: JSON.stringify({ type, room_id: room, payload }) }));
+  const join = () => receive("EVENT_JOIN_ACCEPTED", { session_role: "PLAYER", event_room_snapshot: active });
+  join();
+  const observations = { elapsed_ms: 750, ex_score: 333, bp: 3 };
+  assert.equal(eventRoomStore.publishLocalLiveScore(observations), true);
+  assert.equal(eventRoomStore.publishLocalLiveScore({ ...observations, elapsed_ms: 900 }), false, "normal samples are throttled");
+  assert.equal(eventRoomStore.publishLocalLiveScore(null), true, "capture stop bypasses throttling");
+  assert.equal(eventRoomStore.publishLocalLiveScore({ ...observations, active: false, valid: true }), true, "normal finish bypasses throttling");
+  const sent = socket.sent.map(value => JSON.parse(value)).filter(({ type }) => type === "EVENT_LIVE_SCORE_UPDATE");
+  assert.equal(sent.length, 3);
+  assert.equal(sent[0].payload.round_id, active.current_round_id);
+  assert.equal(sent[0].payload.generation, active.generation);
+  assert.equal(sent[1].payload.valid, false);
+  assert.equal(sent[2].payload.valid, true);
+  join();
+  assert.equal(socket.sent.filter(value => value.includes('"type":"EVENT_LIVE_SCORE_UPDATE"')).length, 3, "live updates are never replayed");
+
+  const entry = { ...observations, player_id: playerId, updated_at_ms: 12_000 } satisfies EventLiveScoreEntry;
+  const aggregate = { round_id: active.current_round_id, generation: active.generation, server_time_ms: 13_000, entries: [entry] };
+  ingest.mock.resetCalls();
+  const results = eventRoomStore.getState().resultRounds;
+  receive("EVENT_LIVE_SCORE_SNAPSHOT", aggregate, "other-room");
+  receive("EVENT_LIVE_SCORE_SNAPSHOT", { ...aggregate, round_id: "old" });
+  receive("EVENT_LIVE_SCORE_SNAPSHOT", { ...aggregate, generation: aggregate.generation + 1 });
+  receive("EVENT_LIVE_SCORE_SNAPSHOT", { ...aggregate, entries: [{ ...entry, active: "true" }] });
+  receive("EVENT_LIVE_SCORE_SNAPSHOT", { ...aggregate, entries: [entry, entry] });
+  assert.equal(eventRoomStore.getState().liveScores.size, 0);
+  receive("EVENT_LIVE_SCORE_SNAPSHOT", aggregate);
+  assert.equal(eventRoomStore.getState().liveScores.get(playerId)?.entry.ex_score, 333);
+  assert.equal(ingest.mock.callCount(), 0);
+  assert.equal(eventRoomStore.getState().resultRounds, results);
+  assert.deepEqual(eventRoomStore.getState().snapshot?.latest_result, active.latest_result);
+
+  const latest = { ...entry, elapsed_ms: 2_750, ex_score: 555, updated_at_ms: 14_000 };
+  receive("EVENT_LIVE_SCORE_SNAPSHOT", { ...aggregate, server_time_ms: 14_000, entries: [latest] });
+  const submitted = {
+    ...active, revision: active.revision + 1,
+    participants: active.participants.map(player => player.player_id === playerId ? { ...player, round_status: "SUBMITTED" } : player),
+  } satisfies EventRoomSnapshot;
+  receive("EVENT_STATE", { event_room_snapshot: submitted });
+  receive("EVENT_LIVE_SCORE_SNAPSHOT", { ...aggregate, server_time_ms: 15_000, entries: [] });
+  assert.deepEqual(eventRoomStore.getState().liveScores.get(playerId)?.timeline.samples.map(sample => sample.ex_score), [333, 555]);
+
+  const confirmed = { ...latest, ex_score: 999, active: false, valid: true, confirmed: true, updated_at_ms: 16_000 };
+  receive("EVENT_LIVE_SCORE_SNAPSHOT", { ...aggregate, server_time_ms: 16_000, entries: [confirmed] });
+  const reading = eventRoomStore.getState().liveScores.get(playerId);
+  assert.equal(reading?.entry.ex_score, 999);
+  assert.deepEqual(reading?.timeline.samples.map(sample => sample.ex_score), [333, 555]);
+
+  const next = { ...submitted, revision: submitted.revision + 1, phase: "PICKING", round_phase: null, current_round_id: null } satisfies EventRoomSnapshot;
+  receive("EVENT_STATE", { event_room_snapshot: next });
+  receive("EVENT_LIVE_SCORE_SNAPSHOT", aggregate);
+  assert.equal(eventRoomStore.getState().liveScores.size, 0);
+  assert.equal(eventRoomStore.publishLocalLiveScore(observations), false);
+  eventRoomStore.disconnect();
+  assert.equal(eventRoomStore.getState().liveScores.size, 0);
+});
+
+test("event store corrects finished-pending scores on the sending and receiving sides", async (t) => {
+  const originalWebSocket = globalThis.WebSocket;
+  globalThis.WebSocket = FakeWebSocket as unknown as typeof WebSocket;
+  t.mock.method(eventHistoryService, "ingestSnapshot", async () => undefined);
+  t.after(() => {
+    eventRoomStore.disconnect();
+    globalThis.WebSocket = originalWebSocket;
+  });
+  const { state } = getEventVisualScenario("event-live-tournament-ex")!;
+  const active = state.snapshot!;
+  const playerId = state.playerId!;
+  assert.equal(eventRoomStore.connect({
+    apiBaseUrl: "https://example.com", roomId: active.room_id, playerId, displayName: "NAOKI", joinCode: active.settings.join_code,
+  }), true);
+  await Promise.resolve();
+  const socket = FakeWebSocket.instances.at(-1)!;
+  function receive(type: string, payload: unknown) {
+    socket.dispatchEvent(new MessageEvent("message", { data: JSON.stringify({ type, room_id: active.room_id, payload }) }));
+  }
+  receive("EVENT_JOIN_ACCEPTED", { session_role: "PLAYER", event_room_snapshot: active });
+  assert.ok(active.current_round_id);
+  const round = { round_id: active.current_round_id, generation: active.generation };
+  const held = { elapsed_ms: 750, ex_score: 740, bp: 5, active: false, valid: true };
+  const terminal = { ...held, elapsed_ms: 850, ex_score: 918, bp: 7 };
+
+  await t.test("sends the late terminal frame and retains it locally", () => {
+    assert.equal(eventRoomStore.publishLocalLiveScore(held), true);
+    assert.equal(eventRoomStore.publishLocalLiveScore(terminal), true);
+    assert.equal(eventRoomStore.publishLocalLiveScore(held), false, "an older ending cannot replace the correction");
+    assert.equal(eventRoomStore.publishLocalLiveScore(null), false, "capture loss cannot replace a terminal value");
+    const sent = socket.sent.map(value => JSON.parse(value)).filter(({ type }) => type === "EVENT_LIVE_SCORE_UPDATE");
+    assert.deepEqual(sent.map(({ payload }) => payload), [{ ...round, ...held }, { ...round, ...terminal }]);
+  });
+
+  await t.test("applies the corrected aggregate and keeps it visible after expiry", () => {
+    function receiveScore(sample: typeof held, updatedAtMs: number, serverTimeMs: number) {
+      const payload = {
+        ...round, server_time_ms: serverTimeMs,
+        entries: [{ ...sample, player_id: playerId, updated_at_ms: updatedAtMs }],
+      } satisfies EventLiveScoreSnapshotPayload;
+      receive("EVENT_LIVE_SCORE_SNAPSHOT", payload);
+    }
+    const reading = () => eventRoomStore.getState().liveScores.get(playerId);
+    receiveScore(held, 12_000, 12_000);
+    assert.equal(reading()?.timeline.samples.at(-1)?.ex_score, 740);
+    receiveScore(terminal, 12_000, 14_000);
+    assert.equal(reading()?.timeline.samples.at(-1)?.ex_score, 918, "terminal corrections may share the held value's server timestamp");
+    const corrected = reading();
+    receiveScore({ ...terminal, active: false, valid: false }, 14_200, 16_000);
+    assert.equal(reading(), corrected, "a stop cannot replace the terminal value");
+    assert.equal(reading()?.timeline.status, "finished-pending");
+    const visible = visibleLiveScore(reading()?.timeline, performance.now() + 10_000);
+    assert.deepEqual([visible?.ex_score, visible?.bp], [918, 7]);
+  });
+});
+
 test("legacy, unknown, and incomplete snapshots stop before CONNECTED, render callbacks, or pending replay", async () => {
   const previous = globalThis.WebSocket;
   globalThis.WebSocket = FakeWebSocket as unknown as typeof WebSocket;
@@ -94,7 +229,7 @@ test("legacy, unknown, and incomplete snapshots stop before CONNECTED, render ca
       assert.deepEqual(messages, []);
       assert.equal(socket.sent.length, 2);
       assert.equal(socket.readyState, 3);
-      assert.ok(errors[0]?.includes("更新が必要"));
+      assert.match(errors[0] ?? "", /アプリを最新版に更新してから、開催へ接続し直してください/);
       client.disconnect();
     }
   } finally { globalThis.WebSocket = previous; }
@@ -302,20 +437,18 @@ test("disconnect cleans heartbeat and reconnect timers without acknowledging pen
   }
 });
 
-test("unacknowledged notebook SUBMIT and LEAVE replay with the same request ids after reconnect", async () => {
+test("unacknowledged SUBMIT and LEAVE replay with the same request ids after reconnect", async () => {
   const previous = globalThis.WebSocket;
   globalThis.WebSocket = FakeWebSocket as unknown as typeof WebSocket;
   FakeWebSocket.instances = [];
-  eventNotebookReplayGuard.clearForTests();
   mock.timers.enable({ apis: ["Date", "setInterval", "setTimeout"], now: 1_000 });
   try {
-    const fingerprint = buildEventNotebookFingerprint({ titleSearchKey: "Song", difficulty: "ANOTHER", score: 2000, misscount: 10 });
     const client = new EventSocketClient({
       apiBaseUrl: "https://example.com", roomId: "room", playerId: "player",
       join: { join_code: "secret", display_name: "Player" },
       onMessage: (message) => {
         if (message.type === "EVENT_ACTION_ACK") {
-          eventNotebookReplayGuard.acknowledge((message.payload as { request_id: string }).request_id);
+          client.acknowledge((message.payload as { request_id: string }).request_id);
         }
       },
     });
@@ -323,7 +456,6 @@ test("unacknowledged notebook SUBMIT and LEAVE replay with the same request ids 
     await Promise.resolve();
     const first = FakeWebSocket.instances[0]!;
     client.sendAction({ action: "SUBMIT", request_id: "submit-request", generation: 1, event_id: "event", round_id: "round", observed_key: { play_style: "SP", difficulty: "ANOTHER", title_search_key: "Song" }, metric_value: 2000 });
-    eventNotebookReplayGuard.track("submit-request", { eventId: "event", playerId: "player", timestamp: "20260909-120000", fingerprint });
     client.sendAction({ action: "LEAVE", request_id: "leave-request", generation: 1, event_id: "event" });
     first.close(1006, "ack lost");
 
@@ -333,13 +465,14 @@ test("unacknowledged notebook SUBMIT and LEAVE replay with the same request ids 
     second.dispatchEvent(new MessageEvent("message", { data: JSON.stringify({ type: "EVENT_JOIN_ACCEPTED", payload: { session_role: "PLAYER", event_room_snapshot: snapshot } }) }));
     const replayedIds = second.sent.map((value) => JSON.parse(value) as { client_msg_id: string }).map((message) => message.client_msg_id);
     assert.deepEqual(replayedIds.slice(-2), ["submit-request", "leave-request"]);
-    assert.notEqual(eventNotebookReplayGuard.rejection("event", "player", "20260909-120000", fingerprint), null);
 
     second.dispatchEvent(new MessageEvent("message", { data: JSON.stringify({ type: "EVENT_ACTION_ACK", payload: { request_id: "submit-request" } }) }));
-    assert.notEqual(eventNotebookReplayGuard.rejection("event", "player", "20260909-120000", fingerprint), null);
+    const before = second.sent.length;
+    second.dispatchEvent(new MessageEvent("message", { data: JSON.stringify({ type: "EVENT_JOIN_ACCEPTED", payload: { session_role: "PLAYER", event_room_snapshot: snapshot } }) }));
+    const stillPending = second.sent.slice(before).map((value) => JSON.parse(value).client_msg_id as string);
+    assert.deepEqual(stillPending, ["leave-request"]);
     client.disconnect();
   } finally {
-    eventNotebookReplayGuard.clearForTests();
     mock.timers.reset();
     globalThis.WebSocket = previous;
   }

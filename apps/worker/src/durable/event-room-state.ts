@@ -1,4 +1,5 @@
 import {
+  SOURCE_TYPES,
   EVENT_MAX_PLAYERS,
   HOST_EVENT_DISCONNECT_GRACE_SECONDS,
   HOST_EVENT_MISSCOUNT_ABSENT_VALUE,
@@ -164,7 +165,12 @@ function unlockIntersection(players: EventParticipantRecord[]): MatchSongUnlockF
   };
 }
 
-function sameExpectedKey(expected: ExpectedKey, observed: ExpectedKey, source: SourceType): boolean {
+function sameExpectedKey(
+  expected: ExpectedKey,
+  observed: ExpectedKey,
+  source: SourceType,
+  chartMaster: RoomChartMaster,
+): boolean {
   if (
     expected.play_style !== observed.play_style ||
     expected.difficulty !== observed.difficulty ||
@@ -173,7 +179,7 @@ function sameExpectedKey(expected: ExpectedKey, observed: ExpectedKey, source: S
   const expectedChartId = expected.chart_id;
   const observedChartId = observed.chart_id;
   if (expectedChartId != null && observedChartId != null) return expectedChartId === observedChartId;
-  return !(source === "daken_counter_v3" && expectedChartId != null && observedChartId == null);
+  return source !== "daken_counter_v3" || expectedChartId == null || chartMaster.canMatchChartWithoutId(expected);
 }
 
 function cloneChart(chart: EventChart): EventChart {
@@ -268,7 +274,7 @@ function isParticipant(value: unknown): value is EventParticipantRecord {
     typeof value.player_id === "string" &&
     typeof value.display_name === "string" &&
     ["CONNECTED", "DISCONNECTED", "LEFT", "KICKED"].includes(String(value.connection_state)) &&
-    ["inf_daken_counter", "inf-notebook", "daken_counter_v3", "reflux"].includes(String(value.source)) &&
+    SOURCE_TYPES.some((source) => source === value.source) &&
     typeof value.song_unlocks.bit_unlocked === "boolean" &&
     typeof value.song_unlocks.djp_unlocked === "boolean" &&
     typeof value.song_unlocks.allow_leggendaria === "boolean" &&
@@ -606,6 +612,25 @@ export class EventRoomState {
     return this.currentRoundId;
   }
 
+  getLiveScoreRound(nowMs: number): { round_id: string; generation: number } | null {
+    if (this.phase !== "PLAYING" || this.roundPhase !== "ACTIVE" || this.currentRoundId === null ||
+        (this.hostDisconnectDeadline !== null && nowMs >= Date.parse(this.hostDisconnectDeadline))) return null;
+    return { round_id: this.currentRoundId, generation: this.generation };
+  }
+
+  getLiveScorePlayerStatus(playerId: string): "PENDING" | "SUBMITTED" | null {
+    const round = this.currentRound();
+    const participant = this.participants.get(playerId);
+    if (round === null || !round.eligible_player_ids.includes(playerId) || !round.playing_player_ids.includes(playerId) ||
+        participant?.connection_state !== "CONNECTED" || participant.pending_next) return null;
+    const submission = round.submissions[playerId];
+    return submission === undefined ? "PENDING" : submission.status === "SUBMITTED" ? "SUBMITTED" : null;
+  }
+
+  canReceiveLiveScores(playerId: string): boolean {
+    return playerId === this.hostPlayerId ? this.hostConnected : this.participants.get(playerId)?.connection_state === "CONNECTED";
+  }
+
   getNextAlarmAt(): Date | null {
     const deadline = this.hostEverConnected ? this.hostDisconnectDeadline : this.hostInitialConnectDeadline;
     return deadline === null ? null : new Date(deadline);
@@ -635,6 +660,9 @@ export class EventRoomState {
 
   join(input: EventParticipantJoinInput): EventStateResult {
     this.assertInitialized();
+    if (input.source !== undefined && input.source !== "daken_counter_v3") {
+      return { ok: false, reason: "SOURCE_DEPRECATED" };
+    }
     if (this.expireHostDeadline(input.now)) return { ok: false, reason: "HOST_DISCONNECTED" };
     if (this.phase === "CLOSED" || this.endedAt !== null) return { ok: false, reason: "EVENT_ENDED" };
 
@@ -829,7 +857,7 @@ export class EventRoomState {
     const participant = this.participants.get(playerId);
     if (participant === undefined || participant.connection_state !== "CONNECTED") return { ok: false, reason: "NOT_ELIGIBLE" };
     if (round.submissions[playerId] !== undefined) return { ok: false, reason: "ROUND_ALREADY_CONFIRMED" };
-    if (!sameExpectedKey(round.chart.expected_key, observedKey, participant.source)) {
+    if (!sameExpectedKey(round.chart.expected_key, observedKey, participant.source, this.chartMaster)) {
       return { ok: false, reason: "RESULT_KEY_MISMATCH" };
     }
     if (!Number.isInteger(metricValue) || metricValue < 0) return { ok: false, reason: "INVALID_METRIC" };

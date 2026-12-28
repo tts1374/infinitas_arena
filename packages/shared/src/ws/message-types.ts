@@ -10,6 +10,7 @@ export const CLIENT_MESSAGE_TYPES = [
   "QUICK_CHAT_POST",
   "PICK_SUBMIT",
   "RESULT_SUBMIT",
+  "LIVE_SCORE_UPDATE",
   "SKIP_SELF",
   "SKIP_HOST_ASSIGN",
   "FORCE_ADVANCE",
@@ -18,6 +19,7 @@ export const CLIENT_MESSAGE_TYPES = [
   "PING",
   "EVENT_JOIN",
   "EVENT_ACTION",
+  "EVENT_LIVE_SCORE_UPDATE",
 ] as const;
 
 export type ClientMessageType = (typeof CLIENT_MESSAGE_TYPES)[number];
@@ -36,6 +38,7 @@ export const SERVER_MESSAGE_TYPES = [
   "PICK_FROZEN",
   "ROUND_BEGIN",
   "PLAYER_ROUND_CONFIRMED",
+  "LIVE_SCORE_UPDATED",
   "ROUND_ENDED",
   "FORCE_ADVANCE_APPLIED",
   "RESULT_READY",
@@ -48,6 +51,7 @@ export const SERVER_MESSAGE_TYPES = [
   "EVENT_ACTION_ACK",
   "EVENT_RESULTS",
   "EVENT_ERROR",
+  "EVENT_LIVE_SCORE_SNAPSHOT",
 ] as const;
 
 export type ServerMessageType = (typeof SERVER_MESSAGE_TYPES)[number];

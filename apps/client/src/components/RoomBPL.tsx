@@ -15,7 +15,7 @@ import {
     type RoomSong
 } from '../features/room/presentation-shared';
 import { resolveSongVersionLabel } from './SongSearchModalView';
-import type { RoomSearchModalContent } from './RoomArena';
+import { PLAYER_STATUS_LABELS, type RoomSearchModalContent } from './RoomArena';
 
 export type Song = RoomSong;
 export type HistoryItem = RoomHistoryItem;
@@ -67,6 +67,8 @@ export interface RoomBPLControlledState {
     playTime: number;
     playingPhase: 'MUSIC_SELECT' | 'PLAY_START' | 'IN_PLAY';
     playingCountdownSeconds?: number | null;
+    playingContent?: ReactNode;
+    playingMatchInfo?: readonly { label: string; value: string }[];
     playerStatus: Record<string, RoomPlayerStatusLabel>;
     playerMetrics?: Record<string, number | null>;
     metricLabel?: string;
@@ -126,6 +128,8 @@ export default function RoomBPL({
     playTime,
     playingPhase,
     playingCountdownSeconds,
+    playingContent,
+    playingMatchInfo,
     playerStatus,
     playerMetrics,
     metricLabel,
@@ -208,7 +212,7 @@ export default function RoomBPL({
     }, [resolvedLogs.length, latestLogId]);
 
     return (
-        <div className="flex h-screen w-screen bg-[#0f0f10] text-white font-sans overflow-hidden">
+        <div className={`flex h-screen w-screen bg-[#0f0f10] text-white font-sans overflow-hidden ${playingContent && roomStatus === 'PLAYING' ? 'room-live-layout' : ''}`}>
 
             {showCutIn ? <RoomPickDecisionCutIn song={lastPickedSong} /> : null}
 
@@ -466,9 +470,33 @@ export default function RoomBPL({
                         </div>
                     </footer>
                 ) : (
-                    <div className="absolute inset-0 z-40 bg-[#0f0f10] flex flex-col p-12">
+                    <div className={`absolute inset-0 z-40 bg-[#0f0f10] flex flex-col p-12 ${playingContent ? 'room-live-overlay' : ''}`}>
                         {/* PLAYING HEADER */}
-                        <div className="flex justify-between items-start mb-12">
+                        {playingContent ? (
+                            <div className="room-live-round room-live-bpl-round">
+                                <span className="room-live-stage-label">{formatOrdinal(roundCount)} STAGE</span>
+                                <div className="room-live-clock" data-phase={playingPhase}>
+                                    <span>{playingPhase.replaceAll('_', ' ')}</span>
+                                    <b>{resolvedPlayingCountdownSeconds}<span>sec</span></b>
+                                    {playTime >= BPL_MUSIC_SELECT_SECONDS - 10 && playTime < BPL_MUSIC_SELECT_SECONDS &&
+                                        <small>開始まであと少し</small>}
+                                    {playTime >= BPL_PLAY_BEGIN_SECONDS - 3 && playTime < BPL_PLAY_BEGIN_SECONDS &&
+                                        <small>Ready... GO!</small>}
+                                </div>
+                                <div className="room-live-bpl-track">
+                                    <span className="text-[10px] text-cyan-400">{currentPlayingSongVersion}</span>
+                                    <h2>{currentPlayingSong?.title}</h2>
+                                    <p><span>{currentPlayingSongPlayStyle}</span>
+                                        <span className={`${getDifficultyBadgeClass(currentPlayingSongDifficulty)} px-2 rounded-full`}>
+                                            {getDifficultyBadgeLabel(currentPlayingSongDifficulty)}
+                                        </span>
+                                        <span>Lv{currentPlayingSongLevel}</span>
+                                        {currentRoundPickerName && <span>SELECTED BY {currentRoundPickerName}</span>}
+                                    </p>
+                                </div>
+                                <span className="text-amber-300 text-sm">{resolvedMetricLabel}</span>
+                            </div>
+                        ) : <div className="flex justify-between items-start mb-12">
                             <div className="flex flex-col gap-2">
                                 <div className="flex items-center gap-4">
                                     <span className="bg-white text-black px-4 py-1 font-black italic text-2xl tracking-tighter">{formatOrdinal(roundCount)} STAGE</span>
@@ -526,14 +554,13 @@ export default function RoomBPL({
                                         <span className="text-2xl font-black text-gray-600 uppercase">sec</span>
                                     </div>
 
-                                    {/* Notifications Mock */}
                                     <div className="mt-4 flex flex-col items-center min-h-[2.5rem] justify-center">
                                         {playTime >= BPL_MUSIC_SELECT_SECONDS - 10 && playTime < BPL_MUSIC_SELECT_SECONDS && (
                                             <div className="flex gap-1 animate-pulse">
                                                 {[...Array(5)].map((_, i) => (
                                                     <div key={i} className="w-2 h-2 rounded-full bg-cyan-500 shadow-[0_0_10px_rgba(6,182,212,0.8)]" />
                                                 ))}
-                                                <span className="text-[10px] font-black text-cyan-400 ml-2">TIME SYNC BEEP</span>
+                                                <span className="text-[10px] font-black text-cyan-400 ml-2">開始まであと少し</span>
                                             </div>
                                         )}
                                         {playTime >= BPL_PLAY_BEGIN_SECONDS - 3 && playTime < BPL_PLAY_BEGIN_SECONDS && (
@@ -547,10 +574,10 @@ export default function RoomBPL({
                                     </div>
                                 </div>
                             </div>
-                        </div>
+                        </div>}
 
                         {/* PLAYER STATUS GRID */}
-                        <div className="grid grid-cols-2 gap-8 flex-1">
+                        {playingContent ?? <div className="grid grid-cols-2 gap-8 flex-1">
                             {players.map(p => (
                                 <div key={p.id} className={`rounded-3xl border-4 p-6 flex flex-col justify-between transition-all ${playerStatus[p.id] === 'PLAYED' ? 'border-green-500 bg-green-500/5' :
                                     playerStatus[p.id] === 'SKIPPED' ? 'border-gray-500 bg-gray-500/5' :
@@ -570,9 +597,9 @@ export default function RoomBPL({
                                         <div className={`px-4 py-1.5 rounded-full font-black italic tracking-widest text-sm ${playerStatus[p.id] === 'PLAYED' ? 'bg-green-500 text-black' :
                                             playerStatus[p.id] === 'SKIPPED' ? 'bg-gray-700 text-white' :
                                                 playerStatus[p.id] === 'TIMEOUT' ? 'bg-red-900 text-white' :
-                                                    'bg-white/10 text-gray-500'
+                                                    'bg-white/10 text-gray-300'
                                             } whitespace-nowrap`}>
-                                            {playerStatus[p.id]}
+                                            {PLAYER_STATUS_LABELS[playerStatus[p.id] ?? 'UNCONFIRMED']}
                                         </div>
                                     </div>
 
@@ -607,7 +634,7 @@ export default function RoomBPL({
                                     </div>
                                 </div>
                             ))}
-                        </div>
+                        </div>}
 
                         {/* HOST CONTROL BAR */}
                         {isHost && playingPhase === 'IN_PLAY' && playTime >= (240 + BPL_PLAY_BEGIN_SECONDS) && (
@@ -842,6 +869,19 @@ export default function RoomBPL({
                             </div>
                         </div>
 
+                        {roomStatus === 'PLAYING' && playingMatchInfo && (
+                            <section className="pt-4 border-t border-white/5">
+                                <h3 className="mb-3 text-[10px] font-black text-gray-400 uppercase tracking-widest">Match Info</h3>
+                                <div className="grid grid-cols-2 gap-2">
+                                    {playingMatchInfo.map(({ label, value }) => (
+                                        <div key={label} className="bg-white/5 p-2 rounded-lg border border-white/5">
+                                            <span className="block text-[8px] text-gray-400 font-bold uppercase">{label}</span>
+                                            <span className="text-[11px] font-bold text-cyan-400">{value}</span>
+                                        </div>
+                                    ))}
+                                </div>
+                            </section>
+                        )}
                         <button
                             onClick={() => onLeaveRoom?.()}
                             disabled={leaveDisabled}

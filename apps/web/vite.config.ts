@@ -18,7 +18,7 @@ export default defineConfig({
     strictPort: true,
   },
   build: {
-    rollupOptions: {
+    rolldownOptions: {
       input: {
         landing: landingEntry,
         join: joinEntry,

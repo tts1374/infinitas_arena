@@ -68,7 +68,7 @@ function buildEventRecord(
     timestamp: new Date().toISOString(),
     event,
     profile: runtimeConfig.e2e.profile ?? runtimeConfig.instanceId ?? "default",
-    datasource: runtimeConfig.settingsDefaults.source ?? null,
+    datasource: "daken_counter_v3",
     ...payload,
   };
 }
@@ -83,7 +83,6 @@ export async function initializeE2EObservability(): Promise<void> {
     role: runtimeConfig.e2e.role,
     scenario: runtimeConfig.e2e.scenario,
     roomId: runtimeConfig.e2e.roomId,
-    watchDir: runtimeConfig.e2e.watchDir,
     runtimeDir: runtimeConfig.e2e.runtimeDir,
     logDir: runtimeConfig.e2e.logDir,
   });

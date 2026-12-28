@@ -4,12 +4,12 @@ import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { applyRestartOptions, readRestartOptions, validateRestartOptions } from './restart.mjs';
 
-const options={mode:'ARENA',hostClientId:'B',opponentSource:'reflux',visibleOpponents:1,playerCount:4};
+const options={mode:'ARENA',hostClientId:'B',opponentSource:'daken_counter_v3',visibleOpponents:1,playerCount:4};
 test('restart changes only closed launch choices and preserves self references',()=>{
   const launch={selfSource:'daken_counter_v3',selfPort:8767,selfDirectory:'readonly-source',mode:'BPL',hostClient:'A',opponentSource:'inf-notebook',visibleOpponents:1,playerCount:2};
   const original=structuredClone(launch);
   const result=applyRestartOptions(launch,options);
-  assert.equal(result.mode,'ARENA');assert.equal(result.hostClient,'B');assert.equal(result.opponentSource,'reflux');
+  assert.equal(result.mode,'ARENA');assert.equal(result.hostClient,'B');assert.equal(result.opponentSource,'daken_counter_v3');
   for(const field of ['selfSource','selfPort','selfDirectory'])assert.equal(result[field],launch[field]);
   assert.deepEqual(launch,original);
   for(const extra of [{selfDirectory:'C:/private'},{apiBaseUrl:'https://example.com'},{extraArgs:['-Command','exit']}])assert.throws(()=>validateRestartOptions({...options,...extra}));

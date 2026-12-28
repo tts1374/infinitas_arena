@@ -132,7 +132,7 @@ function canAutoStartMatch(snapshot: RoomStateSnapshot, activePlayerId: string):
     return false;
   }
   const me = snapshot.players.find((player) => player.player_id === activePlayerId);
-  if (me?.source === "daken_counter_v3" && sourceStore.getState().watcherState.status !== "RUNNING") {
+  if (me?.source === "daken_counter_v3" && sourceStore.getState().connectionStatus !== "RUNNING") {
     return false;
   }
 
@@ -191,11 +191,8 @@ function buildStateDumpPayload(activeView: string) {
     roomSnapshot: roomState.snapshot,
     resultReady: roomState.resultReady,
     roomEventLog: roomState.eventLog,
-    sourceWatcherState: sourceState.watcherState,
-    sourceLastEvent: sourceState.lastEvent,
     activeUnresolvedDialog: sourceState.activeUnresolvedDialog,
     datasource: settingsState.saved.source,
-    sourcePaths: settingsState.saved.sourcePaths,
     matchHistory,
     activeMatchHistory: selectActiveMatchHistory(matchHistory),
     eventRoom: eventRoomStore.getState(),
@@ -265,7 +262,7 @@ async function maybeDriveHostEvent(activeView: string): Promise<void> {
     }
     if (self?.round_status === "SUBMITTED" && !eventBackgroundSubmitted) {
       eventBackgroundSubmitted = true;
-      await logE2EEvent("event_background_submission_accepted", { activeView, roundId: eventBackgroundRoundId, roundStatus: self.round_status, sourceEvent: sourceStore.getState().lastEvent });
+      await logE2EEvent("event_background_submission_accepted", { activeView, roundId: eventBackgroundRoundId, roundStatus: self.round_status, sourceConnectionStatus: sourceStore.getState().connectionStatus });
       window.dispatchEvent(new CustomEvent("inf-arena-e2e-event-view", { detail: "event-room" }));
     }
   }

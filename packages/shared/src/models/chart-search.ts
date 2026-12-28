@@ -6,6 +6,7 @@ export interface ChartSearchEntry {
   play_style: PlayStyle;
   difficulty: ChartDifficulty;
   level: number;
+  notes?: number | null;
   title: string;
   title_qualifier: string;
   artist: string;

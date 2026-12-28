@@ -1,4 +1,4 @@
-import { BarChart2, Globe, Trophy, Users, Zap } from "lucide-react";
+import { BarChart2, Flag, Globe, Trophy, Users, Zap } from "lucide-react";
 import type { FC, ReactNode } from "react";
 import { assetPath } from "../../lib/config";
 import { applySvgFallback } from "../../lib/image-fallback";
@@ -13,26 +13,26 @@ interface FeatureCard {
   imageFallbackSvg?: string;
 }
 
-const lobbyFallback = `<svg xmlns="http://www.w3.org/2000/svg" width="600" height="200" viewBox="0 0 600 200"><rect fill="#2d2d30" width="600" height="200"/><text fill="#666" font-size="16" font-family="sans-serif" x="50%" y="50%" text-anchor="middle">ここに LobbyBrowser 画像(3枚目)を配置</text></svg>`;
-const statsFallback = `<svg xmlns="http://www.w3.org/2000/svg" width="600" height="200" viewBox="0 0 600 200"><rect fill="#2d2d30" width="600" height="200"/><text fill="#666" font-size="16" font-family="sans-serif" x="50%" y="50%" text-anchor="middle">ここに Stats 画像(4枚目)を配置</text></svg>`;
+const lobbyFallback = `<svg xmlns="http://www.w3.org/2000/svg" width="600" height="200" viewBox="0 0 600 200"><rect fill="#2d2d30" width="600" height="200"/><text fill="#d1d5db" font-size="16" font-family="sans-serif" x="50%" y="50%" text-anchor="middle">ロビー画面</text></svg>`;
+const statsFallback = `<svg xmlns="http://www.w3.org/2000/svg" width="600" height="200" viewBox="0 0 600 200"><rect fill="#2d2d30" width="600" height="200"/><text fill="#d1d5db" font-size="16" font-family="sans-serif" x="50%" y="50%" text-anchor="middle">成績画面</text></svg>`;
 
 const cards: FeatureCard[] = [
   {
     icon: <Trophy size={28} className="text-cyan-400" />,
     iconClassName: "bg-cyan-500/10",
     title: "ARENA / BPLモード対応",
-    body: "最大4人での順位点制アリーナ、3ステージで雌雄を決するBPLルール。ゲームセンターと遜色のない白熱のルールを再現。",
+    body: "最大4人で順位点を競う ARENA と、3ステージで勝負する BPL。プレー中もスコア差をリアルタイムで確認できます。",
     imageSrc: assetPath("assets/lp/feature-lobby.png"),
-    imageAlt: "LobbyBrowser",
+    imageAlt: "ロビー画面",
     imageFallbackSvg: lobbyFallback,
   },
   {
     icon: <BarChart2 size={28} className="text-amber-400" />,
     iconClassName: "bg-amber-500/10",
     title: "自身の「強さ」を可視化",
-    body: "戦績から算出した内部レーティング、曲別勝率ランキングなどを詳細に分析（Stats）。得意・不得意が一目で判明。",
+    body: "成績画面でレーティングや曲ごとの勝率を確認できます。得意な曲や苦手な曲が一目で分かります。",
     imageSrc: assetPath("assets/lp/feature-stats.png"),
-    imageAlt: "Stats",
+    imageAlt: "成績画面",
     imageFallbackSvg: statsFallback,
   },
   {
@@ -45,13 +45,19 @@ const cards: FeatureCard[] = [
     icon: <Zap size={28} className="text-fuchsia-400" />,
     iconClassName: "bg-fuchsia-500/10",
     title: "対戦進行を迷わないUIで",
-    body: "Ready確認から選曲、プレイ、結果確認までの進行を一画面でガイド。進行の迷子を減らし、対戦体験に集中できます。",
+    body: "準備完了（READY）の確認から選曲、プレー、結果確認まで、次にすることを対戦画面で案内します。",
   },
   {
     icon: <Globe size={28} className="text-sky-400" />,
     iconClassName: "bg-sky-500/10",
-    title: "リザルト連携で手入力ゼロへ",
-    body: "外部トラッカーと連携し、プレイ結果を自動反映。手入力の抜け漏れや記録負担を抑えた対戦運用を実現します。",
+    title: "スコア連携で手入力ゼロ",
+    body: "連携ツールの打鍵カウンタv3 で、プレー中のスコアもプレー後のリザルトも対戦画面に自動で反映します。",
+  },
+  {
+    icon: <Flag size={28} className="text-purple-400" />,
+    iconClassName: "bg-purple-500/10",
+    title: "合同プレー・大会モード対応",
+    body: "最大20人がプレーできる招待制モード。主催者が選曲し、プレーを開始します。プレー中は約2秒ごとに暫定スコアを確認できます。",
   },
 ];
 

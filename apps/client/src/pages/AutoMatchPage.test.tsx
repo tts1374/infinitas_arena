@@ -23,7 +23,7 @@ function renderConfig(displayName: string): string {
 
 test("設定が足りないときは開始ボタンを無効にし、必要な設定を案内する", () => {
   const markup = renderConfig("");
-  assert.match(markup, /設定画面で DJ NAME と連携ツールを設定してください/);
+  assert.match(markup, /設定で DJ NAME と打鍵カウンタv3 のポート番号を確認してください/);
   assert.match(markup, /<button [^>]*disabled=""[^>]*>マッチングを開始<\/button>/);
   assert.doesNotMatch(markup, /DATA SOURCE/);
 });

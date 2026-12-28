@@ -5,7 +5,7 @@
 - WorkerはHTTP/WSの入口（ルーティング）。FSM・権限・タイマー・集計はDO内で完結。
 - WebSocket Upgrade は Worker で受け、対象DOへ転送する（DO側で accept）。
 - 先着順・時刻基準は DO の `Date.now()` を正とする。
-- 冪等化: クライアント送信は `client_msg_id`（UUID）必須。DO内で `(player_id, client_msg_id)` を重複排除。
+- 冪等化: クライアント送信は `client_msg_id`（UUID）必須。DO内で `(player_id, client_msg_id)` を重複排除する。ライブスコアは重複排除の対象外とする。
 
 ## 1. 接続経路（推奨）
 - `POST /api/rooms`（HTTP）: ルーム作成（room_id払い出し、RoomDO初期化、LobbyDirectoryDO登録）
@@ -44,11 +44,11 @@
 
 ### 3.1 ルーム
 - `ROOM_JOIN`
-  - payload（PLAYER）: `{ session_kind?: "PLAYER", join_code?: string, display_name: string, source: "inf_daken_counter"|"inf-notebook"|"daken_counter_v3"|"reflux", client_version?: string, client_capabilities?: object }`
-  - payload（SPECTATOR）: `{ session_kind: "SPECTATOR", join_code?: string, client_version?: string }`
+  - payload（PLAYER）: `{ session_kind?: "PLAYER", join_code?: string, display_name: string, source: "daken_counter_v3", client_version: string, client_capabilities?: object }`
+  - 入室・再接続にクライアント v2.0.0 以上と打鍵カウンタv3 が必要。
   - 備考: WS接続直後に必ず送る（DOがJOIN完了するまでstate配信しない）
   - 備考: `client_capabilities.song_unlocks = { bit_unlocked: boolean, djp_unlocked: boolean, allow_leggendaria: boolean, owned_pack_ids: number[] }` を送ると、`START_MATCH` 時の共通解禁フィルタ計算に利用される
-  - 備考: `session_kind="SPECTATOR"` は read-only 観戦セッションを要求する（player slot 非消費）
+  - 備考: `session_kind` を指定する場合は `"PLAYER"` のみ受理する。
 - `ROOM_LEAVE`
   - payload: `{ generation: number }`
 
@@ -72,13 +72,19 @@
 - `QUICK_CHAT_POST`（本人）
   - payload: `{ request_id: string, phrase_ids: QuickChatPhraseId[] }`
   - 備考: `phrase_ids` は共有 quick-chat catalog の ID のみ受理する。DO が ID 順に表示文字列を結合し、空文字または20文字超過は拒否する
-  - 備考: 任意 free-text は送信不可。spectator は read-only として拒否される
+  - 備考: 任意 free-text は送信不可。
 
 ### 3.3 PICKING
 - `PICK_SUBMIT`
   - payload: `{ request_id: string, pick_chart_key: string }`
 
-### 3.4 PLAYING（提出/スキップ/強制）
+### 3.4 PLAYING（ライブスコア/提出/スキップ/強制）
+- `LIVE_SCORE_UPDATE`
+  - payload: `{ round_index: number, generation: number, elapsed_ms: number, ex_score: number, bp: number, notes_judged?: number, notes?: number, active?: boolean, valid?: boolean, new_play?: true }`
+  - `elapsed_ms` は最初の判定の観測時刻を 0 とした経過ミリ秒。スコア、経過時間、任意の消化ノーツ数は有限非負整数。`notes` は取得できた場合の譜面総ノーツ数（正整数）。`active: false, valid: true` は曲終了時に保持された最終ライブ値、`active: false, valid: false` は取得停止を表す。`active: false` で `valid` が省略された更新も取得停止として扱う。
+  - 通常ルームでは、新しいプレーIDの最初の有効な更新に `active` と `valid: true, new_play: true` を付ける。最初の有効な更新が終了フレームの場合も同じ扱いとする。送受信 Client はこの更新で前のプレーのライブ履歴を入れ替える。追加項目を省略した更新は従来どおり同じ履歴に適用する。相手画面への反映には対応する Worker と Client が必要。
+  - 通常ルームの `PLAYING` で現行ラウンド・世代と一致し、送信元が現在の参加ソケットである場合にのみ即時中継する。不正なフレームと開催に届いた `LIVE_SCORE_UPDATE` は応答せず破棄する。
+  - DO は `ws.recv`、期限処理、重複排除、状態変更、Storage 書込を経ずに処理する。
 - `RESULT_SUBMIT`
   - payload: `{ request_id: string, generation: number, round_index: number, observed_key: ExpectedKey, metric_value: number, source_meta?: object }`
 - `SKIP_SELF`
@@ -100,10 +106,12 @@
 
 ### 4.1 ルーム
 - `ROOM_JOIN_ACCEPTED`
-  - payload: `{ room_state_snapshot: RoomStateSnapshot, session_role?: "HOST"|"PLAYER"|"SPECTATOR" }`
+  - payload: `{ room_state_snapshot: RoomStateSnapshot, session_role?: "HOST"|"PLAYER", live_score_supported?: true }`
+  - Client は `live_score_supported: true` を受信した接続でライブスコアを送信する。旧 Worker への接続では確定結果の提出を使用する。
 - `ROOM_JOIN_REJECTED`
   - payload: `{ reason: string }`
-  - 備考: `client_version` が最小対応版未満または未送信の場合、`reason` には `CLIENT_VERSION_UNSUPPORTED: ...` を返す
+  - 備考: プレイヤーの入室時に `client_version` が最小対応版未満または未送信の場合、`reason` には `CLIENT_VERSION_UNSUPPORTED: ...` を返す
+  - 備考: 打鍵カウンタv3 以外の連携ツールには `SOURCE_DEPRECATED`、不正な `session_kind` には `INVALID_JOIN_PAYLOAD` を返す。
 - `ROOM_UPDATED`
   - payload: `{ room_state_snapshot: RoomStateSnapshot }`
 - `ROOM_CLOSED`
@@ -129,6 +137,9 @@
   - payload: `{ frozen_rounds: FrozenRound[] }`
 
 ### 4.4 PLAYING
+- `LIVE_SCORE_UPDATED`
+  - payload: `LIVE_SCORE_UPDATE` と同じ項目に送信元の `player_id: string` を加える。
+  - 送信元を除く接続中のプレイヤー最大3人に、1回シリアライズした同じフレームを送る。再接続や状態取得で過去の更新を再送しない。曲終了の有効値は Client で確定結果受理、同一ラウンドでの再プレーの最初の有効な更新、またはラウンド終了まで暫定表示する。取得停止・切断・プレー中の5秒無更新では古い値を非表示にする。
 - `ROUND_BEGIN`
   - payload: `{ round_index: number, expected_key: ExpectedKey, round_started_at: "ISO8601", soft_ttl_seconds: number }`
 - `PLAYER_ROUND_CONFIRMED`
@@ -261,11 +272,9 @@
 - SOURCE_STATUS_SET: 本人の source 可用性を更新し、`available=false` が自動再戦中に届いた場合は自動再戦を停止する
 - RESULT_SUBMIT: `observed_key == expected_key` かつ `round_index == current_round_index` のみ採用（accept_window=0）
   - `play_style/difficulty/title_search_key` は常に一致必須
-  - `chart_id` は双方にある場合のみ一致必須。`expected_key.chart_id` がある `daken_counter_v3` 観測で `observed_key.chart_id` 欠落時は不採用
-- ROOM_JOIN: `client_version >= MIN_SUPPORTED_CLIENT_VERSION` を満たさない場合は `ROOM_JOIN_REJECTED` を返す
-- SPECTATOR: `ROOM_JOIN/ROOM_LEAVE/STATE_GET/PING` 以外は `ERROR(code="INVALID_STATE")` で拒否する
-- SPECTATOR: `PRIVATE` ルームでは player と同様に `join_code` 認可を必須化する
-- SPECTATOR: 配信する `room_state_snapshot` は redacted 形（少なくとも `settings.join_code=null`）で返す
+  - `chart_id` が双方にある場合は一致必須。`daken_counter_v3` はローカル API v1 の結果から曲マスタで `observed_key.chart_id` を逆引きして提出する。通常ルーム・`HOST_EVENT` とも、提出に ID が無くルームに ID がある場合は、照合キーが一致し、DO の曲マスタで同名・同スタイル・同難易度の譜面を一意に特定できる場合のみ受理する
+- ROOM_JOIN: 新規参加・ソケット再接続するプレイヤーは `client_version >= MIN_SUPPORTED_CLIENT_VERSION`（`2.0.0`）が必要。満たさない場合は `ROOM_JOIN_REJECTED` を返す
+- 旧観戦接続属性は未入室として扱う。プレイヤーとして入室が成立するまで状態、結果、ライブスコアを配信しない。
 - `READY_SET / START_MATCH / RETURN_TO_LOBBY / RESULT_SUBMIT / ROOM_LEAVE` は `payload.generation == current_generation` のときのみ受理し、不一致時は操作を拒否する
 - PICKING timeout: 未pickプレイヤーへランダム割当を行ってから `PICK_FROZEN` / `ROUND_BEGIN` を配信
 - `RESULT_READY` 生成後の `RESULT` / `CLOSED` では提出系はすべて拒否（勝敗改変防止）
@@ -276,27 +285,31 @@
 
 通常room protocolと最低client版は変更しない。毎曲Ready撤去とSTART_ROUNDの意味変更はbreakingとし、`HOST_EVENT_PROTOCOL = 2`へ更新する。`GET /api/capabilities`は `{ host_event_protocol: 2, host_event_accept_new: boolean }` を返す。capabilities/client支持判定、HTTP create、WS EVENT_JOINのprotocolは厳格一致とする。新server/旧開催clientと旧server/新開催clientの両方向で開催だけfail-closedとし、protocol1/未知版を新方式で受理しない。404、未知版、版不一致では「更新必要・開催受付不可」を示し、通常対戦の可否は別表示する。`POST /api/event-rooms`はprotocol/client version、Host、`EventRoomSettings`を検証し、`room_id / generation / join_code / settings`を返す。`HOST_EVENT_ACCEPT_NEW=false`では新規開催作成と既存開催への新participant ID入室を拒否し、既存eventのHost/既存participant再接続、大会固定名簿の復帰、進行・結果回収は許可する。
 
-開催recordへの最初のWS messageは`EVENT_JOIN`とする。通常recordへの`EVENT_JOIN`、開催recordへの`ROOM_JOIN`/SPECTATORはsnapshot送信前に拒否する。開催には通常の`ROOM_JOIN_ACCEPTED / ROOM_UPDATED / PLAYER_ROUND_CONFIRMED / RESULT_READY`を送らない。
+開催recordへの最初のWS messageは`EVENT_JOIN`とする。通常recordへの`EVENT_JOIN`、開催recordへの`ROOM_JOIN`はsnapshot送信前に拒否する。開催には通常の`ROOM_JOIN_ACCEPTED / ROOM_UPDATED / PLAYER_ROUND_CONFIRMED / RESULT_READY`を送らない。
 
 ### 6.1 client -> server
 
-- `EVENT_JOIN`: protocol、client_version、join_code、player_id、display_name、source/所持解禁情報を送る。roleはserverが決定し、専任Hostにsourceを要求しない。
+- `EVENT_JOIN`: protocol、client_version、join_code、player_id、display_name、source/所持解禁情報を送る。roleはserverが決定し、専任Hostにsourceを要求しない。source を指定する場合は `daken_counter_v3` のみ受理し、旧ツールには `SOURCE_DEPRECATED` を返す。
 - `EVENT_ACTION`: actionで判別するunion。全操作に`request_id / generation`、開始後は`event_id`、曲操作は`round_id`、選曲/開始は`selection_revision`を含める。
 - action: `START_EVENT | CONFIRM_PICK | CANCEL_PICK | START_ROUND | SUBMIT | SKIP | CLOSE_ROUND | NEXT_PICK | INVALIDATE_ROUND | KICK | LEAVE | END_EVENT | STATE_GET | RESULTS_GET`。開催v2に`SET_READY`を定義せず、通常roomの`READY_SET`は維持する。
 - `START_ROUND`の条件は規範01 §12.1の確定譜面/当該曲対象1人以上/Host接続とcontext一致。参加者切断・通話休憩でも対象を保持し、Readyを条件にしない。
 - `SUBMIT`は`observed_key / metric_value / source_meta?`を含むが、全体revision一致を条件にせず、現行generation/event/round/expected_key/socket/資格/未提出をserverで検証する。
 - `SUBMIT.metric_value` は0以上の整数のみ受理する。負数・小数・非有限値は保存・成功ACKの前に拒否し、提出枠を消費しない。
+- `EVENT_LIVE_SCORE_UPDATE`: `round_id / generation / elapsed_ms / ex_score / bp / notes_judged? / notes? / active? / valid?`。現行 `phase=PLAYING / round_phase=ACTIVE` の対象曲に参加中で、未提出かつ接続中の正規player socketからのみ受理する。room/round/generation一致が必要。数値は非負の安全な整数（総ノーツは正）、状態フラグは真偽値とする。
 
 ### 6.2 server -> client
 
-- `EVENT_JOIN_ACCEPTED | EVENT_STATE | EVENT_ACTION_ACK | EVENT_RESULTS | EVENT_ERROR`を開催専用message mapとして加法追加する。
+- `EVENT_JOIN_ACCEPTED | EVENT_STATE | EVENT_ACTION_ACK | EVENT_RESULTS | EVENT_ERROR | EVENT_LIVE_SCORE_SNAPSHOT` は開催専用message。
 - 公開`EventRoomSnapshot.schema_version=2`はphase、選曲、名簿/接続/参加対象/次曲待ち/提出状態、Host期限、公開済み曲結果/大会総合だけを含み、participantsの`ready`を持たない。`current_eligible_player_ids:string[]`は確定後の開始可能対象、確定前/現在曲なしは`[]`。開始後の受付資格は`current_playing_player_ids`とround statusを正とする。未知snapshotは新方式でrenderしない。
-- `PLAYING`中の未確定`metric_value / score / misscount / source_meta / rank`はHostを含む全接続に送らない。再接続state、ACK、ERROR、debug、RESULTS_GETにも含めない。SUBMIT ACKは採否だけを返す。
+- `EVENT_LIVE_SCORE_SNAPSHOT`: `round_id / generation / server_time_ms / entries[]`。各entryは `player_id / elapsed_ms / ex_score / bp / notes_judged? / notes? / active? / valid? / confirmed? / updated_at_ms`。専任Hostを含む開催の接続に初回を即時配信し、以後は前回配信から最短2,000msで最新値をまとめて送る。間隔内に更新があれば残り時間で1回だけ配信を予約する。再接続したsocketには接続直後の現在値を個別に送れる。
+- `SUBMIT` の確定受理後は提出の勝敗指標を優先し、もう一方は有効な `source_meta.score / misscount` を使う。もう一方が無い場合は未使用の値として0を送る。ラウンドが継続中なら `confirmed: true` に固定し、遅着ライブ更新では上書きしない。ライブの数値範囲外で受理した提出はライブ一覧では確定状態だけを示す。提出詳細・暫定順位は `EVENT_STATE`、ACK、ERROR、debug、RESULTS_GETに含めない。通常の `LIVE_SCORE_UPDATE / LIVE_SCORE_UPDATED` は開催で使用しない。
+- 開催protocolと永続化schemaは2を維持する。ライブ通知を扱うWorkerとClientはv2.0.0で揃えて適用する。ライブ通知型を知らない開催v2開発版Clientは未知メッセージとして扱う。
 - 曲別結果は確定保存後にrevision付きで一斉公開する。無効化は対象曲の新revisionと再集計した大会総合を配信する。合同プレーには総合points/rankを生成しない。
 - live stateは現行曲と直前公開結果を中心とし、過去公開曲は`RESULTS_GET`で最大50曲ずつ返す。cursorは公開revisionを含み、途中無効化で不整合なら再同期を要求する。未公開曲は返さない。
 
 ### 6.3 authority / idempotency / durability
 
-- 自己操作は`SUBMIT/SKIP/LEAVE`、進行/KickはHostだけ。兼任Hostの自己Kickは禁止する。提出済participantのKickでも既に受理した提出を保持する。Host切断中の新規mutationは開始済み曲の有効な`SUBMIT`だけを許可し、`SKIP`と進行操作を拒否する。`EVENT_JOIN`/再接続、`STATE_GET`、`RESULTS_GET`、`PING/PONG`は許可し、未確定score非送信を維持する。
+- 自己操作は`SUBMIT/SKIP/LEAVE`、進行/KickはHostだけ。兼任Hostの自己Kickは禁止する。提出済participantのKickでも既に受理した提出を保持する。Host切断中の新規mutationは開始済み曲の有効な`SUBMIT`だけを許可し、`SKIP`と進行操作を拒否する。`EVENT_JOIN`/再接続、`STATE_GET`、`RESULTS_GET`、`PING/PONG`を許可し、現行曲のライブ配信はHost期限まで継続できる。
 - 同一`request_id`/`client_msg_id`の再送は保存済み処理結果を返し、二重適用しない。同じkeyを異なるpayloadで再利用した場合は`EVENT_ERROR(code="IDEMPOTENCY_CONFLICT")`とし、以前の処理結果を別payloadへ流用しない。
 - 状態、結果、冪等記録は同じ確定境界で永続化し、保存成功後にのみACK/公開通知する。保存失敗時は成功を通知しない。
+- ライブ更新は期限処理、状態変更、冪等記録、`ws.recv`、ストレージ書込とalarm設定を経ない。配信予約はインメモリの `setTimeout` を使う。

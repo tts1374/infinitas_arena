@@ -688,6 +688,10 @@ export class RoomLobbyState {
     return this.roomState;
   }
 
+  getCurrentRoundIndex(): number | null {
+    return this.currentRound?.round_index ?? null;
+  }
+
   getSettings(): RoomSettings {
     return this.settings;
   }
@@ -1235,7 +1239,7 @@ export class RoomLobbyState {
       return { ok: false, reason: "ROUND_ALREADY_CONFIRMED", confirmations: [] };
     }
 
-    if (!this.isSameExpectedKey(this.currentRound.expected_key, observedKey)) {
+    if (!this.isSameExpectedKey(this.currentRound.expected_key, observedKey, this.players.get(playerId)?.source)) {
       this.resultKeyMismatchDetected = true;
       return { ok: false, reason: "RESULT_KEY_MISMATCH", confirmations: [] };
     }
@@ -1962,7 +1966,7 @@ export class RoomLobbyState {
     );
   }
 
-  private isSameExpectedKey(left: ExpectedKey, right: ExpectedKey): boolean {
+  private isSameExpectedKey(left: ExpectedKey, right: ExpectedKey, source: SourceType | undefined): boolean {
     if (
       typeof left.chart_id === "number" &&
       Number.isInteger(left.chart_id) &&
@@ -1977,7 +1981,8 @@ export class RoomLobbyState {
     return (
       left.play_style === right.play_style &&
       left.difficulty === right.difficulty &&
-      left.title_search_key === right.title_search_key
+      left.title_search_key === right.title_search_key &&
+      (source !== "daken_counter_v3" || left.chart_id == null || this.chartMaster.canMatchChartWithoutId(left))
     );
   }
 

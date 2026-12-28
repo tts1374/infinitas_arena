@@ -85,6 +85,7 @@ import {
 } from "../services/voice-announcer";
 import { openExternalUrl } from "../services/tauri-bridge";
 import { roomStore, useRoomStore, type RoomConnectionStatus } from "../stores/room-store";
+import { RoomLiveScore } from "../components/RoomLiveScore";
 import { isVoicePlaybackEnabled, useSettingsStore } from "../stores/settings-store";
 import { formatDateTime, stringifyJson } from "../utils/format";
 
@@ -737,9 +738,7 @@ export function RoomPage() {
   const voiceLastUpdatedAt = useVoicePlaybackStore((state) => state.lastUpdatedAt);
   const voicePendingCues = useVoicePlaybackStore((state) => state.pendingCues);
   const joinPageBaseUrl =
-    import.meta.env.VITE_JOIN_PAGE_URL?.trim().length > 0
-      ? import.meta.env.VITE_JOIN_PAGE_URL.trim()
-      : DEFAULT_JOIN_PAGE_URL;
+    import.meta.env?.VITE_JOIN_PAGE_URL?.trim() || DEFAULT_JOIN_PAGE_URL;
 
   const [metricValue, setMetricValue] = useState("0");
   const [chartDifficulty, setChartDifficulty] = useState<(typeof CHART_DIFFICULTIES)[number] | "">("");
@@ -1986,7 +1985,7 @@ export function RoomPage() {
   const quickChatAvailable = me !== null && quickChatVisible;
   const quickChatDisabledReason =
     me === null
-      ? "観戦中は送信できません"
+      ? "ルームに参加すると送信できます"
       : quickChatVisible
         ? undefined
         : "ロビーまたは選曲中のみ送信できます";
@@ -2256,7 +2255,7 @@ export function RoomPage() {
     slots.map((player) => player?.player_id ?? null),
     (playerId) => getPlayerStatus(currentRound, playerId),
   );
-  const bplMetricLabel = snapshot.settings.win_metric === "MISSCOUNT" ? "MISS COUNT" : "EX SCORE";
+  const bplMetricLabel = snapshot.settings.win_metric === "MISSCOUNT" ? "BP" : "EX SCORE";
   const bplResultPlayers = bplPlayers.reduce<Record<string, {
     metricValue: number | null;
     stagePoints: number;
@@ -2421,7 +2420,7 @@ export function RoomPage() {
     orderedPlayers.map((player) => player?.player_id ?? null),
     (playerId) => getPlayerStatus(currentRound, playerId),
   );
-  const arenaMetricLabel = snapshot.settings.win_metric === "MISSCOUNT" ? "MISS COUNT" : "EX SCORE";
+  const arenaMetricLabel = snapshot.settings.win_metric === "MISSCOUNT" ? "BP" : "EX SCORE";
   const arenaResultSong = arenaResultRound ? buildHistorySong(arenaResultRound) : null;
   const arenaResultRoundResultsByPlayerId = new Map(
     (arenaResultRound?.results ?? []).map((result) => [result.playerId, result]),
@@ -2542,7 +2541,7 @@ export function RoomPage() {
   const arenaRegCount = snapshot.settings.max_players;
   const arenaTotalRounds = snapshot.frozen_rounds.length > 0 ? snapshot.frozen_rounds.length : snapshot.players.length;
   const arenaMatchInfoItems: RoomArenaMatchInfoItem[] = [
-    { label: "Mode", value: snapshot.settings.mode },
+    { label: "Mode", value: isBpl ? `BPL (${bplStageCount}曲)` : "ARENA" },
     { label: "Scoring", value: arenaMetricLabel },
     { label: "Players", value: `${snapshot.players.length} / ${snapshot.settings.max_players}` },
     { label: "Visibility", value: snapshot.settings.visibility },
@@ -2598,6 +2597,11 @@ export function RoomPage() {
 
       roomStore.skipSelf(currentRound.round_index, "OTHER");
     };
+    const playingContent = snapshot.room_state === "PLAYING" && currentRound && orderedPlayers.length > 0 ? (
+      <RoomLiveScore players={orderedPlayers} selfId={selfActualPlayerId} isBpl={isBpl}
+        chartNotes={currentResolvedChart?.notes ?? null}
+        onSkip={() => { if (selfMockPlayerId !== null) onMockSkip(selfMockPlayerId); }} />
+    ) : null;
     const onPrimaryRoomAction = () => {
       if (snapshot.room_state !== "LOBBY") {
         return;
@@ -2655,7 +2659,7 @@ export function RoomPage() {
       const controlledProps: RoomBPLControlledState = buildBplControlledProps({
         roomStatus: bplRoomStatus,
         isReady: isHost ? true : me?.ready ?? false,
-        closeReason: snapshot.close_reason ?? "ALL_ROUNDS_COMPLETED",
+        closeReason: formatCloseReasonLabel(snapshot.close_reason ?? "ALL_ROUNDS_COMPLETED"),
         resultTimer:
           bplRoomStatus === "RESULT"
             ? snapshot.room_state === "RESULT"
@@ -2712,7 +2716,7 @@ export function RoomPage() {
         roundPickerNames: bplRoundPickerNames,
       });
 
-      return <RoomBPLPresentational {...controlledProps} />;
+      return <RoomBPLPresentational {...controlledProps} playingContent={playingContent} playingMatchInfo={arenaMatchInfoItems} />;
     }
 
     const arenaRoomStatus: RoomArenaControlledState["roomStatus"] =
@@ -2738,7 +2742,7 @@ export function RoomPage() {
     const controlledProps: RoomArenaControlledState = buildArenaControlledProps({
       roomStatus: arenaRoomStatus,
       isReady: isHost ? true : me?.ready ?? false,
-      closeReason: snapshot.close_reason ?? "ALL_ROUNDS_COMPLETED",
+      closeReason: formatCloseReasonLabel(snapshot.close_reason ?? "ALL_ROUNDS_COMPLETED"),
       resultTimer:
         arenaRoomStatus === "RESULT"
           ? snapshot.room_state === "RESULT"
@@ -2804,7 +2808,7 @@ export function RoomPage() {
       onToggleReady: onPrimaryRoomAction,
     });
 
-    return <RoomArenaPresentational {...controlledProps} />;
+    return <RoomArenaPresentational {...controlledProps} playingContent={playingContent} />;
   })();
 
   return (
@@ -2877,7 +2881,7 @@ export function RoomPage() {
             </button>
             {showRoomAudioMenu ? (
               <div className="absolute right-0 mt-2 w-[320px] rounded-2xl border border-white/10 bg-[#161618]/95 p-4 shadow-[0_20px_40px_rgba(0,0,0,0.55)] backdrop-blur-xs">
-                <p className="text-[10px] font-black uppercase tracking-[0.3em] text-gray-500">Audio Override</p>
+                <p className="text-[10px] font-black uppercase tracking-[0.3em] text-gray-500">ルームのサウンド設定</p>
                 <button
                   type="button"
                   onClick={() => {
@@ -2892,7 +2896,7 @@ export function RoomPage() {
                   <div className="space-y-1">
                     <p className="text-sm font-bold">演出SE（このルームのみ）</p>
                     <p className="text-xs font-semibold text-gray-500">
-                      退出すると設定画面のデフォルト値に戻ります。
+                      退出すると設定画面で選んだ状態に戻ります。
                     </p>
                   </div>
                   <span className="rounded-md border border-white/20 px-2 py-1 text-[10px] font-black uppercase tracking-[0.2em]">
@@ -2905,7 +2909,7 @@ export function RoomPage() {
         </div>
       ) : null}
 
-      {import.meta.env.DEV && runtimeConfig.debugUiEnabled ? (
+      {import.meta.env?.DEV && runtimeConfig.debugUiEnabled ? (
         <button
           type="button"
           onClick={() => setDebugPanelsVisible((visible) => !visible)}
@@ -2968,7 +2972,7 @@ export function RoomPage() {
         </div>
       ) : null}
 
-      {import.meta.env.DEV && runtimeConfig.debugUiEnabled && debugPanelsVisible ? (
+      {import.meta.env?.DEV && runtimeConfig.debugUiEnabled && debugPanelsVisible ? (
         <section className="space-y-4">
           <DebugSection title="Debug Actions">
             <div className="space-y-5">

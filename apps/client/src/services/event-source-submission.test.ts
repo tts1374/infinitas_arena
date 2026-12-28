@@ -1,9 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { EventRoomSnapshot } from "@infinitas/shared";
-import type { ParsedSourceChangePayload, ParsedSourceObservationPayload } from "./tauri-bridge";
+import type { ParsedSourceChangePayload, ParsedSourceObservationPayload } from "./source-observation";
 import { eventRoomStore } from "../stores/event-room-store";
-import { eventNotebookReplayGuard } from "./event-notebook-replay";
 import { eventHistoryService } from "./event-history";
 import { submitParsedSourceChange } from "./source-submission";
 
@@ -39,7 +38,6 @@ for (const source of ["inf-notebook", "daken_counter_v3", "reflux", "inf_daken_c
       globalThis.WebSocket = FakeSocket as unknown as typeof WebSocket;
       const values = new Map<string, string>();
       Object.defineProperty(globalThis, "localStorage", { configurable: true, value: { getItem: (key: string) => values.get(key) ?? null, setItem: (key: string, value: string) => values.set(key, value) } });
-      eventNotebookReplayGuard.clearForTests();
       eventHistoryService.clearMemoryForTests();
       try {
         assert.equal(eventRoomStore.connect({ apiBaseUrl: "https://example.com", roomId: "room", playerId: "player", displayName: "PLAYER", joinCode: "secret", source }), true);
@@ -47,7 +45,7 @@ for (const source of ["inf-notebook", "daken_counter_v3", "reflux", "inf_daken_c
         const socket = FakeSocket.latest;
         const first = { ...active, settings: { ...active.settings, win_metric: metric } } satisfies EventRoomSnapshot;
         socket.receive("EVENT_JOIN_ACCEPTED", { session_role: "PLAYER", event_room_snapshot: first });
-        const change = { source, filePath: "test-source", fileSizeBytes: 1, observations: [observation], unresolvedCases: [] } satisfies ParsedSourceChangePayload;
+        const change = { source, filePath: "test-source", fileSizeBytes: 1, observations: [observation] } satisfies ParsedSourceChangePayload;
         socket.receive("EVENT_STATE", { event_room_snapshot: { ...first, round_phase: "RESULT" } satisfies EventRoomSnapshot });
         assert.equal(submitParsedSourceChange(change, source).ok, false);
         socket.receive("EVENT_STATE", { event_room_snapshot: first });
@@ -65,7 +63,6 @@ for (const source of ["inf-notebook", "daken_counter_v3", "reflux", "inf_daken_c
         assert.equal(submitParsedSourceChange(change, source).ok, false);
         const second = { ...first, revision: 3, current_round_id: "round-2", selection_revision: 2, host: { ...first.host, connected: false }, host_disconnect_deadline: "2026-10-05T12:05:00.000Z" } satisfies EventRoomSnapshot;
         socket.receive("EVENT_STATE", { event_room_snapshot: second });
-        if (source === "inf-notebook") assert.equal(submitParsedSourceChange(change, source).ok, false);
         assert.equal(submitParsedSourceChange({ ...change, observations: [{ ...observation, timestamp: "20261005-120001" }] }, source).ok, true);
         const nextAction = JSON.parse(socket.sent.at(-1)!) as { payload: { action: string; round_id: string } };
         assert.equal(nextAction.payload.round_id, "round-2");
@@ -73,7 +70,6 @@ for (const source of ["inf-notebook", "daken_counter_v3", "reflux", "inf_daken_c
         assert.equal(eventRoomStore.getState().snapshot?.latest_result, null);
       } finally {
         eventRoomStore.disconnect();
-        eventNotebookReplayGuard.clearForTests();
         eventHistoryService.clearMemoryForTests();
         globalThis.WebSocket = previousSocket;
         Object.defineProperty(globalThis, "localStorage", { configurable: true, value: previousStorage });
@@ -93,7 +89,7 @@ for (const source of ["inf-notebook", "daken_counter_v3", "reflux", "inf_daken_c
       socket.receive("EVENT_JOIN_ACCEPTED", { session_role: "PLAYER", event_room_snapshot: active });
       eventRoomStore.reportSourceUnavailable("入力を読み取れません");
       const before = socket.sent.length;
-      assert.equal(submitParsedSourceChange({ source, filePath: "missing", observations: [], unresolvedCases: [], fileSizeBytes: 0 } satisfies ParsedSourceChangePayload, source).ok, false);
+      assert.equal(submitParsedSourceChange({ source, filePath: "missing", observations: [], fileSizeBytes: 0 } satisfies ParsedSourceChangePayload, source).ok, false);
       assert.equal(socket.sent.length, before);
       assert.equal(eventRoomStore.getState().snapshot?.participants[0]?.round_status, "PENDING");
       assert.equal(eventRoomStore.skip(), true);
@@ -103,7 +99,7 @@ for (const source of ["inf-notebook", "daken_counter_v3", "reflux", "inf_daken_c
       assert.equal(eventRoomStore.getState().snapshot?.participants[0]?.round_status, "PENDING");
       socket.receive("EVENT_STATE", { event_room_snapshot: { ...active, revision: 2, participants: [{ ...active.participants[0]!, round_status: "SKIPPED" }] } satisfies EventRoomSnapshot });
       assert.equal(eventRoomStore.getState().snapshot?.participants[0]?.round_status, "SKIPPED");
-      assert.equal(submitParsedSourceChange({ source, filePath: "missing", observations: [observation], unresolvedCases: [], fileSizeBytes: 1 } satisfies ParsedSourceChangePayload, source).ok, false);
+      assert.equal(submitParsedSourceChange({ source, filePath: "missing", observations: [observation], fileSizeBytes: 1 } satisfies ParsedSourceChangePayload, source).ok, false);
     } finally { eventRoomStore.disconnect(); globalThis.WebSocket = previousSocket; }
   });
 }

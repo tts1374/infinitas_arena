@@ -4,10 +4,10 @@ import { handlePostEventRooms } from "./event-rooms";
 
 function env(enabled = true) {
   const calls = [];
-  return { calls, value: { HOST_EVENT_ACCEPT_NEW: enabled ? "true" : "false", MIN_SUPPORTED_CLIENT_VERSION: "1.4.0",
+  return { calls, value: { HOST_EVENT_ACCEPT_NEW: enabled ? "true" : "false", MIN_SUPPORTED_CLIENT_VERSION: "2.0.0",
     ROOM_DO: { idFromName(value) { return { toString: () => value }; }, get() { return { async fetch(request) { calls.push(await request.json()); return Response.json({ ok: true }); } }; } } } };
 }
-function payload(eventName = "  weekly  ") { return { host_event_protocol: 2, client_version: "1.4.0", host_player_id: "host", host_display_name: "Host",
+function payload(eventName = "  weekly  ") { return { host_event_protocol: 2, client_version: "2.0.0", host_player_id: "host", host_display_name: "Host",
   settings: { event_name: eventName, event_type: "CASUAL", host_plays: false, play_style: "SP", win_metric: "SCORE", visibility: "PRIVATE", join_code: "ABCD2345" } }; }
 function request(body) { return new Request("https://worker/api/event-rooms", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }); }
 

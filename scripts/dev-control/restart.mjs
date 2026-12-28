@@ -5,7 +5,7 @@ import { dirname, basename } from 'node:path';
 export function validateRestartOptions(options) {
   const fields=['mode','hostClientId','opponentSource','visibleOpponents','playerCount'];
   if(!options||typeof options!=='object'||Array.isArray(options)||Object.keys(options).length!==fields.length||Object.keys(options).some(key=>!fields.includes(key)))throw new Error('Invalid restart option fields');
-  if(!['ARENA','BPL','BPL4','CASUAL','TOURNAMENT'].includes(options.mode)||!['A','B'].includes(options.hostClientId)||!['inf-notebook','reflux','daken_counter_v3'].includes(options.opponentSource))throw new Error('Invalid restart option');
+  if(!['ARENA','BPL','BPL4','CASUAL','TOURNAMENT'].includes(options.mode)||!['A','B'].includes(options.hostClientId)||options.opponentSource!=='daken_counter_v3')throw new Error('Invalid restart option');
   const count=options.playerCount,visible=options.visibleOpponents;
   if(!Number.isSafeInteger(count)||!Number.isSafeInteger(visible)||count<2||count>20||visible<1||visible>=count)throw new Error('Invalid restart participant count');
   if(options.mode==='ARENA'&&count!==4||['BPL','BPL4'].includes(options.mode)&&count!==2)throw new Error('Normal mode has a fixed initial participant count');

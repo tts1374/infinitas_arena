@@ -213,7 +213,7 @@ function storageValues(): unknown[] {
 
 async function persist(document: EventHistoryDocument): Promise<void> {
   load();
-  if (unwritableV2) throw new Error("開催履歴v2を読み取れないため原本を保持しました。新しい履歴を保存できません。");
+  if (unwritableV2) throw new Error("新しい開催履歴を保存できませんでした。読み込めない元の履歴はこの端末に残っています。");
   documents.set(document.event_id, document);
   const jsonText = JSON.stringify(document, null, 2);
   localStorage.setItem(STORAGE_KEY, JSON.stringify(storageValues()));

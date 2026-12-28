@@ -16,7 +16,6 @@
 - ルーム: 対戦セッション単位（DOインスタンス）
 - ホスト: ルーム作成者（固定。非明示切断時は `rejoin_cooldown` 以内の再接続を許容し、超過で解散）
 - プレイヤー: 参加者（最大4）
-- 観戦者（spectator）: read-only 接続者。`max_players` を消費せず、FSM進行・集計・勝敗判定へ参与しない
 - ラウンド: PLAYING中の1譜面単位（譜面リストのindex）
 - Round Result（曲別リザルト）: 1ラウンド単位の結果表示（UIフェーズ）
 - Match Result（最終結果 / RESULT）: マッチ全体の最終集計表示（`room_state=RESULT`）
@@ -77,7 +76,7 @@
 - `play_style`: `SP | DP`
 - `level_filter`: `ANY | LV8_10 | LV10 | LV11 | LV12`
 - `room_comment`: string
-- `max_players`: `2 | 3 | 4`
+- `max_players`: `2 | 3 | 4`（通常ルームはホストを含めてプレイヤー最大4人）
 
 ### 公開ロビー（LobbyDirectoryDO）
 - `LobbyDirectoryDO` が公開ロビー一覧の唯一の正本を保持する
@@ -100,7 +99,7 @@
 
 ## 6. LOBBY（参加・設定閲覧）
 - 参加/退出は自由（最大 `max_players`）
-- spectator は `LOBBY/PICKING/PLAYING/RESULT` の全状態で接続可能だが、操作系メッセージは送信不可（read-only）
+- 通常ルームの入室はプレイヤーに限定する。v2.0.0 の入室条件と旧接続属性の扱いは `02_ws_protocol.md` を参照する。
 - ready 管理は `LOBBY` の内部状態として扱う
 - 全員が `ready=true` になって初めて `START_MATCH` 条件を満たせる
 - ホスト自身も `ready=true` 必須
@@ -150,6 +149,8 @@
   - `chart_id` が確定できる場合は優先し、欠落時は従来キーで後方互換運用する
 
 ## 9. PLAYING（ラウンド進行）
+
+ライブスコアは現行ラウンドと世代に対する一時的な表示情報とする。受信で FSM、期限、提出状況や集計を更新しない。勝敗は確定結果で決める。通常ルームは即時中継、開催は専用messageで2秒集約する（規範02）。
 ### 9.1 ラウンド確定状態（PlayerRoundState）
 各ラウンドで各プレイヤーは次のいずれかに到達したら確定:
 - `PLAYED`（リザルト採用）
@@ -271,7 +272,7 @@
 
 ## 12. Host開催モード（Issue #188）
 
-本節は `room_kind=HOST_EVENT` 専用であり、前節までの通常ARENA/BPL/BPL4の人数、FSM、TTL、自動進行、成績を変更しない。開催は `event_type=CASUAL|TOURNAMENT`、`event_name`、`host_plays:boolean` を作成時に固定し、`PRIVATE` のみとする。`event_name`の入力契約は通常`room_comment`と同じく空欄可・最大80文字・改行不可で、保存時に自動trimしない。表示時はtrim後が空なら開催タイプとプレースタイルから規定名を生成する。プレー参加者は最大20人で、兼任Hostは人数に含み、専任Hostは別枠とする。開催は `LobbyDirectoryDO`、自動マッチ、公開募集、spectatorへ登録しない。
+本節は `room_kind=HOST_EVENT` 専用であり、前節までの通常ARENA/BPL/BPL4の人数、FSM、TTL、自動進行、成績を変更しない。開催は `event_type=CASUAL|TOURNAMENT`、`event_name`、`host_plays:boolean` を作成時に固定し、`PRIVATE` のみとする。`event_name`の入力契約は通常`room_comment`と同じく空欄可・最大80文字・改行不可で、保存時に自動trimしない。表示時はtrim後が空なら開催タイプとプレースタイルから規定名を生成する。プレー参加者は最大20人で、兼任Hostは人数に含み、専任Hostは別枠とする。開催は `LobbyDirectoryDO`、自動マッチ、公開募集へ登録しない。
 
 ### 12.1 状態と集合
 
@@ -298,6 +299,6 @@
 ### 12.3 Host切断とtimer
 
 - 開催には通常の `ready_check_ttl`、`picking_ttl`、`round_soft_ttl`、`match_ttl`、自動再戦を適用しない。
-- Host切断時は元phaseを保持し、新規mutationは開始済み曲の有効な`SUBMIT`だけを受理する。`SKIP`、新曲開始、結果確定、締切、無効化、終了、Kickは停止する。`EVENT_JOIN`/再接続、`STATE_GET`、`RESULTS_GET`、`PING/PONG`等のread-only同期は許可し、未確定score非送信を維持する。
+- Host切断時は元phaseを保持し、新規mutationは開始済み曲の有効な`SUBMIT`だけを受理する。`SKIP`、新曲開始、結果確定、締切、無効化、終了、Kickは停止する。`EVENT_JOIN`/再接続、`STATE_GET`、`RESULTS_GET`、`PING/PONG`等のread-only同期は許可する。現行曲のライブ配信はHost期限まで継続できる。
 - 切断検知時の絶対時刻 `host_disconnect_deadline = now + 300s` を保存する。再接続試行、alarm、DO再起動で延長しない。`now >= deadline`では復帰より期限到達を優先し、未確定曲を無効化して終了する。
 - 作成後Hostが一度も接続しない場合も `created_at + 300s` を初回接続期限とする。終了済み開催は進行不能とし、終了から1800秒後に接続、record、曲記録、冪等記録を回収する。

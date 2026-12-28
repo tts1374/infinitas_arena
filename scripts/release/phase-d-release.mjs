@@ -5,25 +5,9 @@ import os from "node:os";
 import path from "node:path";
 import process from "node:process";
 import { spawnSync } from "node:child_process";
+import { bumpVersion } from "../bump-version.mjs";
 
 const SEMVER_PATTERN = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
-
-const VERSION_TARGET_FILES = [
-  "package.json",
-  "packages/shared/package.json",
-  "apps/client/package.json",
-  "apps/worker/package.json",
-  "apps/update-worker/package.json",
-  "apps/client/src-tauri/tauri.conf.json",
-  "apps/client/src-tauri/Cargo.toml",
-];
-
-const MIN_SUPPORTED_TARGET_FILES = [
-  "apps/worker/wrangler.toml",
-  "apps/worker/src/durable/room-object.ts",
-  "apps/worker/src/durable/room-object.test.mjs",
-  "docs/design/07_constants.md",
-];
 
 const MIN_SUPPORTED_DECISION_PATTERNS = [
   /^apps\/worker\/src\/durable\/room-object(?:\.ts|\.test\.mjs)?$/,
@@ -46,16 +30,18 @@ function printUsage() {
     "Core options:",
     "  --from-ref <ref>                   Diff base ref for update detection (default: latest tag)",
     "  --base-branch <name>               Expected branch (default: main)",
-    "  --bump-min-supported               Run version:bump with --bump-min-supported",
+    "  --bump-min-supported               Update the minimum supported client version in source files",
     "  --no-bump-min-supported            Explicitly keep MIN_SUPPORTED_CLIENT_VERSION unchanged",
     "  --push / --no-push                 Push version bump commit (default: push)",
     "  --remote <name>                    Push remote (default: origin)",
     "",
     "Deploy dispatch modes:",
-    "  --force-worker-deploy | --skip-worker-deploy",
-    "  --force-web-deploy    | --skip-web-deploy",
     "  --force-desktop-release | --skip-desktop-release",
+    "  --force-web-deploy    | --skip-web-deploy",
+    "  --force-worker-deploy | --skip-worker-deploy",
     "  (default for each: auto, detected from git diff)",
+    "  Order: Desktop -> Web -> Worker. Use --skip-worker-deploy for the first stage of a cutover.",
+    "  Once old-client matches have ended, use --skip-desktop-release --skip-web-deploy --force-worker-deploy.",
     "",
     "Workflow and release options:",
     "  --wait-workflows / --no-wait-workflows       Wait for workflow completion (default: wait)",
@@ -77,28 +63,6 @@ function printUsage() {
   ];
 
   console.log(usage.join("\n"));
-}
-
-/**
- * @param {string} command
- * @returns {boolean}
- */
-function needsCmdProxy(command) {
-  return process.platform === "win32" && (command === "npm" || command === "npx");
-}
-
-/**
- * @param {string} value
- * @returns {string}
- */
-function quoteForCmd(value) {
-  if (value === "") {
-    return "\"\"";
-  }
-  if (/[\s"&<>|^()]/.test(value)) {
-    return `"${value.replace(/"/g, "\"\"")}"`;
-  }
-  return value;
 }
 
 /**
@@ -427,20 +391,13 @@ function parseArgs(args) {
  * }} [options]
  */
 function runCommand(command, args, options = {}) {
-  const spawnOptions = {
+  const result = spawnSync(command, args, {
     cwd: options.cwd ?? process.cwd(),
     stdio: options.capture ? "pipe" : "inherit",
     encoding: "utf8",
     shell: false,
     timeout: options.timeoutMs,
-  };
-  const result = needsCmdProxy(command)
-    ? spawnSync(
-        "cmd.exe",
-        ["/d", "/s", "/c", [command, ...args].map((entry) => quoteForCmd(entry)).join(" ")],
-        spawnOptions,
-      )
-    : spawnSync(command, args, spawnOptions);
+  });
 
   if (result.error !== undefined) {
     throw result.error;
@@ -492,7 +449,6 @@ function sleep(ms) {
 
 function ensureTooling() {
   runCommand("git", ["--version"], { capture: true });
-  runCommand("npm", ["--version"], { capture: true });
   runCommand("gh", ["--version"], { capture: true });
 }
 
@@ -607,40 +563,6 @@ function getChangedFiles(fromRef) {
     .map((line) => line.trim())
     .filter((line) => line !== "")
     .sort((left, right) => left.localeCompare(right));
-}
-
-/**
- * @param {string} version
- * @param {boolean} bumpMinSupported
- * @param {boolean} dryRun
- */
-function runVersionBump(version, bumpMinSupported, dryRun) {
-  const args = ["run", "version:bump", "--", version];
-  if (bumpMinSupported) {
-    args.push("--bump-min-supported");
-  }
-  if (dryRun) {
-    args.push("--dry-run");
-  }
-  runCommand("npm", args);
-}
-
-/**
- * @param {boolean} includeMinSupportedTargets
- */
-function stageVersionFiles(includeMinSupportedTargets) {
-  const files = includeMinSupportedTargets
-    ? [...VERSION_TARGET_FILES, ...MIN_SUPPORTED_TARGET_FILES]
-    : [...VERSION_TARGET_FILES];
-  runCommand("git", ["add", "--", ...files]);
-}
-
-function hasStagedChanges() {
-  const result = runCommand("git", ["diff", "--cached", "--quiet"], {
-    allowFailure: true,
-    capture: true,
-  });
-  return result.status !== 0;
 }
 
 /**
@@ -951,9 +873,9 @@ async function main() {
   console.log(`[info] diff base: ${fromRef}`);
   console.log(`[info] changed files in scope: ${changedFiles.length}`);
   printDecision("bump MIN_SUPPORTED_CLIENT_VERSION", bumpMinSupported);
-  printDecision("run worker deploy workflow", shouldRunWorkerDeploy);
-  printDecision("run web deploy workflow", shouldRunWebDeploy);
   printDecision("run desktop release workflow", shouldRunDesktopRelease);
+  printDecision("run web deploy workflow", shouldRunWebDeploy);
+  printDecision("run worker deploy workflow", shouldRunWorkerDeploy);
   printDecision("update release notes", options.updateReleaseNotes);
   if (options.updateReleaseNotes) {
     console.log(
@@ -961,14 +883,14 @@ async function main() {
     );
   }
 
-  runVersionBump(options.version, bumpMinSupported, options.dryRun);
-
-  if (!options.dryRun) {
-    stageVersionFiles(bumpMinSupported);
-    if (!hasStagedChanges()) {
-      throw new Error("No staged changes found after version bump. Check target version and rerun.");
-    }
-    runCommand("git", ["commit", "-m", `chore(release): bump version to v${options.version}`]);
+  const versionUpdates = await bumpVersion(options.version, { bumpMinSupported, dryRun: options.dryRun });
+  if (versionUpdates.length === 0) {
+    console.log(`[info] Already at ${options.version}; skipping version bump commit.`);
+  } else if (!options.dryRun) {
+    runCommand("git", [
+      "commit", "--only", "-m", `chore(release): bump version to v${options.version}`,
+      "--", ...versionUpdates.map(({ filePath }) => filePath),
+    ]);
   }
 
   if (options.push) {
@@ -981,23 +903,34 @@ async function main() {
 
   const workflowQueue = [
     {
-      shouldRun: shouldRunWorkerDeploy,
-      name: "Deploy infinitas-arena Worker",
+      shouldRun: shouldRunDesktopRelease,
+      name: "Release Desktop",
     },
     {
       shouldRun: shouldRunWebDeploy,
       name: "Deploy INFINITAS ARENA Web to GitHub Pages",
     },
     {
-      shouldRun: shouldRunDesktopRelease,
-      name: "Release Desktop",
+      shouldRun: shouldRunWorkerDeploy,
+      name: "Deploy infinitas-arena Worker",
+      notice: "Before deploying a higher minimum client version, confirm the new Desktop release is available and all old-client matches have ended. Use a separate Worker run when a waiting period is required.",
     },
   ];
+
+  if (workflowQueue.some((workflow) => workflow.shouldRun)) {
+    console.log(options.waitWorkflows
+      ? "[info] Wait for each selected workflow to succeed before starting the next."
+      : "[info] Dispatch in order without waiting for workflow completion.");
+  }
 
   for (const workflow of workflowQueue) {
     if (!workflow.shouldRun) {
       console.log(`[skip] ${workflow.name}`);
       continue;
+    }
+
+    if (workflow.notice) {
+      console.log(`[warning] ${workflow.notice}`);
     }
 
     if (options.dryRun) {
