@@ -90,60 +90,25 @@ pub(super) fn write_json_atomic(
     json_text: &str,
     label: &str,
 ) -> Result<(), String> {
-    let temp_path = build_sibling_path(file_path, "tmp");
+    let temp_path = build_temp_path(file_path);
     let normalized = json_text.replace("\r\n", "\n");
+    let mut file = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&temp_path)
+        .map_err(|error| format!("Failed to write temp {label} file: {error}"))?;
 
-    let write_result = (|| -> io::Result<()> {
-        let mut file = OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&temp_path)?;
-        file.write_all(normalized.as_bytes())?;
-        file.sync_all()?;
-        Ok(())
-    })();
-
+    let write_result = file.write_all(normalized.as_bytes()).and_then(|()| file.sync_all());
+    drop(file);
     if let Err(error) = write_result {
         let _ = fs::remove_file(&temp_path);
         return Err(format!("Failed to write temp {label} file: {error}"));
     }
 
-    replace_file_with_backup(&temp_path, file_path, label, rename_with_retry)
-}
-
-fn replace_file_with_backup<F>(
-    temp_path: &Path,
-    file_path: &Path,
-    label: &str,
-    mut finalize_rename: F,
-) -> Result<(), String>
-where
-    F: FnMut(&Path, &Path) -> io::Result<()>,
-{
-    let mut backup_path: Option<PathBuf> = None;
-    if file_path.exists() {
-        let candidate_backup = build_sibling_path(file_path, "bak");
-        if let Err(error) = rename_with_retry(file_path, &candidate_backup) {
-            let _ = fs::remove_file(temp_path);
-            return Err(format!("Failed to back up existing {label} file: {error}"));
-        }
-        backup_path = Some(candidate_backup);
-    }
-
-    if let Err(error) = finalize_rename(temp_path, file_path) {
-        let _ = fs::remove_file(temp_path);
-        if let Some(ref backup) = backup_path {
-            if let Err(rollback_error) = rename_with_retry(backup, file_path) {
-                return Err(format!(
-                    "Failed to finalize {label} file: {error} (rollback failed: {rollback_error})"
-                ));
-            }
-        }
+    // One same-directory rename keeps the previous result in place until replacement succeeds.
+    if let Err(error) = rename_with_retry(&temp_path, file_path) {
+        let _ = fs::remove_file(&temp_path);
         return Err(format!("Failed to finalize {label} file: {error}"));
-    }
-
-    if let Some(backup) = backup_path {
-        let _ = fs::remove_file(&backup);
     }
 
     Ok(())
@@ -155,28 +120,20 @@ fn is_transient_lock_error(error: &io::Error) -> bool {
 }
 
 fn rename_with_retry(from: &Path, to: &Path) -> io::Result<()> {
-    let mut last_error: Option<io::Error> = None;
-    for attempt in 0..REPLACE_RETRY_ATTEMPTS {
+    for attempt in 1..REPLACE_RETRY_ATTEMPTS {
         match fs::rename(from, to) {
             Ok(()) => return Ok(()),
-            Err(error) if is_transient_lock_error(&error) && attempt + 1 < REPLACE_RETRY_ATTEMPTS => {
-                last_error = Some(error);
-                thread::sleep(Duration::from_millis(
-                    REPLACE_RETRY_DELAY_MS * (attempt as u64 + 1),
-                ));
+            Err(error) if is_transient_lock_error(&error) => {
+                thread::sleep(Duration::from_millis(REPLACE_RETRY_DELAY_MS * attempt as u64));
             }
             Err(error) => return Err(error),
         }
     }
 
-    Err(last_error.unwrap_or_else(|| io::Error::new(io::ErrorKind::Other, "rename failed")))
+    fs::rename(from, to)
 }
 
-fn build_sibling_path(file_path: &Path, suffix: &str) -> PathBuf {
-    let file_name = file_path
-        .file_name()
-        .and_then(|value| value.to_str())
-        .unwrap_or("result.json");
+fn build_temp_path(file_path: &Path) -> PathBuf {
     let seq = ATOMIC_WRITE_SEQ.fetch_add(1, Ordering::Relaxed);
     let timestamp = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -184,14 +141,14 @@ fn build_sibling_path(file_path: &Path, suffix: &str) -> PathBuf {
         .unwrap_or(0);
 
     file_path.with_file_name(format!(
-        "{file_name}.{suffix}.{}.{timestamp}.{seq}",
+        ".result-{}-{timestamp}-{seq}.tmp",
         std::process::id()
     ))
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{is_transient_lock_error, replace_file_with_backup, write_json_atomic};
+    use super::{is_transient_lock_error, write_json_atomic};
     use std::{
         fs,
         io,
@@ -231,26 +188,39 @@ mod tests {
         fs::remove_dir_all(dir).unwrap();
     }
 
+    #[cfg(windows)]
     #[test]
-    fn replace_file_with_backup_restores_original_on_finalize_failure() {
-        let dir = make_temp_dir("rollback");
+    fn write_json_atomic_keeps_existing_file_while_windows_denies_replacement() {
+        use std::os::windows::fs::OpenOptionsExt;
+
+        const FILE_SHARE_READ: u32 = 1;
+        let dir = make_temp_dir("locked");
         let target = dir.join("room-1.json");
-        let temp = dir.join("room-1.json.tmp");
         fs::write(&target, "{\"v\":1}\n").unwrap();
-        fs::write(&temp, "{\"v\":2}\n").unwrap();
+        let locked_file = fs::OpenOptions::new()
+            .read(true)
+            .share_mode(FILE_SHARE_READ)
+            .open(&target)
+            .unwrap();
 
-        let result = replace_file_with_backup(&temp, &target, "result", |_from, _to| {
-            Err(io::Error::new(io::ErrorKind::PermissionDenied, "simulated lock"))
-        });
-
-        assert!(result.is_err());
+        let error = write_json_atomic(&target, "{\"v\":2}\n", "result").unwrap_err();
+        assert!(error.starts_with("Failed to finalize result file: "));
         assert_eq!(fs::read_to_string(&target).unwrap(), "{\"v\":1}\n");
-        let entries: Vec<_> = fs::read_dir(&dir)
-            .unwrap()
-            .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
-            .collect();
-        assert_eq!(entries, vec!["room-1.json".to_string()]);
+        assert_eq!(fs::read_dir(&dir).unwrap().count(), 1);
 
+        drop(locked_file);
+        write_json_atomic(&target, "{\"v\":2}\n", "result").unwrap();
+        assert_eq!(fs::read_to_string(&target).unwrap(), "{\"v\":2}\n");
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn write_json_atomic_accepts_long_result_file_names() {
+        let dir = make_temp_dir("long-name");
+        let target = dir.join(format!("{}.json", "a".repeat(230)));
+
+        write_json_atomic(&target, "{\"v\":1}\n", "result").unwrap();
+        assert_eq!(fs::read_to_string(&target).unwrap(), "{\"v\":1}\n");
         fs::remove_dir_all(dir).unwrap();
     }
 
