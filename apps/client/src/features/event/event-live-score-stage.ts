@@ -22,7 +22,7 @@ export interface EventLiveCardScore {
   rank: number | null;
   score: number | null;
   gap: number | null;
-  fill: number;
+  fill: number | null;
 }
 
 export function eventLiveRank(rank: number): string {
@@ -61,34 +61,40 @@ export function buildEventLiveScoreStage(
       : state === "live" || state === "finished-pending" ? sample?.[metric] ?? null : null;
     return { player, reading, sample, state, score };
   });
-  const self = cards.find(({ player, state }) => player.player_id === selfId && state === "live");
+  const self = cards.find(({ player }) => player.player_id === selfId);
+  if (self?.state === "waiting" && self.player.round_status === "PENDING") {
+    return cards.map(({ player, state }) => ({
+      player, live: { state, score: null, rank: null, gap: null, fill: null },
+    }));
+  }
+
   const ranked = cards.map(card => {
-    let rankValue = card.score;
-    // Express each opponent's interpolated lead over the local player on a common scale.
-    if (self?.sample && self.reading && card !== self && card.state === "live" && card.sample && card.reading) {
-      const compareAt = Math.min(self.sample.elapsed_ms, card.sample.elapsed_ms);
-      const mine = liveScoreAt(self.reading.timeline, compareAt, winMetric);
-      const theirs = liveScoreAt(card.reading.timeline, compareAt, winMetric);
-      if (mine !== null && theirs !== null) rankValue = Math.round(self.sample[metric] + theirs - mine);
+    const timeline = card.reading?.timeline;
+    const latest = card.state === "confirmed" ? timeline?.samples.at(-1) : card.sample;
+    let score = card.score;
+    if (self?.state === "live" && self.sample && card !== self && score !== null && timeline && latest) {
+      const elapsedMs = Math.min(self.sample.elapsed_ms, latest.elapsed_ms);
+      const atSameTime = liveScoreAt(timeline, elapsedMs, winMetric);
+      score = atSameTime === null ? null : Math.round(atSameTime);
     }
-    return { ...card, rankValue };
+    return { ...card, score, hideTrack: card.score !== null && score === null };
   }).sort((left, right) => {
-    if (left.rankValue === null) return Number(right.rankValue !== null);
-    if (right.rankValue === null) return -1;
-    return isBp ? left.rankValue - right.rankValue : right.rankValue - left.rankValue;
+    if (left.score === null) return Number(right.score !== null);
+    if (right.score === null) return -1;
+    return isBp ? left.score - right.score : right.score - left.score;
   });
 
-  const largest = Math.max(0, ...cards.map(({ score }) => score ?? 0));
+  const largest = Math.max(0, ...ranked.map(({ score }) => score ?? 0));
   const notes = cards.find(({ score, reading }) => score !== null && reading?.entry.notes)?.reading?.entry.notes;
   const ceiling = isBp ? liveBpCeiling(largest) : notes ? 2 * notes : Math.max(1, Math.ceil(largest * 1.15));
-  const top = ranked[0]?.rankValue ?? 0;
-  return ranked.map(({ player, state, score, rankValue }) => ({
+  const top = ranked[0]?.score ?? 0;
+  return ranked.map(({ player, state, score, hideTrack }) => ({
     player,
     live: {
       state, score,
-      rank: rankValue === null ? null : ranked.findIndex(card => card.rankValue === rankValue) + 1,
-      gap: rankValue === null ? null : rankValue - top,
-      fill: score === null ? 0 : Math.max(0, Math.min(1, isBp ? 1 - score / ceiling : score / ceiling)),
+      rank: score === null ? null : ranked.findIndex(card => card.score === score) + 1,
+      gap: score === null ? null : score - top,
+      fill: hideTrack ? null : score === null ? 0 : Math.max(0, Math.min(1, isBp ? 1 - score / ceiling : score / ceiling)),
     },
   }));
 }

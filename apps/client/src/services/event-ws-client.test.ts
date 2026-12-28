@@ -130,7 +130,23 @@ test("event store sends ephemeral live frames and accepts only current, well-for
   assert.equal(eventRoomStore.getState().resultRounds, results);
   assert.deepEqual(eventRoomStore.getState().snapshot?.latest_result, active.latest_result);
 
-  const next = { ...active, revision: active.revision + 1, phase: "PICKING", round_phase: null, current_round_id: null } satisfies EventRoomSnapshot;
+  const latest = { ...entry, elapsed_ms: 2_750, ex_score: 555, updated_at_ms: 14_000 };
+  receive("EVENT_LIVE_SCORE_SNAPSHOT", { ...aggregate, server_time_ms: 14_000, entries: [latest] });
+  const submitted = {
+    ...active, revision: active.revision + 1,
+    participants: active.participants.map(player => player.player_id === playerId ? { ...player, round_status: "SUBMITTED" } : player),
+  } satisfies EventRoomSnapshot;
+  receive("EVENT_STATE", { event_room_snapshot: submitted });
+  receive("EVENT_LIVE_SCORE_SNAPSHOT", { ...aggregate, server_time_ms: 15_000, entries: [] });
+  assert.deepEqual(eventRoomStore.getState().liveScores.get(playerId)?.timeline.samples.map(sample => sample.ex_score), [333, 555]);
+
+  const confirmed = { ...latest, ex_score: 999, active: false, valid: true, confirmed: true, updated_at_ms: 16_000 };
+  receive("EVENT_LIVE_SCORE_SNAPSHOT", { ...aggregate, server_time_ms: 16_000, entries: [confirmed] });
+  const reading = eventRoomStore.getState().liveScores.get(playerId);
+  assert.equal(reading?.entry.ex_score, 999);
+  assert.deepEqual(reading?.timeline.samples.map(sample => sample.ex_score), [333, 555]);
+
+  const next = { ...submitted, revision: submitted.revision + 1, phase: "PICKING", round_phase: null, current_round_id: null } satisfies EventRoomSnapshot;
   receive("EVENT_STATE", { event_room_snapshot: next });
   receive("EVENT_LIVE_SCORE_SNAPSHOT", aggregate);
   assert.equal(eventRoomStore.getState().liveScores.size, 0);
