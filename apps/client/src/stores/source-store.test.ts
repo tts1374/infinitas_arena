@@ -349,6 +349,20 @@ for (const mode of ["NORMAL", "CASUAL", "TOURNAMENT"] as const) {
         });
         search = () => charts([chart]);
       } else {
+        if (mode === "CASUAL") {
+          await t.test("HOST_EVENT relays a valid terminal score with no play ID", async () => {
+            await play();
+            eventLive.mock.resetCalls();
+            await livePlay({ ex_score: 740, bp: 5 });
+            await flush();
+            await livePlay({ active: false, valid: true, ex_score: 918, bp: 7, observed_at_ms: 1_800, music: null }, null);
+            assert.deepEqual(eventLive.mock.calls.map(({ arguments: [sample] }) => sample), [
+              { elapsed_ms: 0, ex_score: 740, bp: 5, notes_judged: 1 },
+              { elapsed_ms: 800, ex_score: 918, bp: 7, notes_judged: 1, active: false, valid: true },
+            ]);
+          });
+        }
+
         for (const finish of ["invalid terminal", "init screen"]) {
           await play();
           eventLive.mock.resetCalls();

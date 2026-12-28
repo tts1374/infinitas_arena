@@ -283,7 +283,7 @@ function handleDakenApiPlay(update: DakenApiPlayUpdate): void {
   const play = dakenApiPlay;
   const eventParticipation = isEventParticipation();
   const finished = data.active === false && data.valid === true;
-  const terminalWithoutId = id === null && (eventParticipation ? data.active === false && data.valid === false : finished);
+  const terminalWithoutId = id === null && (eventParticipation ? data.active === false : finished);
   const round = currentDakenCounterV3RoundContext();
   if (play?.session !== session || (play.id !== id && !terminalWithoutId) ||
       play.liveConnection !== update.connection || !round || round.identity !== play.round) return;
