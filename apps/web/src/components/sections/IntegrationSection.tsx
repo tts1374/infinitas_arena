@@ -13,7 +13,7 @@ export const IntegrationSection: FC = () => (
         </div>
         <h3 className="mb-2 text-lg font-bold">打鍵カウンタv3</h3>
         <p className="mb-4 text-sm leading-relaxed text-gray-400">
-          ローカル API v1 で INFINITAS のリザルトを受け取り、EX SCORE と BP を対戦に反映します。
+          ローカル API v1 で INFINITAS のスコアとリザルトを自動連携します。プレー中も EX SCORE や BP を対戦画面で確認できます。
         </p>
         <a
           href="https://github.com/dj-kata/inf_daken_counter_obsw/releases/tag/3.10.0pre"
