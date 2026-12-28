@@ -1,4 +1,4 @@
-use std::{fs, path::{Path, PathBuf}};
+use std::{fs, path::Path};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager};
 
@@ -39,15 +39,7 @@ fn build_event_result_file_name(event_id: &str) -> String {
 }
 
 fn write_json_atomic(file_path: &Path, json_text: &str) -> Result<(), String> {
-    let temp_path: PathBuf = file_path.with_extension("json.tmp");
-    fs::write(&temp_path, json_text.replace("\r\n", "\n").as_bytes())
-        .map_err(|error| format!("Failed to write temp event result file: {error}"))?;
-    if file_path.exists() {
-        fs::remove_file(file_path).map_err(|error| format!("Failed to replace event result file: {error}"))?;
-    }
-    fs::rename(&temp_path, file_path)
-        .map_err(|error| format!("Failed to finalize event result file: {error}"))?;
-    Ok(())
+    super::local_result::write_json_atomic(file_path, json_text, "event result")
 }
 
 #[cfg(test)]
