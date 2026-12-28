@@ -1,9 +1,27 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { emit } from "@tauri-apps/api/event";
+import { mockIPC } from "@tauri-apps/api/mocks";
 import type { ServerMessagePayloadMap } from "@infinitas/shared";
 import { getVisualScenario } from "../dev/visual-scenarios";
+import { buildLiveScoreStage } from "../features/room/live-score-stage";
+import type { DakenApiPlayUpdate, DakenApiScreenUpdate, DakenApiStatus } from "../services/daken-api";
 import { activateParticipationMode, clearParticipationMode } from "../services/participation-mode";
 import { roomStore, selectLiveScoreComparison, type RoomConnectionSettings } from "./room-store";
+import { sourceStore } from "./source-store";
+
+class FakeWebSocket extends EventTarget {
+  static OPEN = 1;
+  static latest: FakeWebSocket;
+  readyState = 1;
+  sent: Array<{ type: string; payload: unknown }> = [];
+  constructor() {
+    super();
+    FakeWebSocket.latest = this;
+  }
+  send(raw: string) { this.sent.push(JSON.parse(raw)); }
+  close() { this.readyState = 3; }
+}
 
 test("連携ツールから提出できないときは対戦中だけ SKIP を案内する", (t) => {
   const previous = roomStore.getState();
@@ -64,18 +82,6 @@ test("live scores refresh while elapsed time advances, stop at expiry and retain
     players: current.players.map((player) => ({ ...player, connected: true })),
     current_round: { ...current.current_round!, round_index: 0, confirmed: [] },
   };
-  class FakeWebSocket extends EventTarget {
-    static OPEN = 1;
-    static latest: FakeWebSocket;
-    readyState = 1;
-    sent: Array<{ type: string; payload: unknown }> = [];
-    constructor() {
-      super();
-      FakeWebSocket.latest = this;
-    }
-    send(raw: string) { this.sent.push(JSON.parse(raw)); }
-    close() { this.readyState = 3; }
-  }
   Object.defineProperty(globalThis, "WebSocket", { configurable: true, writable: true, value: FakeWebSocket });
   t.after(() => {
     clearParticipationMode("HOST_EVENT");
@@ -158,3 +164,123 @@ test("live scores refresh while elapsed time advances, stop at expiry and retain
   assert.equal(roomStore.publishLocalLiveScore(mine), false);
   assert.equal(roomStore.getState().liveScoreTimelines.size, 0);
 });
+
+for (const finish of ["result screen", "terminal frame"] as const) {
+  test(`a new play replaces the scores kept after the ${finish} for the sender and recipients`, async (t) => {
+    const previous = roomStore.getState();
+    const previousSource = sourceStore.getState();
+    const oldWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
+    const originalSocket = globalThis.WebSocket;
+    Object.defineProperty(globalThis, "WebSocket", { configurable: true, writable: true, value: FakeWebSocket });
+    Object.defineProperty(globalThis, "window", { value: { crypto: globalThis.crypto }, configurable: true });
+    t.after(async () => {
+      sourceStore.detach();
+      await new Promise<void>(resolve => setImmediate(resolve));
+      roomStore.leaveRoom();
+      roomStore.setState(previous);
+      sourceStore.setState(previousSource);
+      Object.defineProperty(globalThis, "WebSocket", { configurable: true, writable: true, value: originalSocket });
+      if (oldWindow) Object.defineProperty(globalThis, "window", oldWindow);
+      else Reflect.deleteProperty(globalThis, "window");
+    });
+
+    const scenario = getVisualScenario("arena-playing")!;
+    const current = scenario.room.snapshot;
+    const { host_player_id: playerId } = current;
+    const opponentId = current.players.find(player => player.player_id !== playerId)!.player_id;
+    const snapshot = {
+      ...current, generation: 1,
+      players: current.players.map(player => ({ ...player, connected: true })),
+      current_round: { ...current.current_round!, round_index: 0, confirmed: [] },
+    };
+    const settings = { ...scenario.settings, playerId, displayName: "TEST", apiBaseUrl: "http://localhost:1420" };
+    let nowMs = 100;
+    t.mock.method(performance, "now", () => nowMs);
+    let revision = "";
+    const connection = 1;
+    mockIPC((command, args) => {
+      if (command === "configure_daken_api") revision = (args as { revision: string }).revision;
+    }, { shouldMockEvents: true });
+    assert.equal(roomStore.connect({ roomId: snapshot.room_id }, settings), true);
+    const socket = FakeWebSocket.latest;
+    function receive(type: string, payload: unknown) {
+      socket.dispatchEvent(new MessageEvent("message", { data: JSON.stringify({
+        type, payload, room_id: snapshot.room_id, server_time: new Date().toISOString(), server_msg_id: "test",
+      }) }));
+    }
+    socket.dispatchEvent(new Event("open"));
+    receive("ROOM_JOIN_ACCEPTED", { room_state_snapshot: snapshot, live_score_supported: true });
+    await sourceStore.start(settings);
+    await new Promise<void>(resolve => setImmediate(resolve));
+    assert.ok(revision);
+    await emit<DakenApiStatus>("daken-api-status", { revision, connection, connected: true });
+
+    let relayed = 0;
+    function relayLiveScores() {
+      for (const { type, payload } of socket.sent.slice(relayed)) {
+        if (type === "LIVE_SCORE_UPDATE") receive("LIVE_SCORE_UPDATED", { ...payload as object, player_id: opponentId });
+      }
+      relayed = socket.sent.length;
+    }
+    function screen(mode: string, id: string | null, capture_ready = true) {
+      return emit<DakenApiScreenUpdate>("daken-api-screen", {
+        revision, connection, snapshot: false,
+        envelope: { session_id: "session", play_id: id, data: { mode, capture_ready } },
+      });
+    }
+    function playScore(id: string | null, elapsedMs: number, exScore: number, active = true) {
+      return emit<DakenApiPlayUpdate>("daken-api-play", {
+        revision, connection, firstNoteAtMs: 1_000,
+        envelope: { session_id: "session", play_id: id, timestamp_ms: 1_000 + elapsedMs,
+          data: { active, valid: true, observed_at_ms: 1_000 + elapsedMs, ex_score: exScore, bp: 0, judge: null } },
+      });
+    }
+    const timelines = () => [playerId, opponentId].map(id => roomStore.getState().liveScoreTimelines.get(id));
+
+    await screen("play", "first");
+    await playScore("first", 0, 2);
+    nowMs += 750;
+    await playScore("first", 750, 80);
+    if (finish === "terminal frame") await playScore("first", 800, 90, false);
+    await screen("unknown", null, false);
+    await screen("result", null);
+    relayLiveScores();
+    const expectedFinish = finish === "terminal frame" ? 90 : 80;
+    assert.deepEqual(timelines().map(timeline => [timeline?.status, timeline?.samples.at(-1)?.ex_score]),
+      Array(2).fill(["finished-pending", expectedFinish]));
+    if (finish === "result screen") {
+      await playScore(null, 800, 90, false);
+      relayLiveScores();
+      assert.deepEqual(timelines().map(timeline => timeline?.samples.at(-1)?.ex_score), [90, 90]);
+    }
+    const stop = {
+      player_id: opponentId, round_index: 0, generation: 1, elapsed_ms: 800,
+      ex_score: 90, bp: 0, active: false, valid: false,
+    };
+    receive("LIVE_SCORE_UPDATED", stop);
+    receive("LIVE_SCORE_UPDATED", { ...stop, new_play: true });
+    receive("LIVE_SCORE_UPDATED", { ...stop, active: true, valid: true, new_play: true, generation: 2 });
+    assert.deepEqual(timelines().map(timeline => [timeline?.status, timeline?.samples.at(-1)?.ex_score]),
+      Array(2).fill(["finished-pending", 90]));
+
+    await screen("play", "replay");
+    await playScore("replay", 0, 4);
+    relayLiveScores();
+    assert.deepEqual(timelines().map(timeline => [timeline?.status, timeline?.samples.map(sample => sample.ex_score)]),
+      Array(2).fill(["live", [4]]), "the previous play's samples cannot be joined to the replay");
+    const stage = buildLiveScoreStage(snapshot.players, [], roomStore.getState().liveScoreTimelines, playerId, "SCORE", null, nowMs);
+    assert.deepEqual([playerId, opponentId].map(id => stage.columns.find(column => column.id === id)?.score), [4, 4]);
+    nowMs += 750;
+    await playScore("replay", 750, 20);
+    relayLiveScores();
+    assert.deepEqual(timelines().map(timeline => timeline?.samples.map(sample => sample.ex_score)), [[4, 20], [4, 20]]);
+    if (finish === "result screen") {
+      await screen("play", "terminal-only");
+      await playScore("terminal-only", 100, 6, false);
+      relayLiveScores();
+      assert.deepEqual(timelines().map(timeline => [timeline?.status, timeline?.samples.map(sample => sample.ex_score)]),
+        Array(2).fill(["finished-pending", [6]]));
+    }
+    assert.equal(socket.sent.some(message => message.type === "RESULT_SUBMIT"), false);
+  });
+}

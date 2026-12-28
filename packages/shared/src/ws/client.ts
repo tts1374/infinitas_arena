@@ -35,6 +35,7 @@ export interface LiveScoreUpdatePayload extends GenerationPayload {
   notes?: number;
   active?: boolean;
   valid?: boolean;
+  new_play?: true;
 }
 
 export interface ReadySetPayload extends GenerationPayload {

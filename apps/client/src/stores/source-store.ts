@@ -71,6 +71,7 @@ interface DakenApiPlaySession {
   round: string | null;
   liveConnection: number | null;
   lastLive?: ReceivedLiveScore;
+  liveScorePublished?: boolean;
   resultSeen?: boolean;
   liveChartMismatch?: boolean;
   normalChart?: NormalLiveChartCheck;
@@ -240,7 +241,7 @@ function handleDakenApiScreen(update: DakenApiScreenUpdate): void {
       !play.resultSeen && play.round !== null && play.round === currentDakenCounterV3RoundContext()?.identity) {
     play.resultSeen = true;
     if (!play.normalChart || play.normalChart.status === "matched") {
-      holdNormalLiveScore(play.lastLive);
+      holdNormalLiveScore(play, play.lastLive);
     }
   }
   if ((!data.capture_ready && eventParticipation) ||
@@ -316,20 +317,24 @@ function rejectNormalLiveChart(play: DakenApiPlaySession): void {
   if (play.lastLive) stopLocalLiveScore();
 }
 
-function holdNormalLiveScore(reading: ReceivedLiveScore | undefined): void {
+function holdNormalLiveScore(play: DakenApiPlaySession, reading: ReceivedLiveScore | undefined): void {
   if (reading && performance.now() - reading.receivedAtMs < LIVE_SCORE_EXPIRY_MS) {
     // Keep the last reading visible while the terminal frame is still in flight.
-    roomStore.publishLocalLiveScore({ ...reading.sample, active: false, valid: true });
+    sendNormalLiveScore(play, { ...reading.sample, active: false, valid: true });
   }
 }
 
 function publishNormalLiveScore(play: DakenApiPlaySession, reading: ReceivedLiveScore): void {
-  if (reading.sample.active === false) {
-    play.liveConnection = null;
-    roomStore.publishLocalLiveScore(reading.sample);
-  } else if (roomStore.publishLocalLiveScore(reading.sample)) {
+  if (reading.sample.active === false) play.liveConnection = null;
+  if (sendNormalLiveScore(play, reading.sample) && reading.sample.active !== false) {
     play.lastLive = reading;
   }
+}
+
+function sendNormalLiveScore(play: DakenApiPlaySession, sample: LiveScoreObservation): boolean {
+  if (!roomStore.publishLocalLiveScore(sample, !play.liveScorePublished)) return false;
+  play.liveScorePublished = true;
+  return true;
 }
 
 function checkNormalLiveChart(
@@ -381,7 +386,7 @@ function checkNormalLiveChart(
     if (latest?.sample.active === false) {
       publishNormalLiveScore(play, latest);
     } else if (play.resultSeen) {
-      holdNormalLiveScore(latest ?? play.lastLive);
+      holdNormalLiveScore(play, latest ?? play.lastLive);
     } else if (latest && dakenApiScreenMode === "play" && dakenApiCaptureReady === true &&
         performance.now() - latest.receivedAtMs < LIVE_SCORE_EXPIRY_MS) {
       publishNormalLiveScore(play, latest);

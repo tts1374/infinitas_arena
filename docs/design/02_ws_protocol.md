@@ -80,8 +80,9 @@
 
 ### 3.4 PLAYING（ライブスコア/提出/スキップ/強制）
 - `LIVE_SCORE_UPDATE`
-  - payload: `{ round_index: number, generation: number, elapsed_ms: number, ex_score: number, bp: number, notes_judged?: number, notes?: number, active?: boolean, valid?: boolean }`
+  - payload: `{ round_index: number, generation: number, elapsed_ms: number, ex_score: number, bp: number, notes_judged?: number, notes?: number, active?: boolean, valid?: boolean, new_play?: true }`
   - `elapsed_ms` は最初の判定の観測時刻を 0 とした経過ミリ秒。スコア、経過時間、任意の消化ノーツ数は有限非負整数。`notes` は取得できた場合の譜面総ノーツ数（正整数）。`active: false, valid: true` は曲終了時に保持された最終ライブ値、`active: false, valid: false` は取得停止を表す。`active: false` で `valid` が省略された更新も取得停止として扱う。
+  - 通常ルームでは、新しいプレーIDの最初の有効な更新に `active` と `valid: true, new_play: true` を付ける。最初の有効な更新が終了フレームの場合も同じ扱いとする。送受信 Client はこの更新で前のプレーのライブ履歴を入れ替える。追加項目を省略した更新は従来どおり同じ履歴に適用する。相手画面への反映には対応する Worker と Client が必要。
   - 通常ルームの `PLAYING` で現行ラウンド・世代と一致し、送信元が現在の参加ソケットである場合にのみ即時中継する。不正なフレームと開催に届いた `LIVE_SCORE_UPDATE` は応答せず破棄する。
   - DO は `ws.recv`、期限処理、重複排除、状態変更、Storage 書込を経ずに処理する。
 - `RESULT_SUBMIT`
@@ -138,7 +139,7 @@
 ### 4.4 PLAYING
 - `LIVE_SCORE_UPDATED`
   - payload: `LIVE_SCORE_UPDATE` と同じ項目に送信元の `player_id: string` を加える。
-  - 送信元を除く接続中のプレイヤー最大3人に、1回シリアライズした同じフレームを送る。再接続や状態取得で過去の更新を再送しない。曲終了の有効値は Client で確定結果受理またはラウンド終了まで暫定表示し、取得停止・切断・プレー中の5秒無更新では古い値を非表示にする。
+  - 送信元を除く接続中のプレイヤー最大3人に、1回シリアライズした同じフレームを送る。再接続や状態取得で過去の更新を再送しない。曲終了の有効値は Client で確定結果受理、同一ラウンドでの再プレーの最初の有効な更新、またはラウンド終了まで暫定表示する。取得停止・切断・プレー中の5秒無更新では古い値を非表示にする。
 - `ROUND_BEGIN`
   - payload: `{ round_index: number, expected_key: ExpectedKey, round_started_at: "ISO8601", soft_ttl_seconds: number }`
 - `PLAYER_ROUND_CONFIRMED`
