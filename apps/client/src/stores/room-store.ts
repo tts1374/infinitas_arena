@@ -525,15 +525,14 @@ function roomClosedDialog(reason: CloseReason): {
 
 function joinRejectDialog(reason: string, hasSnapshot: boolean): Omit<RoomDialogState, "blocking"> & { blocking?: boolean } {
   const unsupportedVersionPrefix = "CLIENT_VERSION_UNSUPPORTED:";
-  if (reason.startsWith(unsupportedVersionPrefix)) {
+  if (reason === "CLIENT_VERSION_UNSUPPORTED" || reason.startsWith(unsupportedVersionPrefix)) {
     const message = reason.slice(unsupportedVersionPrefix.length).trim();
+    const requiredVersion = /v\d+\.\d+\.\d+(?= 以上)/.exec(message)?.[0];
     return {
       title: "アップデートが必要です",
-      description:
-        message.length > 0
-          ? message
-          : "このバージョンのクライアントはサポート対象外です。最新版へアップデートしてください。",
+      description: `アプリを${requiredVersion ? `${requiredVersion}以上` : "最新版"}に更新してから、ルームへ入り直してください。`,
       code: "CLIENT_VERSION_UNSUPPORTED",
+      ...(message ? { technicalDetail: message } : {}),
     };
   }
 

@@ -458,7 +458,6 @@ export default function RoomArena({
                                 <h2 className="text-6xl font-black italic tracking-tighter text-white uppercase mt-2">MATCH FINALIZED</h2>
                             </div>
                             <div className="flex flex-col items-end">
-                                <span className="text-xs font-black text-red-500 uppercase tracking-[0.5em] mb-4">Arena Session Terminated</span>
                                 <div className="bg-white/5 p-8 rounded-3xl border border-white/10 flex items-center gap-8 backdrop-blur-xl">
                                     <div className="text-right">
                                         <p className="text-[10px] font-black text-cyan-500 uppercase tracking-widest mb-1 italic">Arena Mode</p>

@@ -127,7 +127,7 @@ async function selectAndStart(host, players, chart) {
   return host.snapshot();
 }
 
-test("CASUAL two-round protocol clients keep scores private, auto-finalize, advance, and recover Host disconnect", async (t) => {
+test("CASUAL protocol clients receive live scores separately from results, auto-finalize, advance and recover Host disconnect", async (t) => {
   const harness = createHarness(fixture.casual);
   await initialize(harness);
   const host = new ProtocolClient(harness, "host", null);
@@ -146,6 +146,15 @@ test("CASUAL two-round protocol clients keep scores private, auto-finalize, adva
   });
   await players[0].send("LIVE_SCORE_UPDATE", null);
   assert.deepEqual([host, ...players].map(({ socket }) => socket.sent.length), sentCounts);
+  assert.equal(put.mock.callCount(), 0);
+  assert.equal(setAlarm.mock.callCount(), 0);
+  await players[0].send("EVENT_LIVE_SCORE_UPDATE", {
+    round_id: snapshot.current_round_id, generation: snapshot.generation, elapsed_ms: 750, ex_score: 55_555, bp: 1,
+  });
+  for (const recipient of [host, ...players]) {
+    assert.equal(recipient.last("EVENT_LIVE_SCORE_SNAPSHOT")?.payload.entries[0].ex_score, 55_555);
+    assert.equal(JSON.stringify(recipient.snapshot()).includes("55555"), false);
+  }
   assert.equal(put.mock.callCount(), 0);
   assert.equal(setAlarm.mock.callCount(), 0);
   await players[0].action("SUBMIT", { round_id: snapshot.current_round_id, observed_key: snapshot.selected_chart.expected_key, metric_value: fixture.casual.round_metrics[0][0] });

@@ -1,6 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { StrictMode } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { WEB_LINKS } from "../lib/config";
 import { attemptOpenDeepLink, buildJoinDeepLink } from "../lib/deeplink";
 import { JoinPage } from "./Join";
 
@@ -52,6 +53,7 @@ it.each([
   expect(screen.getAllByRole("button")).toEqual([screen.getByRole("button", { name: "アプリで開く" })]);
   expect(screen.getByRole("link", { name: "ダウンロード" }).getAttribute("href")).toBe(downloadUrl);
   expect(screen.getByRole("link", { name: "トップページへ戻る" })).toBeTruthy();
+  expect(screen.getByRole("link", { name: "サポート・お問い合わせ" }).getAttribute("href")).toBe(WEB_LINKS.support);
 });
 
 it("接続できないときは再読み込みを案内し、アプリへの導線を表示する", async () => {

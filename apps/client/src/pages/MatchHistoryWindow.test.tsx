@@ -36,7 +36,7 @@ test("対戦履歴ウィンドウの見出しと今回の起動のみの案内�
 
   assert.match(markup, /<h1>Match History<\/h1>/);
   assert.match(markup, /<span>今回の起動のみ<\/span>/);
-  assert.match(markup, /この起動セッションの試合履歴はまだありません。/);
+  assert.match(markup, /今回の起動での試合履歴はまだありません。/);
 });
 
 test("対戦履歴ウィンドウは記録があっても今回の起動のみの案内とゲーム用語を表示する", () => {
@@ -46,5 +46,5 @@ test("対戦履歴ウィンドウは記録があっても今回の起動のみ�
   assert.match(markup, />BPL<\/span>/);
   assert.match(markup, />WIN 5 - 2<\/strong>/);
   assert.match(markup, /BP 5 \/ 2 pt/);
-  assert.doesNotMatch(markup, /この起動セッションの試合履歴はまだありません。/);
+  assert.doesNotMatch(markup, /今回の起動での試合履歴はまだありません。/);
 });

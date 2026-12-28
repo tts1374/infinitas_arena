@@ -1,12 +1,16 @@
 import {
   CHART_DIFFICULTIES,
+  EVENT_LIVE_SCORE_BROADCAST_INTERVAL_MS,
   HOST_EVENT_CLOSED_RETENTION_SECONDS,
   HOST_EVENT_IDEMPOTENCY_CONFLICT,
   HOST_EVENT_PROTOCOL,
   HOST_EVENT_RESULTS_PAGE_SIZE,
   LEVEL_FILTERS,
+  isEventLiveScoreUpdate,
   type ClientMessage,
   type EventJoinPayload,
+  type EventLiveScoreEntry,
+  type EventLiveScoreSnapshotPayload,
   type EventRoomAction,
   type ServerMessagePayloadMap,
   type ServerMessageType,
@@ -104,6 +108,9 @@ export class EventRoomController {
   private restoreLost = false;
   private cleanedUp = false;
   private routedRoomId = "";
+  private readonly liveScores = new Map<string, EventLiveScoreEntry>();
+  private liveScoreTimer: ReturnType<typeof setTimeout> | null = null;
+  private lastLiveScoreBroadcastAt = -Infinity;
 
   constructor(private readonly state: EventControllerState, private readonly env: WorkerEnv) {}
 
@@ -166,6 +173,10 @@ export class EventRoomController {
     }
     const message = decoded.message;
     if (message.type === "LIVE_SCORE_UPDATE") return;
+    if (message.type === "EVENT_LIVE_SCORE_UPDATE") {
+      this.receiveLiveScore(socket, message as ClientMessage<"EVENT_LIVE_SCORE_UPDATE">);
+      return;
+    }
     const session = this.sessions.get(socket) ?? (this.registerSocket(socket), this.sessions.get(socket)!);
     if (!nonEmpty(message.client_msg_id) || !nonEmpty(message.player_id) || !nonEmpty(message.room_id)) {
       return this.error(socket, "INVALID_MESSAGE", "Envelope identifiers must not be empty.");
@@ -200,6 +211,8 @@ export class EventRoomController {
     this.sessions.delete(socket);
     if (session?.playerId == null || this.active.get(session.playerId) !== socket || !this.isInitialized()) return;
     this.active.delete(session.playerId);
+    if (this.active.size === 0) this.clearLiveScores();
+    else this.removeLiveScore(session.playerId);
     const before = this.stateMachine.toPersistenceRecord();
     const result = this.stateMachine.disconnect(session.playerId, new Date());
     if (!result.changed) return;
@@ -216,6 +229,7 @@ export class EventRoomController {
     if (!this.isInitialized()) return;
     const snapshot = this.stateMachine.toSnapshot();
     if (snapshot.ended_at !== null && now.getTime() >= Date.parse(snapshot.ended_at) + HOST_EVENT_CLOSED_RETENTION_SECONDS * 1_000) {
+      this.clearLiveScores();
       await this.state.storage.delete(EVENT_ROOM_RECORD_STORAGE_KEY);
       await this.state.storage.deleteAlarm();
       for (const session of this.sessions.values()) if (session.socket.readyState === OPEN) session.socket.close(4000, "Event retention expired.");
@@ -294,6 +308,8 @@ export class EventRoomController {
     this.assignJoinedSession(session, message.player_id);
     this.send(session.socket, "EVENT_JOIN_ACCEPTED", { session_role: session.role === "HOST" ? "HOST" : "PLAYER", event_room_snapshot: this.stateMachine.toSnapshot() });
     this.broadcastState();
+    const live = this.liveScoreSnapshot(Date.now());
+    if (live && live.entries.length > 0) this.send(session.socket, "EVENT_LIVE_SCORE_SNAPSHOT", live);
   }
 
   private async action(session: Session, action: EventRoomAction): Promise<void> {
@@ -347,6 +363,105 @@ export class EventRoomController {
     try { await this.commit(before); } catch { return this.error(session.socket, "STORAGE_FAILURE", "Event action was not applied.", action.request_id); }
     this.send(session.socket, "EVENT_ACTION_ACK", { request_id: action.request_id, accepted: true, applied_revision: this.stateMachine.getRevision() });
     this.broadcastState();
+    if (action.action === "LEAVE" || action.action === "SKIP") this.removeLiveScore(playerId);
+    if (action.action === "KICK") this.removeLiveScore(action.target_player_id);
+    if (action.action === "SUBMIT") this.confirmLiveScore(playerId, action, snapshot.settings.win_metric, now.getTime());
+  }
+
+  private receiveLiveScore(socket: WebSocket, message: ClientMessage<"EVENT_LIVE_SCORE_UPDATE">): void {
+    const { player_id, room_id, payload } = message;
+    const now = Date.now();
+    if (!this.ownsRoom() || !this.isInitialized() || this.restoreLost ||
+        room_id !== this.routedRoomId || !nonEmpty(message.client_msg_id) ||
+        socket.readyState !== OPEN || this.active.get(player_id) !== socket ||
+        this.sessions.get(socket)?.playerId !== player_id || !isEventLiveScoreUpdate(payload)) return;
+    const round = this.stateMachine.getLiveScoreRound(now);
+    if (!round || payload.round_id !== round.round_id || payload.generation !== round.generation ||
+        this.stateMachine.getLiveScorePlayerStatus(player_id) !== "PENDING") return;
+    const { elapsed_ms, ex_score, bp, notes_judged, notes, active, valid } = payload;
+    this.liveScores.set(player_id, {
+      player_id, elapsed_ms, ex_score, bp, updated_at_ms: now,
+      ...(notes_judged === undefined ? {} : { notes_judged }),
+      ...(notes === undefined ? {} : { notes }),
+      ...(active === undefined ? {} : { active }),
+      ...(valid === undefined ? {} : { valid }),
+    });
+    this.scheduleLiveScores();
+  }
+
+  private confirmLiveScore(
+    playerId: string, action: Extract<EventRoomAction, { action: "SUBMIT" }>,
+    metric: "SCORE" | "MISSCOUNT", now: number,
+  ): void {
+    const round = this.stateMachine.getLiveScoreRound(now);
+    if (round?.round_id !== action.round_id || round.generation !== action.generation) return;
+    if (this.stateMachine.getLiveScorePlayerStatus(playerId) !== "SUBMITTED") return;
+    if (!Number.isSafeInteger(action.metric_value)) {
+      this.removeLiveScore(playerId);
+      return;
+    }
+    const { score, misscount } = action.source_meta ?? {};
+    const previous = this.liveScores.get(playerId);
+    this.liveScores.set(playerId, {
+      player_id: playerId,
+      elapsed_ms: previous?.elapsed_ms ?? 0,
+      ex_score: metric === "SCORE" ? action.metric_value : typeof score === "number" && Number.isSafeInteger(score) && score >= 0 ? score : 0,
+      bp: metric === "MISSCOUNT" ? action.metric_value : typeof misscount === "number" && Number.isSafeInteger(misscount) && misscount >= 0 ? misscount : 0,
+      ...(previous?.notes_judged === undefined ? {} : { notes_judged: previous.notes_judged }),
+      ...(previous?.notes === undefined ? {} : { notes: previous.notes }),
+      active: false, valid: true, confirmed: true, updated_at_ms: now,
+    });
+    this.scheduleLiveScores();
+  }
+
+  private liveScoreSnapshot(now: number): EventLiveScoreSnapshotPayload | null {
+    const round = this.stateMachine.getLiveScoreRound(now);
+    if (!round) return null;
+    const entries = [...this.liveScores.values()].filter(({ player_id, confirmed }) =>
+      this.stateMachine.getLiveScorePlayerStatus(player_id) === (confirmed ? "SUBMITTED" : "PENDING"));
+    return { ...round, server_time_ms: now, entries };
+  }
+
+  private scheduleLiveScores(): void {
+    const now = Date.now();
+    if (this.liveScoreTimer !== null || this.liveScores.size === 0 || this.active.size === 0) return;
+    if (!this.stateMachine.getLiveScoreRound(now)) {
+      this.clearLiveScores();
+      return;
+    }
+    const remaining = this.lastLiveScoreBroadcastAt + EVENT_LIVE_SCORE_BROADCAST_INTERVAL_MS - now;
+    if (remaining > 0) {
+      this.liveScoreTimer = setTimeout(() => {
+        this.liveScoreTimer = null;
+        this.scheduleLiveScores();
+      }, remaining);
+      return;
+    }
+    const payload = this.liveScoreSnapshot(now);
+    if (!payload) return;
+    this.lastLiveScoreBroadcastAt = now;
+    const text = JSON.stringify(createServerEnvelope(this.routedRoomId, "EVENT_LIVE_SCORE_SNAPSHOT", payload));
+    for (const [playerId, socket] of this.active) {
+      if (socket.readyState !== OPEN || !this.stateMachine.canReceiveLiveScores(playerId)) continue;
+      try { socket.send(text); } catch { /* A closing socket cannot block other recipients. */ }
+    }
+  }
+
+  private cancelLiveScoreTimer(): void {
+    if (this.liveScoreTimer !== null) clearTimeout(this.liveScoreTimer);
+    this.liveScoreTimer = null;
+  }
+
+  private removeLiveScore(playerId: string): void {
+    const wasScheduled = this.liveScoreTimer !== null;
+    this.cancelLiveScoreTimer();
+    this.liveScores.delete(playerId);
+    if (wasScheduled) this.scheduleLiveScores();
+  }
+
+  private clearLiveScores(): void {
+    this.cancelLiveScoreTimer();
+    this.liveScores.clear();
   }
 
   private sendResults(socket: WebSocket, cursor?: string, rawLimit?: number): void {
@@ -426,5 +541,12 @@ export class EventRoomController {
   private replaceSocket(session: Session): void { const old = session.playerId === null ? undefined : this.active.get(session.playerId); this.active.set(session.playerId!, session.socket); if (old !== undefined && old !== session.socket) { const prior = this.sessions.get(old); if (prior !== undefined) { prior.playerId = null; prior.role = null; this.writeAttachment(prior); } if (old.readyState === OPEN) old.close(4002, "Replaced by a new connection."); } }
   private send<T extends ServerMessageType>(socket: WebSocket, type: T, payload: ServerMessagePayloadMap[T]): void { if (socket.readyState === OPEN) socket.send(JSON.stringify(createServerEnvelope(this.roomId(), type, payload))); }
   private error(socket: WebSocket, code: string, message: string, requestId?: string): void { this.send(socket, "EVENT_ERROR", { code, message, ...(requestId === undefined ? {} : { request_id: requestId }) }); }
-  private broadcastState(): void { if (!this.isInitialized()) return; const payload = { event_room_snapshot: this.stateMachine.toSnapshot() }; for (const session of this.sessions.values()) if (session.playerId !== null && this.active.get(session.playerId) === session.socket) this.send(session.socket, "EVENT_STATE", payload); }
+  private broadcastState(): void {
+    if (!this.isInitialized()) return;
+    if (!this.stateMachine.getLiveScoreRound(Date.now())) this.clearLiveScores();
+    const payload = { event_room_snapshot: this.stateMachine.toSnapshot() };
+    for (const session of this.sessions.values()) {
+      if (session.playerId !== null && this.active.get(session.playerId) === session.socket) this.send(session.socket, "EVENT_STATE", payload);
+    }
+  }
 }

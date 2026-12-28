@@ -612,6 +612,25 @@ export class EventRoomState {
     return this.currentRoundId;
   }
 
+  getLiveScoreRound(nowMs: number): { round_id: string; generation: number } | null {
+    if (this.phase !== "PLAYING" || this.roundPhase !== "ACTIVE" || this.currentRoundId === null ||
+        (this.hostDisconnectDeadline !== null && nowMs >= Date.parse(this.hostDisconnectDeadline))) return null;
+    return { round_id: this.currentRoundId, generation: this.generation };
+  }
+
+  getLiveScorePlayerStatus(playerId: string): "PENDING" | "SUBMITTED" | null {
+    const round = this.currentRound();
+    const participant = this.participants.get(playerId);
+    if (round === null || !round.eligible_player_ids.includes(playerId) || !round.playing_player_ids.includes(playerId) ||
+        participant?.connection_state !== "CONNECTED" || participant.pending_next) return null;
+    const submission = round.submissions[playerId];
+    return submission === undefined ? "PENDING" : submission.status === "SUBMITTED" ? "SUBMITTED" : null;
+  }
+
+  canReceiveLiveScores(playerId: string): boolean {
+    return playerId === this.hostPlayerId ? this.hostConnected : this.participants.get(playerId)?.connection_state === "CONNECTED";
+  }
+
   getNextAlarmAt(): Date | null {
     const deadline = this.hostEverConnected ? this.hostDisconnectDeadline : this.hostInitialConnectDeadline;
     return deadline === null ? null : new Date(deadline);

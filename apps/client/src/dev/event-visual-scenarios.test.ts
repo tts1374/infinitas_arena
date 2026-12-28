@@ -3,7 +3,7 @@ import test from "node:test";
 import { EVENT_VISUAL_SCENARIO_IDS, getEventVisualScenario } from "./event-visual-scenarios";
 
 test("event visual evidence fixtures cover V8 edge states", () => {
-  assert.deepEqual(EVENT_VISUAL_SCENARIO_IDS.slice(8), ["event-zero-host", "event-twenty-source", "event-disconnected-round-result", "event-tie-absence-final", "event-casual-final-mobile"]);
+  assert.deepEqual(EVENT_VISUAL_SCENARIO_IDS.slice(8, 13), ["event-zero-host", "event-twenty-source", "event-disconnected-round-result", "event-tie-absence-final", "event-casual-final-mobile"]);
   assert.equal(getEventVisualScenario("event-zero-host")?.state.snapshot?.participants.length, 0);
   assert.equal(getEventVisualScenario("event-twenty-source")?.state.snapshot?.participants.length, 20);
   const disconnected = getEventVisualScenario("event-disconnected-round-result")?.state.snapshot;

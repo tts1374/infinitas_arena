@@ -24,6 +24,7 @@ for (const mode of ["NORMAL", "CASUAL", "TOURNAMENT"] as const) {
 
     const submitted: { key: unknown; meta: unknown }[] = [];
     const live = t.mock.method(roomStore, "publishLocalLiveScore", () => true);
+    const eventLive = t.mock.method(eventRoomStore, "publishLocalLiveScore", () => true);
     t.mock.method(roomStore, "submitResult", (input: Parameters<typeof roomStore.submitResult>[0]) => {
       submitted.push({ key: input.observed_key, meta: input.source_meta });
       return true;
@@ -48,6 +49,7 @@ for (const mode of ["NORMAL", "CASUAL", "TOURNAMENT"] as const) {
       phase: "PLAYING", round_phase: "ACTIVE", event_id: "event", current_round_id: "round-1",
       selected_chart: { chart_key: "song", expected_key: expected, display: { title: "Song", level: 12 } },
       current_playing_player_ids: ["player"],
+      current_eligible_player_ids: ["player"],
       participants: [{ player_id: "player", display_name: "PLAYER", connection_state: "CONNECTED", pending_next: false, round_status: "PENDING" }],
     } satisfies EventRoomSnapshot;
     function setRound(index: number) {
@@ -87,7 +89,8 @@ for (const mode of ["NORMAL", "CASUAL", "TOURNAMENT"] as const) {
         revision, connection, firstNoteAtMs: 1_000,
         envelope: { session_id: session, play_id: currentPlay, timestamp_ms: 1_100,
           data: { active: true, valid: true, observed_at_ms: 1_000, ex_score: 2, bp: 0,
-            judge: { pg: 1, gr: 0, gd: 0, bd: 0, pr: 0 }, ...data },
+            judge: { pg: 1, gr: 0, gd: 0, bd: 0, pr: 0 },
+            ...(mode === "NORMAL" ? {} : { music: { title: "Song", style: "SP", difficulty: "ANOTHER", level: 12 } }), ...data },
         },
       });
     }
@@ -129,13 +132,16 @@ for (const mode of ["NORMAL", "CASUAL", "TOURNAMENT"] as const) {
       await play(true);
       await livePlay();
       assert.equal(live.mock.calls.some(({ arguments: [sample] }) => sample !== null), false);
+      assert.equal(eventLive.mock.calls.some(({ arguments: [sample] }) => sample !== null), false);
       await result({ snapshot: true });
       await result();
       await flush();
       assert.equal(submitted.length, 0, "snapshot cannot establish a new play");
       await play();
       live.mock.resetCalls();
+      eventLive.mock.resetCalls();
       await livePlay();
+      await flush();
       await livePlay({ valid: false });
       await emit("daken-api-screen", { revision, connection, snapshot: false, envelope: {
         session_id: session, play_id: currentPlay, data: { mode: "result", capture_ready: true },
@@ -145,6 +151,14 @@ for (const mode of ["NORMAL", "CASUAL", "TOURNAMENT"] as const) {
         ? [{ elapsed_ms: 0, ex_score: 2, bp: 0, notes_judged: 1 }, null,
           { elapsed_ms: 7_000, ex_score: 3_102, bp: 7, notes_judged: 1, active: false, valid: true }]
         : []);
+      assert.deepEqual(eventLive.mock.calls.map(({ arguments: [sample] }) => sample), mode === "NORMAL" ? []
+        : [{ elapsed_ms: 0, ex_score: 2, bp: 0, notes_judged: 1 }, null,
+          { elapsed_ms: 7_000, ex_score: 3_102, bp: 7, notes_judged: 1, active: false, valid: true }]);
+      if (mode !== "NORMAL") {
+        eventLive.mock.resetCalls();
+        await livePlay();
+        assert.equal(eventLive.mock.callCount(), 0, "late play sample follows terminal");
+      }
       await result({ dead: true });
       await flush();
       assert.deepEqual(submitted[0]?.key, expected);
@@ -157,6 +171,26 @@ for (const mode of ["NORMAL", "CASUAL", "TOURNAMENT"] as const) {
       await result({ snapshot: true, confirmation: sequence - 1 });
       await flush();
       assert.equal(submitted.length, 1, "re-display and reconnect do not count again");
+      if (mode !== "NORMAL") {
+        await play();
+        eventLive.mock.resetCalls();
+        await livePlay({ music: { title: "Song", style: "DP", difficulty: "ANOTHER" } });
+        await flush();
+        assert.equal(eventLive.mock.callCount(), 0, "wrong chart cannot send a live score");
+
+        let releaseChart!: (value: Response) => void;
+        search = () => new Promise(resolve => { releaseChart = resolve; });
+        await play();
+        eventLive.mock.resetCalls();
+        await livePlay();
+        const held = eventRoomStore.getState();
+        eventRoomStore.setState({ ...held, connectionStatus: "DISCONNECTED" });
+        eventRoomStore.setState(held);
+        releaseChart(charts([chart]));
+        await flush();
+        assert.equal(eventLive.mock.callCount(), 0, "chart lookup cannot deliver a frame from before reconnect");
+        search = () => charts([chart]);
+      }
 
       for (const invalid of [{ bp: null }, { exScore: null }, { battle: true }, { play: null }] as const) {
         await play();

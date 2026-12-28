@@ -119,7 +119,7 @@ export function MatchHistoryWindow() {
       </header>
       <MatchHistorySummary history={history} />
       {activeHistory.matches.length === 0 ? (
-        <p className="match-history-empty">この起動セッションの試合履歴はまだありません。</p>
+        <p className="match-history-empty">今回の起動での試合履歴はまだありません。</p>
       ) : (
         <section className="match-history-list">
           {activeHistory.matches.map((match) => <MatchCard key={match.match_id} match={match} />)}

@@ -1,5 +1,6 @@
 import { JOIN_CODE_CHARSET, JOIN_CODE_LENGTH } from "@infinitas/shared";
 import { EventForm, EventFormNotice, EventJoinCodeField, eventFieldLabelClass, eventInputClass, type EventFormError } from "../features/event/EventForm";
+import { describeEventRoomError, isEventVersionMismatch } from "../features/event/event-presentation";
 
 export interface EventJoinDraft { roomId: string; joinCode: string }
 
@@ -14,6 +15,9 @@ export function EventJoinPage({ draft, onChange, identityReady, available, busy,
   onBack: () => void;
 }) {
   const validCode = draft.joinCode.length === JOIN_CODE_LENGTH && [...draft.joinCode].every((character) => JOIN_CODE_CHARSET.includes(character));
+  const errorMessage = error?.detail && isEventVersionMismatch(error.detail)
+    ? describeEventRoomError("PROTOCOL_MISMATCH", error.detail).guidance
+    : error?.message;
 
   return (
     <EventForm
@@ -42,8 +46,8 @@ export function EventJoinPage({ draft, onChange, identityReady, available, busy,
         disabled={busy}
       />
       {!identityReady ? <EventFormNotice message="設定画面でDJ NAMEを登録してください。" /> : null}
-      {!available ? <EventFormNotice message="現在は開催への参加を受け付けていません。合同・大会画面で受付状況を確認してください。" /> : null}
-      {error ? <EventFormNotice {...error} urgent /> : null}
+      {!available ? <EventFormNotice message="アプリを最新版に更新し、合同・大会画面で受付状況を確認してください。現在は開催への参加ができません。" /> : null}
+      {error && errorMessage ? <EventFormNotice {...error} message={errorMessage} urgent /> : null}
     </EventForm>
   );
 }

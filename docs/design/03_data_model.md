@@ -405,10 +405,13 @@ type LobbyRoomSummary = {
 - state、公開結果、idempotencyを同じ確定境界で保存し、ACK/配信は保存後に行う。
 - 復元時はschema2/room_kindを検証し、接続をstable player idへ再関連付け、絶対Host期限を現在時刻で評価する。alarm/再起動/接続試行で期限を書き換えない。schema1の対象集合/固定N/round/revision/期限/private submission/idempotencyをschema2として再計算しない。
 - 開催中に通常30分TTLを適用しない。終了から1800秒後にsocket、開催record、round、idempotencyを回収する。
+- 開催ライブスコアは現行曲のplayer IDをキーにDOメモリだけで管理する。通常のaggregateは2秒以上の間隔を空け、接続時は現在の値を個別に返せる。切断・退出・Kick・SKIPで該当者、曲確定・無効化・開催終了・全接続切断で全件を破棄し、配信予約を取り消す。DO復元時のライブ状態は空から開始する。
+- Clientは現行のround ID/世代に一致する集約だけをメモリのタイムラインへ取り込み、曲終了・退出・切断時に破棄する。更新の古さはaggregate送信時刻と個別更新時刻の差を受信側の単調時計へ反映する。
 
 ### 10.3 EventHistoryRecord
 
 - 保存単位は開催。新保存は`schema_version=2`、history専用participant DTOを使いlive snapshot型へ直接依存しない。DTOからreadyを除き、開催ID/名称/種別、開始終了時刻/理由、Host/兼任区分、SP/DP・指標、大会名簿/N、曲ID/譜面/対象者、確定時刻、各人の結果/欠場理由/順位/pt、無効状態、総合、最終受信時刻、受信revision、最終同期済み曲数、`complete|partial`を保持する。
+- `EVENT_LIVE_SCORE_SNAPSHOT`の値と暫定順位は `latest_result`、`overall_results`、開催履歴へ取り込まない。
 - browser/WebView localStorageの新保存keyは`infinitas.client.event-results.v2`、Tauri JSONは既存app data配下`event-results/<sanitized_event_id>.v2.json`とする。曲ID/revision単位でupsertし、重複通知で曲やptを重複追加しない。履歴一覧はTauriでもlocalStorageのv1/v2両keyを読み、RustはJSON保存だけを担う。JSONディレクトリの自動走査は追加しない。
 - 直前history1は専用validator/読取adapterで支持し、保存済みplaying集合、順位/pt、無効状態、完全/部分を維持する。v1のreadyは表示・開始判定・計算に使わない。読取正規化はメモリ内のみで、v1 key `infinitas.client.event-results.v1` と旧`event-results/<sanitized_event_id>.json`原本を読込だけで上書き/削除しない。同event_idに読めるv2があれば一覧はv2を優先し、v1原本は保持する。
 - 最終結果と全公開曲が揃うまでpartial。途中退出/Kick/切断は受信済み範囲を残し、専任Hostも保存する。
