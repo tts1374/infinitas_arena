@@ -24,7 +24,7 @@ test("event entry distinguishes normal participation, update required, and creat
   assert.match(normal, /通常対戦から退出/);
   const incompatible = renderToStaticMarkup(<EventEntryPage {...entry} available={false} creationAvailable={false} />);
   assert.equal((incompatible.match(/ disabled=""/g) ?? []).length, 2);
-  assert.match(incompatible, /更新が必要/);
+  assert.match(incompatible, /アプリを最新版に更新してください/);
   assert.match(incompatible, /通常対戦の受付状況/);
   const paused = renderToStaticMarkup(<EventEntryPage {...entry} creationAvailable={false} />);
   assert.equal((paused.match(/ disabled=""/g) ?? []).length, 1);
@@ -46,6 +46,8 @@ test("event creation explains participation, automatic codes, and tournament ros
   assert.match(markup, /参加コード（空欄なら自動生成）/);
   assert.match(markup, /開始時の参加人数で順位の配点/);
   assert.match(markup, /開始後は新しい参加者を追加できません/);
+  assert.match(markup, /<option value="SCORE"[^>]*>EX SCORE<\/option>/);
+  assert.match(markup, /<option value="MISSCOUNT"[^>]*>BP<\/option>/);
   assert.doesNotMatch(markup, /固定N|PRIVATE|専任Host/);
 });
 
@@ -76,4 +78,22 @@ test("join displays caller-owned draft and rejects incomplete ID/code", () => {
   assert.match(valid, /value="ABCDEFGH"/);
   assert.doesNotMatch(valid, /disabled=""/);
   assert.match(renderToStaticMarkup(<EventJoinPage {...props} draft={{ roomId: "room", joinCode: "ABC" }} />), /disabled=""/);
+});
+
+test("join recommends updating the app for an incompatible snapshot and keeps diagnostics collapsed", () => {
+  const props = {
+    draft: { roomId: "room", joinCode: "ABCDEFGH" },
+    onChange: () => undefined,
+    identityReady: true,
+    available: true,
+    busy: false,
+    error: { message: "開催に接続できませんでした。", detail: "開催の対応バージョンが一致しません。" },
+    onJoin: () => undefined,
+    onBack: () => undefined,
+  } satisfies Parameters<typeof EventJoinPage>[0];
+  const markup = renderToStaticMarkup(<EventJoinPage {...props} />);
+  assert.match(markup, /アプリを最新版に更新してから、開催へ接続し直してください/);
+  assert.doesNotMatch(markup, /開催に接続できませんでした/);
+  assert.match(markup, /<details[^>]*>.*開催の対応バージョンが一致しません。.*<\/details>/);
+  assert.doesNotMatch(markup, /<details[^>]*\sopen/);
 });

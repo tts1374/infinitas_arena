@@ -156,7 +156,7 @@ test("legacy, unknown, and incomplete snapshots stop before CONNECTED, render ca
       assert.deepEqual(messages, []);
       assert.equal(socket.sent.length, 2);
       assert.equal(socket.readyState, 3);
-      assert.ok(errors[0]?.includes("更新が必要"));
+      assert.match(errors[0] ?? "", /アプリを最新版に更新してから、開催へ接続し直してください/);
       client.disconnect();
     }
   } finally { globalThis.WebSocket = previous; }

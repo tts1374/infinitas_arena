@@ -64,6 +64,10 @@ const QUEUE_POLL_INTERVAL_MS = 2_000;
 const WAITING_COUNT_POLL_INTERVAL_MS = 5_000;
 const CANCEL_TOAST_HIDE_DELAY_MS = 3_000;
 const AUTO_MATCH_PHASE1_MODES: Mode[] = ["ARENA", "BPL4"];
+const winMetricLabels: Record<WinMetric, string> = {
+  SCORE: "EX SCORE",
+  MISSCOUNT: "BP",
+};
 
 function getModeDescription(mode: Mode): string {
   if (mode === "ARENA") {
@@ -295,7 +299,7 @@ export function AutoMatchPage({ onNavigate }: AutoMatchProps) {
         setTicket(nextTicket);
         if (nextTicket.status === "MATCHED" && nextTicket.room_id !== null) {
           setMatchState("MATCH_FOUND");
-          setStatusMessage(`マッチ成立: ルーム ${nextTicket.room_id} に接続しています。`);
+          setStatusMessage(null);
           const connected = connectToMatchedRoom(nextTicket.room_id);
           if (!connected) {
             setMatchState("IN_QUEUE");
@@ -307,7 +311,7 @@ export function AutoMatchPage({ onNavigate }: AutoMatchProps) {
           setMatchState("CONFIG");
           setQueueTimeSeconds(0);
           setTicket(null);
-          setStatusMessage("マッチングキューはキャンセルされました。");
+          setStatusMessage("マッチングはキャンセルされました。");
         }
       } catch (error) {
         if (disposed) {
@@ -353,7 +357,7 @@ export function AutoMatchPage({ onNavigate }: AutoMatchProps) {
       setTicket(nextTicket);
       if (nextTicket.status === "MATCHED" && nextTicket.room_id !== null) {
         setMatchState("MATCH_FOUND");
-        setStatusMessage(`マッチ成立: ルーム ${nextTicket.room_id} に接続しています。`);
+        setStatusMessage(null);
         const connected = connectToMatchedRoom(nextTicket.room_id);
         if (!connected) {
           setMatchState("IN_QUEUE");
@@ -384,7 +388,7 @@ export function AutoMatchPage({ onNavigate }: AutoMatchProps) {
       setMatchState("CONFIG");
       setQueueTimeSeconds(0);
       setTicket(null);
-      const message = "マッチングキューをキャンセルしました。";
+      const message = "マッチングをキャンセルしました。";
       setStatusMessage(message);
       if (statusMessageTimerIdRef.current !== null) {
         window.clearTimeout(statusMessageTimerIdRef.current);
@@ -497,7 +501,7 @@ export function AutoMatchPage({ onNavigate }: AutoMatchProps) {
                                 : "text-gray-500 hover:text-gray-300"
                             }`}
                           >
-                            {candidateMetric}
+                            {winMetricLabels[candidateMetric]}
                           </button>
                         ))}
                       </div>
@@ -540,7 +544,7 @@ export function AutoMatchPage({ onNavigate }: AutoMatchProps) {
                         </li>
                         <li className="flex justify-between">
                           <span className="text-gray-400">Metric</span>
-                          <span className="text-white">{winMetric}</span>
+                          <span className="text-white">{winMetricLabels[winMetric]}</span>
                         </li>
                       </ul>
                     </div>
@@ -652,10 +656,7 @@ export function AutoMatchPage({ onNavigate }: AutoMatchProps) {
               </h2>
               <p className="mb-2 font-bold text-gray-300">対戦相手が見つかりました。</p>
               <div className="flex animate-pulse items-center gap-2 text-sm font-bold text-cyan-400">
-                ルームへ接続中です <ChevronRight size={16} />
-              </div>
-              <div className="mt-8 rounded-2xl border border-white/10 bg-white/5 px-6 py-4 text-center text-xs font-semibold text-gray-400">
-                {ticket?.room_id ? `Room ID: ${ticket.room_id}` : "ルーム情報を取得中..."}
+                対戦ルームに自動で入ります <ChevronRight size={16} />
               </div>
             </div>
           ) : null}

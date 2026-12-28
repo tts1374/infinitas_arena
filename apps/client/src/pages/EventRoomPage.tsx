@@ -376,7 +376,7 @@ export function EventRoomPage({ onReturnToEntry }: { onReturnToEntry: () => void
           <span className={neutralMetaPill}>{snapshot.settings.play_style} · {metricLabel}</span>
           <span className={neutralMetaPill}>
             {!final ? <span aria-hidden="true" className={`size-1.5 shrink-0 rounded-full ${reconnecting || disconnectSeconds !== null ? "bg-amber-400" : "bg-emerald-400 shadow-[0_0_8px_#34d399]"}`} /> : null}
-            {final ? state.resultsSyncComplete ? `全${state.resultRounds.length}曲 終了` : "結果を同期中"
+            {final ? state.resultsSyncComplete ? `全${state.resultRounds.length}曲 終了` : "結果を読み込み中"
               : reconnecting ? "再接続中" : disconnectSeconds !== null ? "Host切断中" : roundNumber > 0 ? `ROUND ${String(roundNumber).padStart(2, "0")}${roundResult ? " RESULT" : ""}` : "接続中"}
           </span>
         </div>

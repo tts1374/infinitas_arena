@@ -17,7 +17,7 @@ export function EventEntryPage({ available, creationAvailable, hasEvent, normalA
   const warning = normalActive
     ? "通常対戦から退出すると、待機室の作成や開催への参加ができます。"
     : !available
-      ? "接続先の開催対応バージョンが一致しません。更新が必要なため、開催の作成・参加を受け付けていません。通常対戦の受付状況は通常対戦画面で確認できます。"
+      ? "アプリを最新版に更新してください。現在は待機室の作成や開催への参加ができません。通常対戦の受付状況は通常対戦画面で確認できます。"
       : !creationAvailable
         ? "新しい待機室の作成は受け付けていません。招待済みの開催には参加できます。"
         : null;
