@@ -433,7 +433,7 @@ export function SettingsPage({ roomJoined, onNavigateToLobby }: SettingsPageProp
     if (result.status !== "saved") {
       setSaveProblem(createSettingsProblem(
         result.status === "malformed"
-          ? "設定を読み込めないため、元のデータを保持しました。"
+          ? "設定を読み込めず、変更を保存できませんでした。元の設定はこの端末に残っています。アプリを起動し直し、解決しなければフィードバックでお知らせください。"
           : "設定を保存できませんでした。空き容量や保存先へのアクセス権を確認し、設定を入力し直してください。",
         result.status === "error" ? result.reason : null,
       ));
@@ -509,7 +509,7 @@ export function SettingsPage({ roomJoined, onNavigateToLobby }: SettingsPageProp
       const result = await matchHistoryOverlayService.resetHistory();
       setMatchHistoryReset(result.status === "saved" ? "success" : createSettingsProblem(
         result.status === "malformed"
-          ? "試合履歴を読み込めないため、元のデータを保持しました。"
+          ? "試合履歴を読み込めず、消去できませんでした。元の履歴はこの端末に残っています。アプリを起動し直し、解決しなければフィードバックでお知らせください。"
           : "試合履歴をリセットできませんでした。時間をおいてもう一度お試しください。",
         result.status === "error" ? result.reason : null,
       ));
@@ -966,9 +966,8 @@ export function SettingsPage({ roomJoined, onNavigateToLobby }: SettingsPageProp
               </div>
               <div className="flex flex-col gap-5 overflow-y-auto p-8">
                 <div className="rounded-xl border border-amber-500/20 bg-amber-500/5 p-4 text-xs leading-relaxed text-amber-100">
-                  <p>送信内容は不具合管理や改善検討に利用されます。</p>
-                  <p>不具合報告・改善要望は誰でも閲覧できる Issue として登録される場合があります。</p>
-                  <p>個人情報、ルームの合言葉、表示名、ローカルファイルパスは入力しないでください。</p>
+                  <p>送信内容は、不具合報告や改善要望として誰でも閲覧できる場所に公開される場合があります。</p>
+                  <p>個人情報、ルームの合言葉、自分や他の人のDJ NAME、端末内のファイルの場所は入力しないでください。</p>
                 </div>
 
                 <div className="space-y-2">

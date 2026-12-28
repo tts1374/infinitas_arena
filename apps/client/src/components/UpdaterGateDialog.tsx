@@ -217,7 +217,7 @@ export function UpdaterGateDialog({ snapshot, onStartUpdate }: UpdaterGateDialog
           ) : (
             <div className="flex items-center justify-center gap-2 rounded-2xl border border-white/5 bg-white/[0.02] px-4 py-4 text-[11px] font-black uppercase tracking-[0.24em] text-gray-500">
               <ShieldAlert size={14} />
-              アプリ本体はまだ起動していません
+              アプリが開くまでお待ちください
             </div>
           )}
         </div>

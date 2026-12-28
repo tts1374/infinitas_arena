@@ -3,8 +3,8 @@ import type { FC } from "react";
 import { assetPath } from "../../lib/config";
 import { applySvgFallback } from "../../lib/image-fallback";
 
-const settingsFallback = `<svg xmlns="http://www.w3.org/2000/svg" width="500" height="250" viewBox="0 0 500 250"><rect fill="#2d2d30" width="500" height="250"/><text fill="#666" font-size="16" font-family="sans-serif" x="50%" y="50%" text-anchor="middle">打鍵カウンタv3 の接続設定</text></svg>`;
-const lobbyFallback = `<svg xmlns="http://www.w3.org/2000/svg" width="500" height="250" viewBox="0 0 500 250"><rect fill="#2d2d30" width="500" height="250"/><text fill="#666" font-size="16" font-family="sans-serif" x="50%" y="50%" text-anchor="middle">ここに Lobby 画像を配置</text></svg>`;
+const settingsFallback = `<svg xmlns="http://www.w3.org/2000/svg" width="500" height="250" viewBox="0 0 500 250"><rect fill="#2d2d30" width="500" height="250"/><text fill="#d1d5db" font-size="16" font-family="sans-serif" x="50%" y="50%" text-anchor="middle">打鍵カウンタv3 の接続設定</text></svg>`;
+const lobbyFallback = `<svg xmlns="http://www.w3.org/2000/svg" width="500" height="250" viewBox="0 0 500 250"><rect fill="#2d2d30" width="500" height="250"/><text fill="#d1d5db" font-size="16" font-family="sans-serif" x="50%" y="50%" text-anchor="middle">ロビー画面</text></svg>`;
 
 export const HowToSection: FC = () => (
   <section id="how-to-use" className="bg-[#111116] px-6 py-24">
@@ -57,13 +57,13 @@ export const HowToSection: FC = () => (
             </div>
             <h3 className="text-2xl font-bold">ルームに入室・作成して対戦開始！</h3>
             <p className="text-gray-400">
-              「Lobby Browser」から公開ロビーを探すか、自分で設定を決めてルームを作成。あとは選曲・プレイするだけです。
+              ロビー画面で公開ルームを探すか、自分でルームを作成します。入室したら、準備を整えて対戦を始めましょう。
             </p>
           </div>
           <div className="flex-1 w-full">
             <img
               src={assetPath("assets/lp/feature-lobby.png")}
-              alt="Lobby"
+              alt="ロビー画面"
               className="w-full rounded-xl border border-cyan-500/20 shadow-lg"
               onError={(event) => applySvgFallback(event, lobbyFallback)}
             />

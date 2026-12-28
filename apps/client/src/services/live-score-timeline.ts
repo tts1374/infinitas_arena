@@ -16,12 +16,12 @@ export interface LiveScoreTimeline {
   status: "live" | "finished-pending" | "stopped";
 }
 
-export function liveScoreDeadline(timeline: LiveScoreTimeline | undefined): number {
-  return timeline?.status === "live" ? timeline.samples.at(-1)!.updatedAtMs + LIVE_SCORE_EXPIRY_MS : 0;
+export function liveScoreDeadline(timeline: LiveScoreTimeline | undefined, expiryMs = LIVE_SCORE_EXPIRY_MS): number {
+  return timeline?.status === "live" ? timeline.samples.at(-1)!.updatedAtMs + expiryMs : 0;
 }
 
-export function visibleLiveScore(timeline: LiveScoreTimeline | undefined, nowMs: number): TimedSample | undefined {
-  return timeline?.status === "finished-pending" || liveScoreDeadline(timeline) > nowMs
+export function visibleLiveScore(timeline: LiveScoreTimeline | undefined, nowMs: number, expiryMs = LIVE_SCORE_EXPIRY_MS): TimedSample | undefined {
+  return timeline?.status === "finished-pending" || liveScoreDeadline(timeline, expiryMs) > nowMs
     ? timeline?.samples.at(-1)
     : undefined;
 }
@@ -30,6 +30,7 @@ export function nextLocalLiveScore(
   timeline: LiveScoreTimeline | undefined,
   sample: LiveScoreObservation | null,
   nowMs: number,
+  refreshUnchanged = false,
 ): (LiveScoreObservation & { active: boolean }) | null {
   if (timeline?.status === "finished-pending") return null;
   const last = timeline?.samples.at(-1);
@@ -44,7 +45,7 @@ export function nextLocalLiveScore(
   if (last && timeline?.status === "live") {
     const unchanged = sample.ex_score === last.ex_score && sample.bp === last.bp &&
       sample.notes_judged === last.notes_judged && (sample.notes === undefined || sample.notes === last.notes);
-    if (unchanged || sample.elapsed_ms < last.elapsed_ms) return null;
+    if (sample.elapsed_ms < last.elapsed_ms || (refreshUnchanged ? sample.elapsed_ms === last.elapsed_ms : unchanged)) return null;
   }
   return { ...sample, active: true };
 }
@@ -53,6 +54,7 @@ export function appendLiveScore(
   timeline: LiveScoreTimeline | undefined,
   sample: LiveScoreObservation,
   updatedAtMs: number,
+  expiryMs = LIVE_SCORE_EXPIRY_MS,
 ): LiveScoreTimeline {
   if (timeline?.status === "finished-pending") return timeline;
   const finished = sample.active === false && sample.valid === true;
@@ -60,7 +62,7 @@ export function appendLiveScore(
     return timeline?.status === "stopped" ? timeline : { samples: timeline?.samples ?? [], status: "stopped" };
   }
   const last = timeline?.samples.at(-1);
-  if (!finished && timeline && last && liveScoreDeadline(timeline) > updatedAtMs && sample.elapsed_ms < last.elapsed_ms) return timeline;
+  if (!finished && timeline && last && liveScoreDeadline(timeline, expiryMs) > updatedAtMs && sample.elapsed_ms < last.elapsed_ms) return timeline;
   const elapsed_ms = finished && last ? Math.max(last.elapsed_ms, sample.elapsed_ms) : sample.elapsed_ms;
   const history = !last || elapsed_ms < last.elapsed_ms ? [] : timeline!.samples;
   const samples = elapsed_ms === last?.elapsed_ms

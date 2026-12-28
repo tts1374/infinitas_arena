@@ -10,7 +10,7 @@
 - ロビー: probe後の新summary、同tick・delete/recreate、reorder、growth/reclaim、保存復元互換を確認する。
 - 連携ツール: 打鍵カウンタv3（`daken_counter_v3`、ローカル API v1）の確認中・接続済み・未接続、有効化手順、譜面照合、現在ラウンドへの提出、SOURCE_UNAVAILABLE と SKIP 導線を確認する。
 - v2.0.0 入室: v1.5.0 や旧連携ツールが拒否され、打鍵カウンタv3 の v2.0.0 が入室できることを確認する。旧設定、保存済みのリザルト手帳（`inf-notebook`）・Reflux（`reflux`）の DO record と対戦アーカイブ・統計・開催履歴の読取互換を確認する。
-- ライブスコア: 通常ルームの現行ラウンドと世代に限り中継する。Storage書込、FSM変更、`ws.recv`、重複記録がないこと、開催での非公開、停止・5秒失効、ラウンド切替・確定・退出時の履歴破棄を確認する。
+- ライブスコア: 通常ルームの750ms即時中継・5秒失効と、開催専用の2秒集約・8秒失効を確認する。現行ラウンド・世代・対象者・接続の検証、Storage書込・alarm設定・FSM変更・`ws.recv`・重複記録がないこと、停止・正常終了・確定・退出・再接続時の表示と確定結果からの分離を確認する。
 - 対戦経路に影響する場合: create→ready→pick→play→result、duplicate pick、TIMEOUT/FORCE_ADVANCE、SKIP_HOST_ASSIGN拒否、ROOM_STATE_LOST。
 - UI: 指定wireframe/画像のpath、実画面との対応、text/layout/visibility/placement/overflow/responsiveと操作を確認する。
 - 保存/互換: writerとreaderの往復、旧データの復元、破壊的変更の適用順とrollbackを確認する。

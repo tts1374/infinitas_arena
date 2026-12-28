@@ -15,6 +15,7 @@ import type {
   EventActionAckPayload,
   EventErrorPayload,
   EventJoinAcceptedPayload,
+  EventLiveScoreSnapshotPayload,
   EventResultsPayload,
   EventStatePayload,
 } from "./host-event";
@@ -234,6 +235,7 @@ export interface ServerMessagePayloadMap {
   EVENT_ACTION_ACK: EventActionAckPayload;
   EVENT_RESULTS: EventResultsPayload;
   EVENT_ERROR: EventErrorPayload;
+  EVENT_LIVE_SCORE_SNAPSHOT: EventLiveScoreSnapshotPayload;
 }
 
 export type ServerMessage<

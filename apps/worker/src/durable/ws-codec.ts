@@ -49,7 +49,7 @@ export function decodeClientMessage(rawData: string): DecodeClientMessageResult 
     return {
       ok: false,
       error: "Message does not match envelope schema.",
-      ...(messageType === "LIVE_SCORE_UPDATE" ? { ignore: true } : {}),
+      ...(messageType === "LIVE_SCORE_UPDATE" || messageType === "EVENT_LIVE_SCORE_UPDATE" ? { ignore: true } : {}),
     };
   }
 

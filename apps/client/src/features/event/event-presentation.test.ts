@@ -99,7 +99,7 @@ test("event end reasons are readable without exposing or rewriting stored values
   assert.equal(eventEndReasonLabel("HOST_DISCONNECTED"), "Hostが再接続しなかったため終了しました");
   assert.equal(eventEndReasonLabel("ROOM_STATE_LOST"), "開催の状態を復元できなかったため終了しました");
   assert.equal(eventEndReasonLabel(null), "終了理由は未記録です");
-  assert.equal(eventEndReasonLabel("FUTURE_REASON"), "終了理由を読み取れません（原本を保持しています）");
+  assert.equal(eventEndReasonLabel("FUTURE_REASON"), "終了理由を表示できません。元のデータは残っています。");
 });
 
 test("absence reasons are readable in round and saved result views", () => {

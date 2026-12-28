@@ -2541,7 +2541,7 @@ export function RoomPage() {
   const arenaRegCount = snapshot.settings.max_players;
   const arenaTotalRounds = snapshot.frozen_rounds.length > 0 ? snapshot.frozen_rounds.length : snapshot.players.length;
   const arenaMatchInfoItems: RoomArenaMatchInfoItem[] = [
-    { label: "Mode", value: snapshot.settings.mode },
+    { label: "Mode", value: isBpl ? `BPL (${bplStageCount}曲)` : "ARENA" },
     { label: "Scoring", value: arenaMetricLabel },
     { label: "Players", value: `${snapshot.players.length} / ${snapshot.settings.max_players}` },
     { label: "Visibility", value: snapshot.settings.visibility },
@@ -2881,7 +2881,7 @@ export function RoomPage() {
             </button>
             {showRoomAudioMenu ? (
               <div className="absolute right-0 mt-2 w-[320px] rounded-2xl border border-white/10 bg-[#161618]/95 p-4 shadow-[0_20px_40px_rgba(0,0,0,0.55)] backdrop-blur-xs">
-                <p className="text-[10px] font-black uppercase tracking-[0.3em] text-gray-500">Audio Override</p>
+                <p className="text-[10px] font-black uppercase tracking-[0.3em] text-gray-500">ルームのサウンド設定</p>
                 <button
                   type="button"
                   onClick={() => {
@@ -2896,7 +2896,7 @@ export function RoomPage() {
                   <div className="space-y-1">
                     <p className="text-sm font-bold">演出SE（このルームのみ）</p>
                     <p className="text-xs font-semibold text-gray-500">
-                      退出すると設定画面のデフォルト値に戻ります。
+                      退出すると設定画面で選んだ状態に戻ります。
                     </p>
                   </div>
                   <span className="rounded-md border border-white/20 px-2 py-1 text-[10px] font-black uppercase tracking-[0.2em]">

@@ -5,7 +5,7 @@ import type { QuickChatPhraseId } from "../constants/quick-chat";
 import type { WsEmptyPayload } from "./common";
 import type { ClientEnvelope } from "./envelope";
 import type { ClientMessageType } from "./message-types";
-import type { EventJoinPayload, EventRoomAction } from "./host-event";
+import type { EventJoinPayload, EventLiveScoreUpdatePayload, EventRoomAction } from "./host-event";
 
 export interface RequestIdPayload {
   request_id: string;
@@ -89,6 +89,7 @@ export interface ClientMessagePayloadMap {
   PING: WsEmptyPayload;
   EVENT_JOIN: EventJoinPayload;
   EVENT_ACTION: EventRoomAction;
+  EVENT_LIVE_SCORE_UPDATE: EventLiveScoreUpdatePayload;
 }
 
 export type ClientMessage<

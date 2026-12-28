@@ -68,7 +68,7 @@ export interface DakenApiPlayUpdate {
       ex_score: number | null;
       bp: number | null;
       judge: Partial<Record<"pg" | "gr" | "gd" | "bd" | "pr" | "cb", number>> | null;
-      music?: { notes?: number | null } | null;
+      music?: { title?: string; style?: string; difficulty?: string; level?: number | null; notes?: number | null } | null;
     };
   };
 }
@@ -135,6 +135,21 @@ export interface DakenApiObservation extends ParsedSourceObservationPayload {
   notes: number | null;
 }
 
+export type DakenApiChartObservation = Pick<DakenApiObservation, "title" | "playStyle" | "difficulty" | "level" | "notes">;
+
+export function parseDakenApiPlayChart({ envelope: { data: { music } } }: DakenApiPlayUpdate): DakenApiChartObservation | null {
+  if (!music || typeof music.title !== "string" || !music.title.trim() ||
+      (music.style !== "SP" && music.style !== "DP") ||
+      !CHART_DIFFICULTIES.includes(music.difficulty as ChartDifficulty)) return null;
+  return {
+    title: music.title.trim(),
+    playStyle: music.style,
+    difficulty: music.difficulty as ChartDifficulty,
+    level: isNonNegativeInteger(music.level) ? music.level : null,
+    notes: isNonNegativeInteger(music.notes) ? music.notes : null,
+  };
+}
+
 export function parseDakenApiResult(envelope: DakenApiResult): DakenApiObservation | null {
   const { data, timestamp_ms } = envelope;
   const music = data.music;
@@ -166,7 +181,7 @@ export function parseDakenApiResult(envelope: DakenApiResult): DakenApiObservati
 
 export async function findDakenApiChart(
   apiBaseUrl: string,
-  observation: DakenApiObservation,
+  observation: DakenApiChartObservation,
 ): Promise<(ChartSearchEntry & { chart_id: number }) | null> {
   async function search(keyword: string, matches: (chart: ChartSearchEntry) => boolean): Promise<ChartSearchEntry[]> {
     const charts: ChartSearchEntry[] = [];

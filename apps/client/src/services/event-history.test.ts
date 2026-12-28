@@ -112,7 +112,7 @@ test("malformed v1 root and unknown v2 records remain preserved; malformed v2 ro
     assert.deepEqual(JSON.parse(fixture.storage.getItem(STORAGE_KEY)!).find((value: { schema_version: number }) => value.schema_version === 99), unknown);
     fixture.storage.setItem(STORAGE_KEY, "{broken-v2");
     eventHistoryService.clearMemoryForTests();
-    await assert.rejects(eventHistoryService.ingestSnapshot(snapshot), /原本を保持/);
+    await assert.rejects(eventHistoryService.ingestSnapshot(snapshot), /元の履歴はこの端末に残っています/);
     assert.equal(fixture.storage.getItem(STORAGE_KEY), "{broken-v2");
   } finally { eventHistoryService.clearMemoryForTests(); fixture.restore(); }
 });

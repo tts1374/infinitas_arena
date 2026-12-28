@@ -142,6 +142,174 @@ test("event initialization uses the same Room DO with a separate record and bloc
   assert.equal(log.mock.callCount(), 0);
 });
 
+async function createEventLiveScoreRoom(playerCount) {
+  const state = new TestDurableObjectState();
+  const object = new RoomDurableObject(state, { ...createEnv(), MIN_SUPPORTED_CLIENT_VERSION: "2.0.0", HOST_EVENT_ACCEPT_NEW: "true" });
+  await object.readyPromise;
+  const controller = object.eventController;
+  await controller.initialize({ room_id: "event-live", created_at: new Date().toISOString(), host_player_id: "host", host_display_name: "Host",
+    settings: { ...buildSettings(), visibility: "PRIVATE", event_name: "Live", event_type: "CASUAL", host_plays: false } });
+  const send = (socket, playerId, type, payload, envelope = {}) => object.webSocketMessage(socket, JSON.stringify({
+    type, client_msg_id: payload?.request_id ?? "live-update", room_id: "event-live", player_id: playerId, payload, ...envelope,
+  }));
+  async function join(id, socket = new TestSocket()) {
+    await send(socket, id, "EVENT_JOIN", {
+      host_event_protocol: 2, client_version: "2.0.0", display_name: id, join_code: "ABCDEFGH",
+      ...(id === "host" ? {} : {
+        source: "daken_counter_v3", song_unlocks: { bit_unlocked: true, djp_unlocked: true, allow_leggendaria: true, owned_pack_ids: [] },
+      }),
+    });
+    assert.equal(socket.sent.some(entry => entry.type === "EVENT_JOIN_ACCEPTED"), true);
+    return socket;
+  }
+  const host = await join("host");
+  const players = [];
+  for (let i = 0; i < playerCount; i++) players.push(await join(`p${i}`));
+  const getSnapshot = () => host.sent.findLast(entry => entry.type === "EVENT_STATE").payload.event_room_snapshot;
+  const action = async (socket, id, kind, fields = {}) => {
+    const { generation, event_id } = getSnapshot();
+    const request_id = crypto.randomUUID();
+    await send(socket, id, "EVENT_ACTION", { action: kind, request_id, generation, ...(event_id ? { event_id } : {}), ...fields });
+    assert.equal(socket.sent.findLast(entry => entry.type === "EVENT_ACTION_ACK")?.payload.request_id, request_id);
+  };
+  const hostAction = (kind, fields) => action(host, "host", kind, fields);
+  await hostAction("START_EVENT");
+  const pickAndStart = async () => {
+    const response = await controller.chartSearch(new URL("https://room/charts?level_filter=ANY&limit=1"));
+    const { charts: [chart] } = await response.json();
+    await hostAction("CONFIRM_PICK", { chart_key: chart.chart_key, selection_revision: getSnapshot().selection_revision });
+    await hostAction("START_ROUND", { round_id: getSnapshot().current_round_id, selection_revision: getSnapshot().selection_revision });
+    return getSnapshot();
+  };
+  const round = await pickAndStart();
+  const sample = { round_id: round.current_round_id, generation: round.generation, elapsed_ms: 750, ex_score: 50, bp: 2 };
+  const update = (index, fields = {}) => send(players[index], `p${index}`, "EVENT_LIVE_SCORE_UPDATE", { ...sample, ...fields });
+  return { object, state, host, players, round, sample, send, join, action, hostAction, pickAndStart, update };
+}
+
+const aggregates = (socket) => socket.sent.filter(entry => entry.type === "EVENT_LIVE_SCORE_SNAPSHOT");
+
+test("HOST_EVENT aggregates 20 players at a strict 2000ms cadence with zero storage, alarm, seen IDs or ws.recv", async (t) => {
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: Date.now() });
+  const { object, state, host, players, sample, send, update } = await createEventLiveScoreRoom(20);
+  const put = t.mock.method(state.storage, "put");
+  const persist = t.mock.method(object, "persistRoomRecord");
+  const setAlarm = t.mock.method(state.storage, "setAlarm");
+  const deleteAlarm = t.mock.method(state.storage, "deleteAlarm");
+  const remember = t.mock.method(object.eventController.stateMachine, "rememberIdempotency");
+  const log = t.mock.method(object, "logRoomEvent");
+  const record = structuredClone(await state.storage.get("event-room-record"));
+
+  for (const invalid of [
+    { round_id: "other" }, { generation: sample.generation + 1 }, { elapsed_ms: -1 }, { ex_score: 0.5 },
+    { bp: "2" }, { notes_judged: -1 }, { notes: 0 }, { active: "true" }, { valid: null },
+  ]) await update(0, invalid);
+  await send(host, "host", "EVENT_LIVE_SCORE_UPDATE", sample);
+  await send(players[0], "p1", "EVENT_LIVE_SCORE_UPDATE", sample);
+  await send(players[0], "p0", "EVENT_LIVE_SCORE_UPDATE", sample, { room_id: "other" });
+  await send(players[0], "p0", "EVENT_LIVE_SCORE_UPDATE", null);
+  await send(new TestSocket(), "p0", "EVENT_LIVE_SCORE_UPDATE", sample);
+  assert.equal(aggregates(host).length, 0);
+
+  await update(0, { notes_judged: 25, notes: 2000, active: true, valid: true, confirmed: true, source_meta: { ignored: true } });
+  const initial = aggregates(host)[0].payload;
+  assert.equal(initial.entries[0].confirmed, undefined);
+  assert.equal(initial.entries[0].source_meta, undefined);
+  t.mock.timers.tick(1_000);
+  for (let i = 0; i < players.length; i++) await update(i, { ex_score: 100 + i });
+  await update(0, { ex_score: 200 });
+  t.mock.timers.tick(999);
+  assert.equal(aggregates(host).length, 1);
+  t.mock.timers.tick(1);
+  assert.equal(aggregates(host).length, 2);
+  const latest = aggregates(host)[1].payload;
+  assert.equal(latest.server_time_ms - initial.server_time_ms, 2_000);
+  assert.equal(latest.entries.length, 20);
+  assert.equal(latest.entries[0].ex_score, 200);
+  assert.equal(latest.entries[0].updated_at_ms, initial.server_time_ms + 1_000);
+  for (const player of players) assert.deepEqual(aggregates(player), aggregates(host));
+  t.mock.timers.tick(10_000);
+  assert.equal(aggregates(host).length, 2, "no periodic wake-ups while idle");
+
+  for (const operation of [put, persist, setAlarm, deleteAlarm, remember, log]) assert.equal(operation.mock.callCount(), 0);
+  assert.equal(object.seenClientMessageIds.size, 0);
+  assert.deepEqual(await state.storage.get("event-room-record"), record);
+});
+
+test("HOST_EVENT locks confirmed values, removes disconnected players, restores current scores and clears stale round timers", async (t) => {
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: Date.now() });
+  const { object, host, players, round, sample, send, update, join, action, hostAction, pickAndStart } = await createEventLiveScoreRoom(4);
+  await update(0);
+  await update(1);
+  await update(2);
+  await update(3);
+  await action(players[0], "p0", "SUBMIT", {
+    round_id: sample.round_id, observed_key: round.selected_chart.expected_key, metric_value: 900, source_meta: { score: 950, misscount: 23 },
+  });
+  await update(0, { ex_score: 999 });
+  await object.webSocketClose(players[1], 1006, "", false);
+  await action(players[2], "p2", "LEAVE");
+  await update(2, { ex_score: 998 });
+  await hostAction("KICK", { target_player_id: "p3" });
+  await update(3, { ex_score: 997 });
+  const reconnected = await join("p1");
+  assert.deepEqual(aggregates(reconnected)[0].payload.entries.map(({ player_id, ex_score, bp, confirmed }) => (
+    { player_id, ex_score, bp, confirmed }
+  )), [{ player_id: "p0", ex_score: 900, bp: 23, confirmed: true }]);
+  await update(1);
+  t.mock.timers.tick(2_000);
+  assert.deepEqual(aggregates(host).at(-1).payload.entries.map(entry => entry.player_id), ["p0"]);
+  await send(reconnected, "p1", "EVENT_LIVE_SCORE_UPDATE", sample);
+  assert.notEqual(object.eventController.liveScoreTimer, null);
+  await hostAction("INVALIDATE_ROUND", { target_round_id: sample.round_id });
+  assert.equal(object.eventController.liveScoreTimer, null);
+  assert.equal(object.eventController.liveScores.size, 0);
+  const next = await pickAndStart();
+  const before = aggregates(host).length;
+  await send(reconnected, "p1", "EVENT_LIVE_SCORE_UPDATE", sample);
+  t.mock.timers.tick(2_000);
+  assert.equal(aggregates(host).length, before);
+  await send(reconnected, "p1", "EVENT_LIVE_SCORE_UPDATE", { ...sample, round_id: next.current_round_id });
+  assert.equal(aggregates(host).at(-1).payload.round_id, next.current_round_id);
+  for (const departed of [players[2], players[3]]) assert.equal(aggregates(departed).length, 1);
+  await send(reconnected, "p1", "EVENT_LIVE_SCORE_UPDATE", { ...sample, round_id: next.current_round_id });
+  await hostAction("CLOSE_ROUND", { round_id: next.current_round_id });
+  assert.equal(object.eventController.liveScoreTimer, null);
+  assert.equal(object.eventController.liveScores.size, 0);
+  t.mock.timers.tick(2_000);
+  assert.equal(aggregates(host).length, before + 1);
+});
+
+test("HOST_EVENT drops skipped entries and cancels all pending live work on end or last connection loss", async (t) => {
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: Date.now() });
+  for (const ending of ["END_EVENT", "DISCONNECTED"]) {
+    const { object, host, players, round, sample, update, action, hostAction } = await createEventLiveScoreRoom(3);
+    await update(0);
+    await update(1);
+    await action(players[0], "p0", "SKIP", { round_id: sample.round_id });
+    await update(0);
+    assert.equal(object.eventController.liveScores.has("p0"), false);
+    assert.notEqual(object.eventController.liveScoreTimer, null);
+    if (ending === "END_EVENT") {
+      await update(2);
+      await action(players[2], "p2", "SUBMIT", {
+        round_id: sample.round_id, observed_key: round.selected_chart.expected_key, metric_value: Number.MAX_SAFE_INTEGER + 1,
+      });
+      assert.equal(object.eventController.liveScores.has("p2"), false, "an accepted metric outside the live range cannot invalidate an aggregate");
+      await hostAction("END_EVENT", { round_id: sample.round_id });
+    } else {
+      for (const socket of [...players, host]) {
+        socket.readyState = 3;
+        await object.webSocketClose(socket, 1006, "", false);
+      }
+    }
+    assert.equal(object.eventController.liveScoreTimer, null);
+    assert.equal(object.eventController.liveScores.size, 0);
+    t.mock.timers.tick(2_000);
+    assert.equal(aggregates(host).length, 1);
+  }
+});
+
 test("Room DO retains every schema1 event phase and cannot initialize a normal room over it", async () => {
   for (const phase of ["LOBBY", "PICKING", "PLAYING", "RESULT", "CLOSED"]) {
     const state = new TestDurableObjectState();

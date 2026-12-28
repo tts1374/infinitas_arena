@@ -47,7 +47,7 @@ const levelLabels: Record<RoomSettings["level_filter"], string> = {
 const modeLabels: Record<RoomSettings["mode"], string> = {
   ARENA: "ARENA",
   BPL: `BPL (${BPL_ROUNDS} STAGE)`,
-  BPL4: `BPL(${BPL4_ROUNDS} STAGE)`,
+  BPL4: `BPL (${BPL4_ROUNDS} STAGE)`,
 };
 
 function isBplMode(mode: RoomSettings["mode"]): boolean {
@@ -55,8 +55,8 @@ function isBplMode(mode: RoomSettings["mode"]): boolean {
 }
 
 const winMetricLabels: Record<RoomSettings["win_metric"], string> = {
-  SCORE: "SCORE (EX SCORE)",
-  MISSCOUNT: "MISSCOUNT (BP)",
+  SCORE: "EX SCORE",
+  MISSCOUNT: "BP",
 };
 
 function normalizeJoinCodeInput(value: string): string {
@@ -338,7 +338,7 @@ export function LobbyPage({
             onClick={onNavigateToAutoMatch}
           >
             <Zap className="text-yellow-400" size={20} />
-            <span>自動・Auto Match</span>
+            <span>自動マッチ</span>
           </button>
           <button
             type="button"
@@ -456,13 +456,13 @@ export function LobbyPage({
                 className="group relative flex items-center justify-between overflow-hidden rounded-xl border border-white/5 bg-[#2d2d30] p-5 transition-all hover:translate-x-1 hover:border-cyan-500/40 hover:bg-[#353538]"
               >
                 <div className="absolute -bottom-4 right-24 select-none text-7xl font-black italic uppercase tracking-tighter text-white/[0.02]">
-                  {room.mode}
+                  {modeLabels[room.mode]}
                 </div>
                 <div className="relative z-10 flex flex-col gap-2">
                   <div className="flex items-center gap-3">
                     <h3 className="text-lg font-bold transition-colors group-hover:text-cyan-400">{roomTitle(room)}</h3>
                     <span className="rounded-sm border border-cyan-500/20 bg-cyan-500/10 px-2 py-0.5 text-[10px] font-black text-cyan-400">
-                      {room.mode === "ARENA" ? "ARENA" : room.mode === "BPL4" ? "BPL(4 STAGE)" : "BPL(3)"}
+                      {modeLabels[room.mode]}
                     </span>
                     {room.hasJoinCode ? <Lock size={14} className="text-amber-500/70" /> : null}
                   </div>
@@ -477,7 +477,7 @@ export function LobbyPage({
                     </span>
                     <span className="flex items-center gap-1.5">
                       <span className="h-1 w-1 rounded-full bg-cyan-500" />
-                      {room.winMetric}
+                      {winMetricLabels[room.winMetric]}
                     </span>
                   </div>
                 </div>
@@ -806,7 +806,7 @@ export function LobbyPage({
                       </button>
                     </label>
                     <p className="text-[11px] font-medium text-cyan-200/80">
-                      対戦終了の{AUTO_REMATCH_RESULT_SECONDS}秒後に次戦へ進みます。PRIVATE ルームのみ有効です（PUBLIC は常に OFF）。
+                      対戦終了の{AUTO_REMATCH_RESULT_SECONDS}秒後に次戦へ進みます。
                     </p>
                   </div>
                 ) : null}
