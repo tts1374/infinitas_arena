@@ -127,6 +127,7 @@
 
 .room-live-versus-side strong {
   min-width: 0;
+  padding-right: .18em;
   text-overflow: ellipsis;
   overflow: hidden;
   white-space: nowrap;
@@ -155,6 +156,10 @@
   padding: var(--live-headroom) 16px 0 40px;
 }
 
+.room-live-plot--dj-levels {
+  padding-left: 46px;
+}
+
 .room-live-rulers {
   position: absolute;
   inset: var(--live-headroom) 16px var(--live-footer) 16px;
@@ -175,6 +180,11 @@
 .room-live-ruler:first-child {
   color: #f2d65a;
   border-color: #b9a13a8c;
+}
+
+.room-live-plot--dj-levels .room-live-ruler:nth-child(2) {
+  color: #c5d3e6;
+  border-color: #aebdd055;
 }
 
 .room-live-ruler span {
@@ -372,6 +382,7 @@
 }
 
 .room-live-nameplate span {
+  padding-right: .18em;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -434,13 +445,23 @@
   .room-live-arena-stage h2 { font-size: 1rem; }
   .room-live-arena-song h2 { font-size: 1.25rem; }
   .room-live-plot { padding-inline: 19px 8px; }
+  .room-live-plot--dj-levels { padding-left: 37px; }
   .room-live-rulers { inset-inline: 7px; }
   .room-live-lanes { gap: 4px; }
-  .room-live-ruler span { font-size: .5rem; }
+  .room-live-plot:not(.room-live-plot--dj-levels) .room-live-ruler span { font-size: .5rem; }
   .room-live-versus { grid-template-columns: minmax(0, 1fr) 31px minmax(0, 1fr); }
   .room-live-versus-side { gap: 5px; padding-inline: 6px; font-size: .75rem; }
+  .room-live-pedestal { min-width: 0; }
+  .room-live-nameplate { flex-wrap: wrap; align-content: center; gap: 0 4px; padding-inline: 2px; }
   .room-live-actions button { min-width: 45px; }
   .room-live-actions .room-live-delay { padding-inline: 3px; font-size: .59rem; }
+}
+
+@media (max-width: 375px) {
+  .room-live-versus-side { flex-wrap: wrap; row-gap: 2px; }
+  .room-live-versus-side b { flex-basis: 100%; text-align: right; }
+  .room-live-versus-side:last-child b { text-align: left; }
+  .room-live-nameplate { font-size: .56rem; padding-inline: 1px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

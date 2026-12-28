@@ -6,6 +6,13 @@ import { useRoomStore } from "../stores/room-store";
 
 const rankLabels = ["1ST", "2ND", "3RD", "4TH"];
 const colors = ["blue", "red", "yellow", "green"];
+const djLevelRulers = [
+  { offset: 0, label: "MAX" },
+  { offset: 1 / 9, label: "AAA" },
+  { offset: 2 / 9, label: "AA" },
+  { offset: 3 / 9, label: "A" },
+  { offset: 1, label: null },
+];
 
 function formatDelta(value: number, isBp: boolean): string {
   const rounded = Math.round(value);
@@ -43,6 +50,12 @@ export function RoomLiveScoreGraph({ stage, isBpl, onSkip }: {
   const centerDiff = opponent?.comparison;
   const metricLabel = isBp ? "BP" : "EX SCORE";
   const formatScore = (score: number | null) => score?.toLocaleString("ja-JP") ?? "----";
+  const rulers = hasTheoreticalMaximum ? djLevelRulers : [0, 1, 2, 3].map((line) => ({
+    offset: line / 3,
+    label: isBp ? `${Math.round(line * ceiling / 3)} BP`
+      : line === 0 ? metricLabel
+        : line === 3 ? null : Math.round((3 - line) * ceiling / 3).toLocaleString("ja-JP"),
+  }));
 
   return (
     <section className={`room-live-score${showVersus ? " room-live-score--versus" : ""}`}
@@ -58,13 +71,11 @@ export function RoomLiveScoreGraph({ stage, isBpl, onSkip }: {
           </div>
         </div>
       )}
-      <div className="room-live-plot">
+      <div className={`room-live-plot${hasTheoreticalMaximum ? " room-live-plot--dj-levels" : ""}`}>
         <div className="room-live-rulers" aria-hidden="true">
-          {[0, 1, 2, 3].map((line) => (
-            <div className="room-live-ruler" key={line} style={{ top: `${line / 3 * 100}%` }}>
-              <span>{isBp ? `${Math.round(line * ceiling / 3)} BP`
-                : line === 0 ? hasTheoreticalMaximum ? "MAX" : metricLabel
-                  : line === 3 ? null : Math.round((3 - line) * ceiling / 3).toLocaleString("ja-JP")}</span>
+          {rulers.map(({ offset, label }) => (
+            <div className="room-live-ruler" key={offset} style={{ top: `${offset * 100}%` }}>
+              <span>{label}</span>
             </div>
           ))}
         </div>
