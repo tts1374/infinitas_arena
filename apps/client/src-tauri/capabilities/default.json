@@ -3,5 +3,5 @@
   "identifier": "main-capability",
   "description": "Capability for the main window",
   "windows": ["main", "match-history"],
-  "permissions": ["core:default", "tts:default", "updater:default", "deep-link:default", "opener:default"]
+  "permissions": ["core:default", "updater:default", "deep-link:default", "opener:default"]
 }
