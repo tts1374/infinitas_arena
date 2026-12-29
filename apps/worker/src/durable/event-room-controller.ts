@@ -1,5 +1,6 @@
 import {
   CHART_DIFFICULTIES,
+  CHART_SEARCH_PAGE_SIZE,
   EVENT_LIVE_SCORE_BROADCAST_INTERVAL_MS,
   HOST_EVENT_CLOSED_RETENTION_SECONDS,
   HOST_EVENT_IDEMPOTENCY_CONFLICT,
@@ -268,7 +269,7 @@ export class EventRoomController {
         ...(url.searchParams.get("version") === null ? {} : { version: url.searchParams.get("version")! }),
         ...(url.searchParams.get("keyword") === null ? {} : { keyword: url.searchParams.get("keyword")! }),
         ...(url.searchParams.get("cursor") === null ? {} : { cursor: url.searchParams.get("cursor")! }),
-        limit: Math.min(parsePositiveInt(url.searchParams.get("limit")) ?? HOST_EVENT_RESULTS_PAGE_SIZE, HOST_EVENT_RESULTS_PAGE_SIZE),
+        limit: Math.min(parsePositiveInt(url.searchParams.get("limit")) ?? CHART_SEARCH_PAGE_SIZE, CHART_SEARCH_PAGE_SIZE),
       });
       return Response.json(result);
     } catch (error) { return Response.json({ error: error instanceof Error ? error.message : "CHART_SEARCH_FAILED" }, { status: 409 }); }

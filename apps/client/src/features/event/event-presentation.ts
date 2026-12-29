@@ -9,11 +9,10 @@ export function eventMetricLabel(metric: "SCORE" | "MISSCOUNT"): string {
   return metric === "SCORE" ? "EX SCORE" : "BP";
 }
 
-export type EventChartSearchStatus = "IDLE" | "LOADING" | "READY" | "ERROR";
+export type EventChartSearchStatus = "IDLE" | "LOADING" | "READY";
 
 export function eventChartSearchMessage(status: EventChartSearchStatus, keyword: string, resultCount: number): string | null {
   if (status === "LOADING") return "全員が遊べる譜面を確認しています…";
-  if (status === "ERROR") return "選曲候補を取得できませんでした。通信状態を確認して検索し直してください。";
   if (status !== "READY" || resultCount > 0) return null;
   return keyword.trim().length > 0
     ? "検索条件に一致する共通譜面はありません。"

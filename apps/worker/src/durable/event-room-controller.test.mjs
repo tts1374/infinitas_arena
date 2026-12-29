@@ -37,6 +37,37 @@ function envelope(type, player, payload, id = type === "EVENT_ACTION" ? payload.
 function joinPayload(displayName, source) { return { host_event_protocol: 2, client_version: "2.0.0", join_code: "ABC123", display_name: displayName,
   ...(source ? { source, song_unlocks: { bit_unlocked: true, djp_unlocked: true, allow_leggendaria: true, owned_pack_ids: [] } } : {}) }; }
 
+test("event chart search retains the full filtered count through the final 50-chart page", async () => {
+  const { controller } = setup();
+  await init(controller);
+  const host = new Socket();
+  const guest = new Socket();
+  controller.registerSocket(host);
+  controller.registerSocket(guest);
+  await controller.message(host, envelope("EVENT_JOIN", "host", joinPayload("Host")));
+  await controller.message(guest, envelope("EVENT_JOIN", "guest", joinPayload("Guest", "daken_counter_v3")));
+  await controller.message(host, envelope("EVENT_ACTION", "host", { action: "START_EVENT", request_id: "chart-start", generation: 1 }));
+
+  async function request(params) {
+    const response = await controller.chartSearch(new URL(`https://room/charts?level_filter=ANY&${params}`));
+    assert.equal(response.status, 200);
+    return response.json();
+  }
+
+  const all = await request("");
+  const first = await request("difficulty=ANOTHER&limit=50");
+  assert.equal(all.charts.length, 50);
+  assert.equal(first.charts.length, 50);
+  assert.ok(all.total_count > first.total_count && first.total_count > 50);
+  const lastOffset = Math.floor((first.total_count - 1) / 50) * 50;
+  const last = await request(`difficulty=ANOTHER&limit=50&cursor=${lastOffset}`);
+  assert.equal(last.charts.length, first.total_count - lastOffset);
+  assert.ok(last.charts.every(chart => chart.difficulty === "ANOTHER"));
+  assert.equal(last.total_count, first.total_count);
+  assert.equal(last.next_cursor, null);
+  assert.deepEqual(await request("keyword=issue-305-no-such-chart"), { charts: [], next_cursor: null, total_count: 0 });
+});
+
 test("event controller uses a separate key, keeps name whitespace, and sets the absolute initial deadline", async () => {
   const { controller, storage } = setup(); const createdAt = new Date().toISOString(); await init(controller, createdAt);
   assert.equal(storage.values.has("room-record"), false);

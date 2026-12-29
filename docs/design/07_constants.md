@@ -63,6 +63,8 @@ Ph1で固定するタイマー値、制約値、表示/運用上の定数を整�
 ## 2.2 一覧API
 - `LOBBY_POLL_INTERVAL_SECONDS = 10`
   - v1 のロビー一覧同期周期（polling）
+- `CHART_SEARCH_PAGE_SIZE = 50`
+  - 全体・ルーム譜面検索（通常対戦・開催）の既定件数と `limit` 上限
 
 ## 2.3 クライアント version gate
 - `MIN_SUPPORTED_CLIENT_VERSION = "2.0.0"`

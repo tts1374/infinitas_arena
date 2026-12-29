@@ -29,4 +29,5 @@ export interface ChartSearchQuery {
 export interface ChartSearchResponse {
   charts: ChartSearchEntry[];
   next_cursor: string | null;
+  total_count?: number;
 }
