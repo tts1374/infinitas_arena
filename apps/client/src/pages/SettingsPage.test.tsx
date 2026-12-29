@@ -163,8 +163,7 @@ async function mountSettings(t: TestContext, overrides: Partial<ClientSettings> 
     assert.deepEqual(JSON.parse(stored), { ...saved, dakenCounterV3ApiPortMigrated: true });
   }
 
-  await act(showSettings);
-  act(() => button("詳細設定").click());
+  await act(async () => showSettings());
   return { assertSaved, browser, button, changeInput, container, fixture, input, showLobby, showSettings, unmount };
 }
 
@@ -184,8 +183,7 @@ test("各パック操作と解禁曲トグルはデバウンスを待たず保�
     page.assertSaved(saved);
     act(page.showLobby);
     page.assertSaved(saved);
-    await act(page.showSettings);
-    act(() => page.button("詳細設定").click());
+    await act(async () => page.showSettings());
   }
 });
 

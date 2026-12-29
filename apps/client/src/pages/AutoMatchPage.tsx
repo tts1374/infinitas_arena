@@ -25,7 +25,7 @@ import { useStatsArchiveStore } from "../services/stats-archive";
 import { isRoomEntryReady, useSettingsStore } from "../stores/settings-store";
 
 interface AutoMatchProps {
-  onNavigate?: (screen: AppView) => void;
+  onNavigate: (screen: AppView) => void;
 }
 
 type MatchState = "CONFIG" | "IN_QUEUE" | "MATCH_FOUND";
@@ -423,7 +423,7 @@ export function AutoMatchPage({ onNavigate }: AutoMatchProps) {
           {matchState === "CONFIG" ? (
             <button
               type="button"
-              onClick={() => onNavigate?.("lobby")}
+              onClick={() => onNavigate("lobby")}
               aria-label="ロビーへ戻る"
               className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white/5 transition-all hover:bg-white/10"
             >
@@ -552,9 +552,16 @@ export function AutoMatchPage({ onNavigate }: AutoMatchProps) {
                 </div>
 
                 {!roomEntryReady ? (
-                  <p className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm text-amber-200">
-                    {roomEntryRequiredMessage}
-                  </p>
+                  <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-amber-200">
+                    <p className="text-sm font-bold">{roomEntryRequiredMessage}</p>
+                    <button
+                      type="button"
+                      onClick={() => onNavigate("settings")}
+                      className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-amber-500 px-3 py-2 text-xs font-bold text-black transition-colors hover:bg-amber-400"
+                    >
+                      基本設定を開く <ChevronRight size={14} aria-hidden="true" />
+                    </button>
+                  </div>
                 ) : null}
                 <button
                   type="button"
