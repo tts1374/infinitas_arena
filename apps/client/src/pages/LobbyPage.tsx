@@ -129,6 +129,7 @@ interface LobbyPageProps {
   onConsumePendingJoinRoomId?: () => void;
   onConsumePendingRecoveryJoin?: () => void;
   onNavigateToAutoMatch?: () => void;
+  onOpenSettings: () => void;
   onOpenSongUnlockSettings: () => void;
 }
 
@@ -138,6 +139,7 @@ export function LobbyPage({
   onConsumePendingJoinRoomId,
   onConsumePendingRecoveryJoin,
   onNavigateToAutoMatch,
+  onOpenSettings,
   onOpenSongUnlockSettings,
 }: LobbyPageProps) {
   const savedSettings = useSettingsStore((state) => state.saved);
@@ -371,7 +373,6 @@ export function LobbyPage({
         <div className="flex flex-wrap gap-4">
           <button
             type="button"
-            disabled={!roomEntryReady}
             className="px-6 py-2.5 bg-linear-to-r/srgb from-indigo-600 to-purple-600 hover:from-indigo-500 hover:to-purple-500 text-white font-black rounded-lg flex items-center gap-2 transition-all active:scale-95 border border-indigo-400/30 shadow-[0_0_20px_rgba(99,102,241,0.4)]"
             onClick={onNavigateToAutoMatch}
           >
@@ -468,6 +469,21 @@ export function LobbyPage({
         </button>
       </section>
 
+      {!roomEntryReady ? (
+        <div className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-amber-200">
+          <div className="flex min-w-0 items-start gap-3">
+            <AlertCircle size={18} className="mt-0.5 shrink-0" aria-hidden="true" />
+            <p className="text-sm font-bold">{roomEntryRequiredMessage}</p>
+          </div>
+          <button
+            type="button"
+            onClick={onOpenSettings}
+            className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-amber-500 px-3 py-2 text-xs font-bold text-black transition-colors hover:bg-amber-400"
+          >
+            基本設定を開く <ArrowRight size={14} aria-hidden="true" />
+          </button>
+        </div>
+      ) : null}
       {songUnlockUnset ? (
         <div className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/30 border-l-4 border-l-amber-500 bg-amber-500/10 px-4 py-3 text-amber-200">
           <div className="flex min-w-0 items-start gap-3">
@@ -490,12 +506,6 @@ export function LobbyPage({
         <div className="mb-6 flex items-center gap-3 rounded-xl border border-red-500/20 bg-red-500/10 px-4 py-3 text-sm font-bold text-red-300">
           <AlertCircle size={16} />
           <LobbyErrorNotice error={lobbyError} />
-        </div>
-      ) : null}
-      {!roomEntryReady ? (
-        <div className="mb-6 flex items-center gap-3 rounded-xl border border-amber-500/20 bg-amber-500/10 px-4 py-3 text-sm font-bold text-amber-200">
-          <AlertCircle size={16} />
-          <span>{roomEntryRequiredMessage}</span>
         </div>
       ) : null}
 

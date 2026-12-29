@@ -15,7 +15,7 @@ function renderConfig(displayName: string): string {
   } satisfies ClientSettings;
   settingsStore.setState(() => ({ ...initial, saved: fixture }));
   try {
-    return renderToStaticMarkup(<AutoMatchPage />);
+    return renderToStaticMarkup(<AutoMatchPage onNavigate={() => {}} />);
   } finally {
     settingsStore.setState(() => initial);
   }
@@ -24,13 +24,14 @@ function renderConfig(displayName: string): string {
 test("設定が足りないときは開始ボタンを無効にし、必要な設定を案内する", () => {
   const markup = renderConfig("");
   assert.match(markup, /設定で DJ NAME と打鍵カウンタv3 のポート番号を確認してください/);
+  assert.match(markup, /基本設定を開く/);
   assert.match(markup, /<button [^>]*disabled=""[^>]*>マッチングを開始<\/button>/);
   assert.doesNotMatch(markup, /DATA SOURCE/);
 });
 
 test("設定済みなら開始ボタンを有効にし、レート差が広がることを示す", () => {
   const markup = renderConfig("DJTEST");
-  assert.doesNotMatch(markup, /連携ツールを設定してください|<button [^>]*disabled=""|Enqueue now|Target Range|Auto Expand/);
+  assert.doesNotMatch(markup, /基本設定を開く|<button [^>]*disabled=""|Enqueue now|Target Range|Auto Expand/);
   assert.match(markup, />マッチングを開始<\/button>/);
   assert.match(markup, /レート差の範囲/);
   assert.match(markup, /±\d+ から自動で拡大/);

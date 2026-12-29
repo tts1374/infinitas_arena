@@ -272,7 +272,7 @@ export function SettingsPage({ roomJoined, focusSongUnlocks = false, onNavigateT
             : "border-white/15 bg-black/35 text-gray-400";
   const [openSections, setOpenSections] = useState<Record<SettingsSectionKey, boolean>>({
     basic: true,
-    advanced: focusSongUnlocks,
+    advanced: false,
     other: false,
   });
 
@@ -523,7 +523,7 @@ export function SettingsPage({ roomJoined, focusSongUnlocks = false, onNavigateT
           isOpen={openSections.basic}
           onToggle={toggleSection}
         >
-          <div className="space-y-12">
+          <div className="grid gap-8 xl:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
             <section className="space-y-6">
           <div className="flex items-center gap-3 border-b border-white/5 pb-4">
             <User size={20} className="text-cyan-400" />
@@ -638,26 +638,14 @@ export function SettingsPage({ roomJoined, focusSongUnlocks = false, onNavigateT
           </div>
         </CollapsibleSettingsSection>
 
-        <CollapsibleSettingsSection
-          sectionKey="advanced"
-          title="詳細設定"
-          description="楽曲解禁・音声通知・試合履歴"
-          icon={<Package size={18} />}
-          isOpen={openSections.advanced}
-          onToggle={toggleSection}
-        >
-          <div className="space-y-12">
-            {/* --- 所持パック・解禁状況設定 --- */}
-            <section className="space-y-6">
-          <div className="flex items-center gap-3 border-b border-white/5 pb-4">
-            <Package size={20} className="text-cyan-400" />
-            <div className="flex flex-wrap items-center gap-3">
-              <h2 ref={songUnlockHeadingRef} tabIndex={-1} className="scroll-mt-14 text-sm font-black uppercase tracking-widest text-gray-400">楽曲パック・解禁曲</h2>
-              {roomJoined ? <RoomSettingsLock /> : null}
-            </div>
+        <section aria-labelledby="settings-song-unlocks" className="rounded-2xl border border-white/10 bg-[#1b1b1f]">
+          <div className="flex flex-wrap items-center gap-3 border-b border-white/10 px-6 py-5">
+            <Package size={18} className="shrink-0 text-cyan-400" />
+            <h2 id="settings-song-unlocks" ref={songUnlockHeadingRef} tabIndex={-1} className="scroll-mt-14 text-sm font-black tracking-widest text-gray-200">楽曲パック・解禁曲</h2>
+            {roomJoined ? <RoomSettingsLock /> : null}
           </div>
 
-          <div className="space-y-6 rounded-2xl border border-white/5 bg-[#252526] p-6">
+          <div className="space-y-6 px-6 py-8">
             <div className="grid gap-4 border-b border-white/5 pb-6 md:grid-cols-3">
               <button
                 type="button"
@@ -770,6 +758,15 @@ export function SettingsPage({ roomJoined, focusSongUnlocks = false, onNavigateT
           </div>
         </section>
 
+        <CollapsibleSettingsSection
+          sectionKey="advanced"
+          title="詳細設定"
+          description="音声通知・試合履歴"
+          icon={<SettingsIcon size={18} />}
+          isOpen={openSections.advanced}
+          onToggle={toggleSection}
+        >
+          <div className="space-y-12">
         <section className="space-y-6">
           <div className="flex items-center gap-3 border-b border-white/5 pb-4">
             <Volume2 size={20} className="text-cyan-400" />

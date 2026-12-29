@@ -486,7 +486,7 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    if (import.meta.env.MODE !== "dev-control") return;
+    if (import.meta.env?.MODE !== "dev-control") return;
     let disposed = false;
     let stop: (() => void) | undefined;
     void import("../dev-control/adapter").then(async ({ startDevControlAdapter }) => {
@@ -684,6 +684,7 @@ export function App() {
       <section className={activeView === "room" || (activeView === "event-room" && !showingEventJoin) || activeView === "automatch" ? "relative min-w-0 flex-1 overflow-hidden" : "custom-scrollbar relative min-w-0 flex-1 overflow-y-auto p-3 sm:p-8"}>
         {activeView === "lobby" ? (
           <LobbyPage
+            onOpenSettings={() => navigate("settings")}
             onOpenSongUnlockSettings={() => navigate("settings", true)}
             pendingJoinRoomId={pendingDeepLinkRoomId}
             pendingRecoveryJoin={pendingRecoveryJoin}

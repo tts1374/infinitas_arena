@@ -50,7 +50,7 @@ test("TOP の設定チップは所持パック数と保存済みの解禁状態�
   const root = createRoot(container);
   try {
     let openCount = 0;
-    await act(() => root.render(<LobbyPage onOpenSongUnlockSettings={() => { openCount += 1; }} />));
+    await act(() => root.render(<LobbyPage onOpenSettings={() => {}} onOpenSongUnlockSettings={() => { openCount += 1; }} />));
     const chip = container.querySelector<HTMLButtonElement>('button[title="楽曲パック・解禁曲の設定を開く"]');
     assert.ok(chip);
     const expectCount = (text: string) => assert.equal(chip.firstElementChild?.textContent, text);
