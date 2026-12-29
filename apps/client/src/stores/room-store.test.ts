@@ -3,6 +3,7 @@ import test from "node:test";
 import { emit } from "@tauri-apps/api/event";
 import { mockIPC } from "@tauri-apps/api/mocks";
 import type { LiveScoreUpdatePayload, ServerMessagePayloadMap } from "@infinitas/shared";
+import clientPackageJson from "../../package.json";
 import { getVisualScenario } from "../dev/visual-scenarios";
 import { buildLiveScoreStage } from "../features/room/live-score-stage";
 import type { DakenApiPlayUpdate, DakenApiScreenUpdate, DakenApiStatus } from "../services/daken-api";
@@ -101,7 +102,7 @@ test("live scores refresh while elapsed time advances, stop at expiry and retain
   }) }));
   socket.dispatchEvent(new Event("open"));
   receive("ROOM_JOIN_ACCEPTED", { room_state_snapshot: snapshot });
-  assert.equal((socket.sent[0]?.payload as { client_version: string }).client_version, "2.0.0");
+  assert.equal((socket.sent[0]?.payload as { client_version: string }).client_version, clientPackageJson.version);
 
   const mine = { elapsed_ms: 0, ex_score: 2, bp: 0 };
   assert.equal(roomStore.publishLocalLiveScore(mine), false, "a server that predates live scores still supports normal play");
