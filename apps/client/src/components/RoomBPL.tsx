@@ -15,6 +15,7 @@ import {
     type RoomSong
 } from '../features/room/presentation-shared';
 import { resolveSongVersionLabel } from './SongSearchModalView';
+import { SongUnlockUnsetBadge } from './SongUnlockSummary';
 import { PLAYER_STATUS_LABELS, type RoomSearchModalContent } from './RoomArena';
 
 export type Song = RoomSong;
@@ -37,6 +38,7 @@ export interface RoomBPLPlayer {
     name: string;
     isReady: boolean;
     isHost: boolean;
+    songUnlockUnset?: boolean;
     side: 'LEFT' | 'RIGHT';
 }
 
@@ -68,6 +70,7 @@ export interface RoomBPLControlledState {
     playingPhase: 'MUSIC_SELECT' | 'PLAY_START' | 'IN_PLAY';
     playingCountdownSeconds?: number | null;
     playingContent?: ReactNode;
+    unlockSummary?: ReactNode;
     playingMatchInfo?: readonly { label: string; value: string }[];
     playerStatus: Record<string, RoomPlayerStatusLabel>;
     playerMetrics?: Record<string, number | null>;
@@ -129,6 +132,7 @@ export default function RoomBPL({
     playingPhase,
     playingCountdownSeconds,
     playingContent,
+    unlockSummary,
     playingMatchInfo,
     playerStatus,
     playerMetrics,
@@ -194,6 +198,7 @@ export default function RoomBPL({
     const currentResultSongLevel = currentResultSong?.level ?? '12';
 
     const resolvedSelfPlayerId = selfPlayerId ?? (isHost ? '1' : '2');
+    const emphasizeLeave = roomStatus === 'WAITING' && players.some((player) => player.id === resolvedSelfPlayerId && player.songUnlockUnset);
     const resolvedFinalWinningPlayerName = finalWinningPlayerName ?? players[0]?.name ?? '';
     const primaryDisabled = disablePrimaryAction ?? false;
     const leaveDisabled = disableLeave ?? (roomStatus === 'SELECTING' || roomStatus === 'PLAYING');
@@ -212,7 +217,7 @@ export default function RoomBPL({
     }, [resolvedLogs.length, latestLogId]);
 
     return (
-        <div className={`flex h-screen w-screen bg-[#0f0f10] text-white font-sans overflow-hidden ${playingContent && roomStatus === 'PLAYING' ? 'room-live-layout' : ''}`}>
+        <div className={`flex h-screen w-screen bg-[#0f0f10] text-white font-sans ${unlockSummary ? 'overflow-x-hidden overflow-y-auto max-lg:flex-col' : 'overflow-hidden'} ${playingContent && roomStatus === 'PLAYING' ? 'room-live-layout' : ''}`}>
 
             {showCutIn ? <RoomPickDecisionCutIn song={lastPickedSong} /> : null}
 
@@ -224,9 +229,9 @@ export default function RoomBPL({
             />
 
             {/* メイン対峙エリア */}
-            <main className="flex-1 flex flex-col p-8 relative overflow-hidden">
+            <main className={`flex-1 flex flex-col p-8 relative ${unlockSummary ? 'min-w-0 max-lg:flex-none max-sm:p-3' : 'overflow-hidden'}`}>
                 {/* HUD: Room Details (Top Left Stack) */}
-                <div className="absolute top-4 left-6 flex flex-col gap-2 z-10 pointer-events-auto">
+                <div className={`absolute top-4 left-6 flex flex-col gap-2 z-10 pointer-events-auto ${unlockSummary ? 'max-xl:static max-xl:mb-2 max-xl:w-fit' : ''}`}>
                         <div className="bg-black/60 border border-white/10 backdrop-blur-md rounded-lg px-3 py-2 flex flex-col min-w-[200px]">
                             <span className="text-[9px] font-black text-gray-500 uppercase tracking-tighter mb-0.5">Room ID</span>
                             <div className="flex items-center justify-between gap-3">
@@ -270,8 +275,8 @@ export default function RoomBPL({
                 )}
 
                 {/* 上部：BPLシリーズ ロゴ風ヘッダー */}
-                <header className="flex justify-center mb-6">
-                    <div className="flex items-center gap-6 bg-linear-to-b/srgb from-[#252526] to-transparent px-12 py-4 rounded-b-3xl border-x border-b border-white/5">
+                <header className={`flex justify-center ${unlockSummary ? 'mb-3' : 'mb-6'}`}>
+                    <div className="flex items-center gap-3 sm:gap-6 bg-linear-to-b/srgb from-[#252526] to-transparent px-4 sm:px-12 py-4 rounded-b-3xl border-x border-b border-white/5">
                         <div className="text-right">
                             <p className="text-[10px] font-black text-cyan-500 uppercase tracking-[0.3em]">Battle Mode</p>
                             <h2 className="text-2xl font-black italic tracking-tighter whitespace-nowrap">{battleModeLabel || '-'}</h2>
@@ -283,8 +288,9 @@ export default function RoomBPL({
                         </div>
                     </div>
                 </header>
+                {unlockSummary ? <div className="mb-3">{unlockSummary}</div> : null}
                 {/* 中央：VS 対峙セクション */}
-                <div className="flex-1 flex items-center justify-between gap-8 relative px-10">
+                <div className={`flex-1 flex items-center justify-between gap-8 relative ${unlockSummary ? 'px-2 lg:px-6 max-sm:flex-col max-sm:items-stretch' : 'px-10'}`}>
 
                     {/* 背景の巨大な "VS" タイポグラフィ */}
                     <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
@@ -312,6 +318,7 @@ export default function RoomBPL({
                                 <User size={80} />
                             </div>
                             <h3 className="text-3xl font-black italic tracking-tight">{leftPlayer.name}</h3>
+                            {leftPlayer.songUnlockUnset ? <SongUnlockUnsetBadge /> : null}
                             <p className="text-xs font-bold text-cyan-500 mt-2 uppercase tracking-widest">Host / 1st Player</p>
 
                             {/* ステータスバッジ */}
@@ -360,6 +367,7 @@ export default function RoomBPL({
                                 <User size={80} />
                             </div>
                             <h3 className="text-3xl font-black italic tracking-tight">{rightPlayer.name}</h3>
+                            {rightPlayer.songUnlockUnset ? <SongUnlockUnsetBadge /> : null}
                             <p className="text-xs font-bold text-amber-500 mt-2 uppercase tracking-widest">Guest / 2nd Player</p>
 
                             <div className="absolute bottom-4 right-4 bg-black/40 backdrop-blur-md px-3 py-1 rounded-full border border-white/10 flex items-center gap-2">
@@ -385,7 +393,7 @@ export default function RoomBPL({
 
                 {/* 下部：ストラテジーエリア */}
                 {roomStatus !== 'PLAYING' ? (
-                    <footer className="mt-4 flex h-52 gap-4 px-2 md:px-4">
+                    <footer className={`mt-4 flex h-52 gap-4 px-2 md:px-4 ${unlockSummary ? 'max-sm:h-auto max-sm:flex-col' : ''}`}>
                         <div className="flex min-w-0 flex-1 flex-col gap-3">
                             <div
                                 className="grid h-24 gap-3"
@@ -823,12 +831,13 @@ export default function RoomBPL({
                         </div>
                     )
                 }
+                {resolvedQuickChat}
             </main >
 
             {/* 右サイドバー：対戦履歴など */}
             {
                 roomStatus !== 'CLOSED' && (
-                    <aside className="w-[320px] bg-[#151516] border-l border-white/5 p-6 flex flex-col gap-6">
+                    <aside className={`w-[320px] bg-[#151516] border-l border-white/5 p-6 flex flex-col gap-6 ${unlockSummary ? 'shrink-0 max-lg:w-full' : ''}`}>
 
                         <div className="flex-1 bg-[#1a1a1b] rounded-2xl border border-white/5 p-4 overflow-hidden flex flex-col">
                             <p className="text-[10px] font-black text-gray-600 uppercase mb-4 flex items-center gap-2">
@@ -887,7 +896,7 @@ export default function RoomBPL({
                             disabled={leaveDisabled}
                             className={`flex items-center justify-center gap-2 transition-colors text-xs font-bold py-2 mt-auto ${leaveDisabled
                                 ? 'text-gray-800 cursor-not-allowed'
-                                : 'text-gray-600 hover:text-red-400'
+                                : emphasizeLeave ? 'rounded-lg border border-amber-500/30 bg-amber-500/10 text-amber-200 hover:bg-amber-500/20' : 'text-gray-600 hover:text-red-400'
                                 }`}
                         >
                             <LogOut size={14} /> LEAVE ROOM
@@ -895,7 +904,6 @@ export default function RoomBPL({
                     </aside>
                 )
             }
-            {resolvedQuickChat}
         </div >
     );
 }

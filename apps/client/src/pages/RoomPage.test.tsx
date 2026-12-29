@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import type { RoomStateSnapshot } from "@infinitas/shared";
+import type { RoomStateSnapshot, SongUnlockSettings } from "@infinitas/shared";
 import { renderToStaticMarkup } from "react-dom/server";
 import { getVisualScenario } from "../dev/visual-scenarios";
 import { roomStore } from "../stores/room-store";
@@ -28,6 +28,87 @@ function renderScenario(
     roomStore.setState(previous);
   }
 }
+
+const readyUnlocks = {
+  bit_unlocked: true,
+  djp_unlocked: true,
+  allow_leggendaria: true,
+  owned_pack_ids: [29, 42],
+} satisfies SongUnlockSettings;
+
+const unsetUnlocks = {
+  bit_unlocked: false,
+  djp_unlocked: false,
+  allow_leggendaria: false,
+  owned_pack_ids: [],
+} satisfies SongUnlockSettings;
+
+for (const id of ["arena-lobby", "bpl-lobby"]) {
+  test(`${id} は共通条件と未設定メンバーのバッジだけを表示する`, () => {
+    const markup = renderScenario(id, (snapshot) => ({
+      ...snapshot,
+      players: snapshot.players.map((player, index) => ({
+        ...player,
+        song_unlocks: index === 0 ? readyUnlocks : unsetUnlocks,
+      })),
+    }));
+    assert.match(markup, /共通解禁条件.*BIT OFF.*共通パック 0/);
+    assert.match(markup, /未設定のメンバー（\d人）がいるため選曲範囲が狭くなっています/);
+    assert.match(markup, /解禁未設定/);
+    assert.doesNotMatch(markup, /29,\s*42|inf_pack_id|song_unlocks/);
+  });
+}
+
+test("ARENA の共通解禁条件と未設定表示は切断中のプレイヤーを除外し、再接続時に戻す", () => {
+  const renderLobby = (reconnected: boolean) => renderScenario("arena-lobby", (snapshot) => ({
+    ...snapshot,
+    players: snapshot.players.map((player, index) => ({
+      ...player,
+      connected: index !== 3 || reconnected,
+      song_unlocks: index === 3 ? unsetUnlocks : readyUnlocks,
+    })),
+  }));
+
+  const disconnected = renderLobby(false);
+  assert.ok(disconnected.includes(">ARENA_PRO<"), "切断中もプレイヤーカードは残る");
+  assert.ok(/共通解禁条件.*BIT ON.*DJP ON.*LEGGENDARIA ON.*共通パック 2/.test(disconnected), "接続中の3人で共通条件を計算する");
+  assert.ok(!/解禁未設定|未設定のメンバー/.test(disconnected), "切断中のプレイヤーを警告とバッジに含めない");
+
+  const reconnected = renderLobby(true);
+  assert.ok(/共通解禁条件.*BIT OFF.*DJP OFF.*LEGGENDARIA OFF.*共通パック 0/.test(reconnected), "再接続したプレイヤーを共通条件に含める");
+  assert.ok(reconnected.includes("未設定のメンバー（1人）"));
+  assert.equal(reconnected.match(/>解禁未設定</g)?.length, 1);
+});
+
+test("ロビーで一部の解禁条件だけが OFF の場合は通常表示にする", () => {
+  const markup = renderScenario("arena-lobby", (snapshot) => ({
+    ...snapshot,
+    players: snapshot.players.map((player, index) => ({
+      ...player,
+      song_unlocks: { ...readyUnlocks, allow_leggendaria: index === 0 },
+    })),
+  }));
+  assert.match(markup, /共通解禁条件.*LEGGENDARIA OFF.*共通パック 2/);
+  assert.doesNotMatch(markup, /解禁未設定|選曲範囲が狭く|設定を変更するには/);
+});
+
+test("選曲中と自分の選曲完了後の両方で確定済みの共通条件を表示する", () => {
+  for (const id of ["arena-picking", "arena-cut-in"]) {
+    const markup = renderScenario(id, (snapshot) => ({
+      ...snapshot,
+      match_song_unlock_filter: {
+        include_bit: false,
+        include_djp: true,
+        include_leggendaria: true,
+        common_pack_ids: [29, 42],
+      },
+    }));
+    assert.equal(markup.match(/共通解禁条件（確定）/g)?.length, 1, id);
+    assert.match(markup, /BIT OFF.*DJP ON.*共通パック 2/, id);
+    assert.match(markup, /BIT解禁曲は候補から除外されています/, id);
+    assert.doesNotMatch(markup, /解禁未設定|29,\s*42|match_song_unlock_filter/, id);
+  }
+});
 
 test("ARENA のライブスコアは開始待ち、確定、スキップ、タイムアウトを区別する", () => {
   const labels = ["開始待ち", "✓ 確定", "スキップ", "タイムアウト"];

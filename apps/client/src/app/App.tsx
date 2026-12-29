@@ -7,6 +7,7 @@ import { getEventVisualScenario } from "../dev/event-visual-scenarios";
 import { ErrorDialog } from "../components/ErrorDialog";
 import { SourceUnresolvedDialog } from "../components/SourceUnresolvedDialog";
 import type { EventFormError } from "../features/event/EventForm";
+import { isLocalSongUnlockUnset } from "../features/room/song-unlock-summary";
 import { LobbyPage } from "../pages/LobbyPage";
 import { RoomPage } from "../pages/RoomPage";
 import { SettingsPage } from "../pages/SettingsPage";
@@ -84,6 +85,7 @@ export function App() {
   const creatingEventRef = useRef(false);
   const e2eEventViewOpenedRef = useRef(false);
   const [activeView, setActiveView] = useState<AppView>("lobby");
+  const [focusSongUnlocks, setFocusSongUnlocks] = useState(false);
   const activeViewRef = useRef<AppView>(activeView);
   const roomSnapshotRef = useRef(roomSnapshot);
   const roomConnectionStatusRef = useRef(roomConnectionStatus);
@@ -494,8 +496,9 @@ export function App() {
     return () => { disposed = true; stop?.(); };
   }, []);
 
-  function navigate(view: AppView): void {
+  function navigate(view: AppView, focusUnlocks = false): void {
     startTransition(() => {
+      setFocusSongUnlocks(focusUnlocks);
       setActiveView(resolveParticipationView(view, getActiveParticipationMode()));
     });
   }
@@ -670,6 +673,7 @@ export function App() {
           hasRoom={roomSnapshot !== null || roomConnectionStatus !== "DISCONNECTED"}
           hasEventRoom={eventRoomId !== null || eventSnapshot !== null}
           isOpeningMatchHistory={isOpeningMatchHistory}
+          songUnlockUnset={isLocalSongUnlockUnset(savedSettings)}
           onNavigate={navigate}
           onOpenMatchHistory={() => {
             void handleOpenMatchHistory();
@@ -680,6 +684,7 @@ export function App() {
       <section className={activeView === "room" || (activeView === "event-room" && !showingEventJoin) || activeView === "automatch" ? "relative min-w-0 flex-1 overflow-hidden" : "custom-scrollbar relative min-w-0 flex-1 overflow-y-auto p-3 sm:p-8"}>
         {activeView === "lobby" ? (
           <LobbyPage
+            onOpenSongUnlockSettings={() => navigate("settings", true)}
             pendingJoinRoomId={pendingDeepLinkRoomId}
             pendingRecoveryJoin={pendingRecoveryJoin}
             onConsumePendingJoinRoomId={() => {
@@ -695,6 +700,7 @@ export function App() {
         ) : null}
         {activeView === "settings" ? (
           <SettingsPage
+            focusSongUnlocks={focusSongUnlocks}
             roomJoined={roomSnapshot !== null || eventSnapshot !== null}
             onNavigateToLobby={() => {
               navigate("lobby");
