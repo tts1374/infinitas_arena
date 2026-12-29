@@ -16,6 +16,8 @@
 - `GET /api/song-packs`（HTTP）: 楽曲パック一覧取得
 - `GET /api/chart-aliases/resolve`（HTTP）: alias exact 解決（runtime alias）
 
+両譜面検索 API は `charts`、`next_cursor`、フィルタ適用後の全ページ合計 `total_count` を返す。クライアントは `next_cursor` を次ページの `cursor` に指定し、`null` で末尾と判定する。旧 Worker との互換のため `total_count` は任意とする。
+
 ## 2. 共通Envelope
 
 ### 2.1 Client -> DO（via WS）

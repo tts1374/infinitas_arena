@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createRoomChartMaster } from "./chart-master.ts";
+import { handleGetCharts } from "../routes/charts.ts";
 
 test("missing chart IDs require a unique catalog chart even when title qualifiers differ", () => {
   const snapshot = createSnapshot();
@@ -120,6 +121,7 @@ test("searchCharts applies filters and pagination", () => {
   assert.equal(page1.charts.length, 1);
   assert.equal(page1.charts[0]?.chart_key, "SP::HYPER::blue fire");
   assert.equal(page1.next_cursor, "1");
+  assert.equal(page1.total_count, 2);
 
   const page2 = master.searchCharts({
     play_style: "SP",
@@ -131,6 +133,68 @@ test("searchCharts applies filters and pagination", () => {
   assert.equal(page2.charts.length, 1);
   assert.equal(page2.charts[0]?.chart_key, "SP::ANOTHER::blue fire");
   assert.equal(page2.next_cursor, null);
+  assert.equal(page2.total_count, 2);
+});
+
+test("searchCharts totals all matching charts and paginates filtered results at 50", () => {
+  const snapshot = createSnapshot();
+  snapshot.charts.push(...Array.from({ length: 51 }, (_, index) => ({
+    ...snapshot.charts[2],
+    chart_id: 200 + index,
+    title: `Night Sky ${index}`,
+    title_search_key: `night sky ${index}`,
+  })));
+  const master = createRoomChartMaster(snapshot);
+  const query = { play_style: "SP", level_filter: "ANY" };
+  assert.equal(master.searchCharts(query).total_count, 54);
+
+  const filtered = { ...query, keyword: "night", level: 8, limit: 50 };
+  const first = master.searchCharts(filtered);
+  const last = master.searchCharts({ ...filtered, cursor: first.next_cursor });
+  assert.equal(first.charts.length, 50);
+  assert.equal(first.next_cursor, "50");
+  assert.equal(last.charts.length, 2);
+  assert.equal(last.next_cursor, null);
+  assert.equal(first.total_count, 52);
+  assert.equal(last.total_count, 52);
+  assert.equal(new Set([...first.charts, ...last.charts].map(chart => chart.chart_key)).size, 52);
+  assert.deepEqual(master.searchCharts({ ...query, keyword: "no match" }), {
+    charts: [], next_cursor: null, total_count: 0,
+  });
+});
+
+test("GET /api/charts returns filter totals with a default and maximum page size of 50", async () => {
+  async function request(params) {
+    const response = await handleGetCharts(new Request(`https://worker/api/charts?play_style=SP&level_filter=ANY&${params}`));
+    assert.equal(response.status, 200);
+    return response.json();
+  }
+
+  const all = await request("");
+  const first = await request("level=12&limit=50");
+  assert.equal(all.charts.length, 50);
+  assert.equal(first.charts.length, 50);
+  assert.ok(all.total_count > first.total_count && first.total_count > 50);
+  assert.deepEqual(await request("level=12&limit=999"), first);
+
+  const keys = new Set(first.charts.map(chart => chart.chart_key));
+  let cursor = first.next_cursor;
+  while (cursor !== null) {
+    const page = await request(`level=12&limit=50&cursor=${cursor}`);
+    assert.equal(page.total_count, first.total_count);
+    assert.ok(page.charts.length > 0 && page.charts.length <= 50);
+    for (const chart of page.charts) {
+      assert.equal(chart.level, 12);
+      assert.equal(keys.has(chart.chart_key), false);
+      keys.add(chart.chart_key);
+    }
+    assert.equal(page.next_cursor, keys.size < first.total_count ? String(keys.size) : null);
+    cursor = page.next_cursor;
+  }
+  assert.equal(keys.size, first.total_count);
+  assert.deepEqual(await request("keyword=issue-305-no-such-chart"), {
+    charts: [], next_cursor: null, total_count: 0,
+  });
 });
 
 test("searchCharts filters by version", () => {

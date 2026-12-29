@@ -43,7 +43,6 @@ test("event chart search distinguishes loading, no common charts, no matches, an
   assert.equal(eventChartSearchMessage("LOADING", "", 0), "全員が遊べる譜面を確認しています…");
   assert.equal(eventChartSearchMessage("READY", "", 0), "参加者全員の所持・解禁条件を満たす譜面がありません。");
   assert.equal(eventChartSearchMessage("READY", "Song", 0), "検索条件に一致する共通譜面はありません。");
-  assert.equal(eventChartSearchMessage("ERROR", "", 0), "選曲候補を取得できませんでした。通信状態を確認して検索し直してください。");
   assert.equal(eventChartSearchMessage("READY", "", 1), null);
 });
 

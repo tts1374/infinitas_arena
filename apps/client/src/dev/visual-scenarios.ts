@@ -1233,6 +1233,7 @@ export function listVisualScenarioCharts(id: string, query: ChartSearchQuery): C
   return {
     charts: page,
     next_cursor: offset + limit < filteredCharts.length ? String(offset + limit) : null,
+    total_count: filteredCharts.length,
   };
 }
 

@@ -143,6 +143,7 @@ export interface SongSearchModalViewProps {
     timeLeft: number | null;
     displayedSongs: SongSearchModalSong[];
     totalSongs: number;
+    matchedSongCount?: number | undefined;
     hasMore?: boolean;
     isLoadingMore?: boolean;
     onSearchChange: (value: string) => void;
@@ -151,6 +152,7 @@ export interface SongSearchModalViewProps {
     onToggleVersion: (version: string) => void;
     onSelect: (song: SongSearchModalSong) => void;
     onLoadMore?: () => void;
+    onRetry?: (() => void) | undefined;
     searchPlaceholder?: string;
     subtitle?: string;
     footerLabel?: string;
@@ -170,6 +172,7 @@ export function SongSearchModalView({
     timeLeft,
     displayedSongs,
     totalSongs,
+    matchedSongCount,
     hasMore = false,
     isLoadingMore = false,
     onSearchChange,
@@ -178,6 +181,7 @@ export function SongSearchModalView({
     onToggleVersion,
     onSelect,
     onLoadMore,
+    onRetry,
     searchPlaceholder = '曲名・アーティストで検索',
     subtitle = '曲を選択してください',
     footerLabel = '曲をクリックして選択',
@@ -449,7 +453,7 @@ export function SongSearchModalView({
                                 </div>
                             ) : null}
                         </>
-                    ) : statusContent ? null : (
+                    ) : statusContent || onRetry ? null : (
                         <div className="flex-1 flex flex-col items-center justify-center text-gray-600 gap-4 py-12">
                             <Search size={48} />
                             <p className="font-black italic tracking-widest uppercase">一致する曲が見つかりません</p>
@@ -457,9 +461,16 @@ export function SongSearchModalView({
                     )}
                 </div>
 
-                <footer className="p-4 bg-black/40 border-t border-white/5 flex justify-between items-center text-[10px] font-bold text-gray-500 uppercase tracking-[0.2em]">
-                    <div className="flex items-center gap-2">
-                        <span><span className="text-cyan-500">{totalSongs}</span>件を表示中</span>
+                {onRetry ? (
+                    <div className="mx-4 my-2 flex shrink-0 flex-wrap items-center gap-2 rounded-lg border border-amber-400/25 bg-amber-400/10 p-3 text-sm text-amber-100" role="alert">
+                        <p>{totalSongs === 0 ? '選曲候補を読み込めませんでした。' : '選曲候補の続きを読み込めませんでした。'}</p>
+                        <button type="button" onClick={onRetry} className="min-h-9 rounded-md border border-amber-400/30 px-2.5 font-bold hover:bg-amber-400/15">もう一度読み込む</button>
+                    </div>
+                ) : null}
+
+                <footer className="p-4 bg-black/40 border-t border-white/5 flex shrink-0 flex-wrap justify-between items-center gap-x-3 gap-y-1 text-[10px] font-bold text-gray-400 uppercase tracking-[0.2em]">
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                        <span className="whitespace-nowrap text-xs tracking-normal"><span className="text-cyan-400">{totalSongs}{matchedSongCount === undefined ? null : ` / ${matchedSongCount}`}</span>件を表示中</span>
                         {hasMore ? <span className="text-amber-400">スクロールで追加読込</span> : null}
                     </div>
                     <span>{footerLabel}</span>

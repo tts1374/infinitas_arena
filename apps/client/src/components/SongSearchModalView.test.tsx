@@ -47,6 +47,23 @@ test("検索に一致する曲がない場合は空表示を出す", () => {
   assert.doesNotMatch(markup, /スクロールで追加読込/);
 });
 
+test("Worker の該当総数を表示し、省略された場合は表示中の件数だけを示す", () => {
+  assert.match(renderPicker({ totalSongs: 50, matchedSongCount: 546 }), />50 \/ 546<\/span>件を表示中/);
+  assert.match(renderPicker({ totalSongs: 0, matchedSongCount: 0 }), />0 \/ 0<\/span>件を表示中/);
+  assert.match(renderPicker({ totalSongs: 50 }), />50<\/span>件を表示中/);
+});
+
+test("初回または追加読込に失敗すると再試行を案内し、取得済みの候補と総数は残す", () => {
+  const retry = { hasMore: false, onRetry: () => undefined };
+  const first = renderPicker({ ...retry, displayedSongs: [], totalSongs: 0 });
+  assert.match(first, /role="alert".*選曲候補を読み込めませんでした。.*もう一度読み込む/);
+  assert.doesNotMatch(first, /一致する曲が見つかりません/);
+  const more = renderPicker({ ...retry, matchedSongCount: 3 });
+  assert.match(more, />Stargaze<.*role="alert".*選曲候補の続きを読み込めませんでした。.*もう一度読み込む/);
+  assert.match(more, />1 \/ 3<\/span>件を表示中/);
+  assert.doesNotMatch(more, /スクロールで追加読込/);
+});
+
 test("呼び出し側の案内を優先し、タイマーを非表示にできる", () => {
   const markup = renderPicker({
     hideTimer: true,

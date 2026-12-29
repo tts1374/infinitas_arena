@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { RoomDurableObject } from "./room-object.ts";
+import { handleGetRoomCharts } from "../routes/rooms.ts";
 
 class TestStorage {
   #records = new Map();
@@ -762,6 +763,49 @@ test("auto-match room rejects manual START_MATCH", async () => {
   assert.ok(lastMessage);
   assert.equal(lastMessage.type, "START_MATCH_REJECTED");
   assert.equal(lastMessage.payload.reason, "AUTO_MATCH_ROOM_LOCKED");
+});
+
+test("GET /api/rooms/:roomId/charts reports room-filtered totals throughout 50-chart pagination", async () => {
+  const object = await createRoomObject();
+  enableAutoMatchRoom(object);
+  await joinPlayer(object, new TestSocket(), "host", "chart-host");
+  await joinPlayer(object, new TestSocket(), "guest", "chart-guest");
+  assert.equal(object.roomState.getRoomState(), "PICKING");
+  const env = createEnv();
+  env.ROOM_DO.get = () => object;
+  async function request(params) {
+    const response = await handleGetRoomCharts(
+      new Request(`https://worker/api/rooms/room-1/charts?play_style=SP&level_filter=ANY&${params}`),
+      env,
+      "room-1",
+    );
+    assert.equal(response.status, 200);
+    return response.json();
+  }
+
+  const all = await request("");
+  const first = await request("difficulty=HYPER&limit=50");
+  assert.equal(all.charts.length, 50);
+  assert.equal(first.charts.length, 50);
+  assert.ok(all.total_count > first.total_count && first.total_count > 50);
+  assert.deepEqual(await request("difficulty=HYPER&limit=999"), first);
+  assert.deepEqual(await request("difficulty=LEGGENDARIA"), { charts: [], next_cursor: null, total_count: 0 });
+
+  const keys = new Set();
+  let page = first;
+  for (;;) {
+    assert.ok(page.charts.length > 0 && page.charts.length <= 50);
+    assert.equal(page.total_count, first.total_count);
+    for (const chart of page.charts) {
+      assert.equal(chart.difficulty, "HYPER");
+      assert.equal(keys.has(chart.chart_key), false);
+      keys.add(chart.chart_key);
+    }
+    assert.equal(page.next_cursor, keys.size < first.total_count ? String(keys.size) : null);
+    if (page.next_cursor === null) break;
+    page = await request(`difficulty=HYPER&limit=50&cursor=${page.next_cursor}`);
+  }
+  assert.equal(keys.size, first.total_count);
 });
 
 test("auto-match room auto-starts on the final join and closes after the result deadline", async () => {

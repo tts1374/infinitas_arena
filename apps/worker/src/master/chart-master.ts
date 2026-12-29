@@ -823,6 +823,7 @@ export function createRoomChartMaster(snapshotInput: WorkerChartMasterSnapshot):
       return {
         charts,
         next_cursor: nextOffset < filteredCharts.length ? String(nextOffset) : null,
+        total_count: filteredCharts.length,
       };
     },
 

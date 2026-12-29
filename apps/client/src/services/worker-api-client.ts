@@ -1,7 +1,7 @@
 import type {
   ChartDifficulty,
-  ChartSearchEntry,
   ChartSearchQuery,
+  ChartSearchResponse,
   EventRoomSettings,
   LobbyListResponse,
   MatchmakingQueueRequest,
@@ -81,11 +81,6 @@ export interface RecreateRoomRequest {
 }
 
 export type ListLobbyResponse = LobbyListResponse;
-
-export interface ChartSearchResponse {
-  charts: ChartSearchEntry[];
-  next_cursor: string | null;
-}
 
 export interface SongPackListResponse {
   song_packs: SongPack[];

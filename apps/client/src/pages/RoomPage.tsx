@@ -7,6 +7,7 @@ import {
   HOST_SKIP_UNLOCK_SECONDS,
   MATCH_TTL_MINUTES,
   type ChartSearchEntry,
+  type ChartSearchQuery,
   type CurrentRoundSnapshot,
   type ResultReadyPayload,
   type RoomPlayerSnapshot,
@@ -22,7 +23,7 @@ import {
   ShieldAlert,
   Volume2,
 } from "lucide-react";
-import { useDeferredValue, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { DebugInjectionPanel } from "../components/DebugInjectionPanel";
 import { QuickChat } from "../components/QuickChat";
 import {
@@ -51,6 +52,7 @@ import {
 } from "../features/room/room-page-compose";
 import { getServerTimeCorrectedNowMs, resolvePlayingRoundPresentation } from "../features/room/round-phase";
 import { getAuthoritativePickingCountdownSeconds } from "../features/room/picking-countdown";
+import { useChartSearch } from "../features/room/chart-search";
 import {
   getVisibleQuickChatBubbles,
   readQuickChatMessages,
@@ -753,9 +755,6 @@ export function RoomPage() {
   const [chartKeyword, setChartKeyword] = useState("");
   const [selectedVersion, setSelectedVersion] = useState<string | null>(null);
   const deferredChartKeyword = useDeferredValue(chartKeyword);
-  const [chartResults, setChartResults] = useState<ChartSearchEntry[]>([]);
-  const [chartLoading, setChartLoading] = useState(false);
-  const [chartNextCursor, setChartNextCursor] = useState<string | null>(null);
   const [clockNowMs, setClockNowMs] = useState(() => Date.now());
   const correctedClockNowMs = getServerTimeCorrectedNowMs(clockNowMs, serverTimeOffsetMs);
   const roomIdCopy = useClipboardFeedback();
@@ -775,7 +774,6 @@ export function RoomPage() {
   const [resolvedChartsByExpectedKey, setResolvedChartsByExpectedKey] = useState<Record<string, ChartSearchEntry | null>>({});
   const [resolvedChartsByPickKey, setResolvedChartsByPickKey] = useState<Record<string, ChartSearchEntry | null>>({});
   const [matchResultStartedAtMs, setMatchResultStartedAtMs] = useState<number | null>(null);
-  const chartRequestIdRef = useRef(0);
   const cutInTimeoutRef = useRef<number | null>(null);
   const autoTriggeredCutInKeyRef = useRef<string | null>(null);
   const arenaLobbyLogSequenceRef = useRef(0);
@@ -799,83 +797,33 @@ export function RoomPage() {
     activePlayerId !== null &&
     mySubmittedPicks.length < requiredPickCountPerPlayer;
 
-  async function loadChartCandidates(targetCursor: string | null, appendResults: boolean): Promise<void> {
-    if (snapshot === null || snapshot.room_state !== "PICKING") {
-      return;
-    }
-
-    const trimmedLevel = chartLevel.trim();
-    const parsedLevel = trimmedLevel.length === 0 ? undefined : Number(trimmedLevel);
-    const selectedVersionCode = selectedVersion ? resolveSongVersionDbValue(selectedVersion) : null;
-    if (
-      parsedLevel !== undefined &&
-      (!Number.isInteger(parsedLevel) || parsedLevel < 1 || parsedLevel > 12)
-    ) {
-      chartRequestIdRef.current += 1;
-      setChartLoading(false);
-      setChartResults([]);
-      setChartNextCursor(null);
-      return;
-    }
-
-    const requestId = chartRequestIdRef.current + 1;
-    chartRequestIdRef.current = requestId;
-    setChartLoading(true);
-
-    try {
-      const response =
-        runtimeConfig.mockScenarioId !== null
-          ? listVisualScenarioCharts(runtimeConfig.mockScenarioId, {
-              play_style: snapshot.settings.play_style,
-              level_filter: snapshot.settings.level_filter,
-              ...(chartDifficulty === "" ? {} : { difficulty: chartDifficulty }),
-              ...(parsedLevel === undefined ? {} : { level: parsedLevel }),
-              ...(selectedVersionCode === null ? {} : { version: selectedVersionCode }),
-              ...(deferredChartKeyword.trim().length === 0 ? {} : { keyword: deferredChartKeyword.trim() }),
-              ...(targetCursor === null ? {} : { cursor: targetCursor }),
-              limit: CHART_SEARCH_PAGE_SIZE,
-            })
-          : await listRoomCharts(savedSettings.apiBaseUrl, snapshot.room_id, {
-              play_style: snapshot.settings.play_style,
-              level_filter: snapshot.settings.level_filter,
-              ...(chartDifficulty === "" ? {} : { difficulty: chartDifficulty }),
-              ...(parsedLevel === undefined ? {} : { level: parsedLevel }),
-              ...(selectedVersionCode === null ? {} : { version: selectedVersionCode }),
-              ...(deferredChartKeyword.trim().length === 0 ? {} : { keyword: deferredChartKeyword.trim() }),
-              ...(targetCursor === null ? {} : { cursor: targetCursor }),
-              limit: CHART_SEARCH_PAGE_SIZE,
-            });
-      if (chartRequestIdRef.current !== requestId) {
-        return;
-      }
-
-      setChartResults((current) => {
-        if (!appendResults) {
-          return response.charts;
-        }
-
-        const existingKeys = new Set(current.map((chart) => chart.chart_key));
-        return [
-          ...current,
-          ...response.charts.filter((chart) => !existingKeys.has(chart.chart_key)),
-        ];
-      });
-      setChartNextCursor(response.next_cursor);
-    } catch (_error) {
-      if (chartRequestIdRef.current !== requestId) {
-        return;
-      }
-
-      if (!appendResults) {
-        setChartResults([]);
-        setChartNextCursor(null);
-      }
-    } finally {
-      if (chartRequestIdRef.current === requestId) {
-        setChartLoading(false);
-      }
-    }
-  }
+  const chartRoomId = snapshot?.room_state === "PICKING" ? snapshot.room_id : null;
+  const chartPlayStyle = snapshot?.settings.play_style;
+  const chartLevelFilter = snapshot?.settings.level_filter;
+  const chartQuery = useMemo<ChartSearchQuery | null>(() => {
+    if (chartPlayStyle === undefined || chartLevelFilter === undefined) return null;
+    const level = chartLevel === "" ? undefined : Number(chartLevel);
+    if (level !== undefined && (!Number.isInteger(level) || level < 1 || level > 12)) return null;
+    const version = selectedVersion ? resolveSongVersionDbValue(selectedVersion) : null;
+    const keyword = deferredChartKeyword.trim();
+    return {
+      play_style: chartPlayStyle,
+      level_filter: chartLevelFilter,
+      ...(chartDifficulty === "" ? {} : { difficulty: chartDifficulty }),
+      ...(level === undefined ? {} : { level }),
+      ...(version === null ? {} : { version }),
+      ...(keyword === "" ? {} : { keyword }),
+    };
+  }, [chartPlayStyle, chartLevelFilter, chartDifficulty, chartLevel, deferredChartKeyword, selectedVersion]);
+  const requestChartPage = useCallback(async (roomId: string, query: ChartSearchQuery) => (
+    runtimeConfig.mockScenarioId === null
+      ? listRoomCharts(savedSettings.apiBaseUrl, roomId, query)
+      : listVisualScenarioCharts(runtimeConfig.mockScenarioId, query)
+  ), [savedSettings.apiBaseUrl]);
+  const { reader: chartReader, results: chartSearch } = useChartSearch(
+    requestChartPage, chartRoomId, chartQuery, snapshot?.generation,
+  );
+  const chartResults = chartSearch.charts;
 
   useEffect(() => {
     const wasVisible = pickerModalVisibleRef.current;
@@ -884,49 +832,11 @@ export function RoomPage() {
       return;
     }
 
-    chartRequestIdRef.current += 1;
-    setChartLoading(false);
-    setChartResults([]);
-    setChartNextCursor(null);
     setChartDifficulty("");
     setChartLevel("");
     setChartKeyword("");
     setSelectedVersion(null);
   }, [showPickerModal]);
-
-  useEffect(() => {
-    if (snapshot?.room_state !== "PICKING") {
-      chartRequestIdRef.current += 1;
-      setChartLoading(false);
-      setChartResults([]);
-      setChartNextCursor(null);
-      return;
-    }
-
-    const trimmedLevel = chartLevel.trim();
-    if (trimmedLevel.length > 0) {
-      const parsedLevel = Number(trimmedLevel);
-      if (!Number.isInteger(parsedLevel) || parsedLevel < 1 || parsedLevel > 12) {
-        chartRequestIdRef.current += 1;
-        setChartLoading(false);
-        setChartResults([]);
-        setChartNextCursor(null);
-        return;
-      }
-    }
-
-    void loadChartCandidates(null, false);
-  }, [
-    chartDifficulty,
-    chartLevel,
-    selectedVersion,
-    deferredChartKeyword,
-    savedSettings.apiBaseUrl,
-    snapshot?.room_id,
-    snapshot?.room_state,
-    snapshot?.settings.level_filter,
-    snapshot?.settings.play_style,
-  ]);
 
   useEffect(() => {
     setResolvedChartsByExpectedKey({});
@@ -1936,13 +1846,6 @@ export function RoomPage() {
       genre: chart.genre,
     };
   });
-  const handleLoadMoreCharts = () => {
-    if (chartLoading || chartNextCursor === null) {
-      return;
-    }
-
-    void loadChartCandidates(chartNextCursor, true);
-  };
   const pickerModal = (
     <SongSearchModalView
       isOpen={showPickerModal}
@@ -1962,8 +1865,13 @@ export function RoomPage() {
       timeLeft={pickingCountdown}
       displayedSongs={pickerSongs}
       totalSongs={pickerSongs.length}
-      hasMore={chartNextCursor !== null}
-      isLoadingMore={chartLoading && chartResults.length > 0}
+      matchedSongCount={chartSearch.totalCount}
+      hasMore={!chartSearch.error && chartSearch.nextCursor !== null}
+      isLoadingMore={chartSearch.loading}
+      statusContent={chartSearch.loading && chartResults.length === 0 ? (
+        <p role="status" className="p-3 text-sm text-zinc-300">選曲候補を読み込み中…</p>
+      ) : null}
+      onRetry={chartSearch.error ? chartReader.retry : undefined}
       onSearchChange={setChartKeyword}
       onToggleDiff={(difficultyId) => {
         const nextDifficulty = getDifficultyFromId(chartDifficulty === getDifficultyFromId(difficultyId) ? null : difficultyId);
@@ -1975,7 +1883,7 @@ export function RoomPage() {
       onToggleVersion={(version) => {
         setSelectedVersion(version.length > 0 ? version : null);
       }}
-      onLoadMore={handleLoadMoreCharts}
+      onLoadMore={chartReader.loadMore}
       onSelect={(song) => {
         if (typeof song.id !== "string") {
           return;
