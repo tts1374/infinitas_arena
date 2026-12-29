@@ -35,6 +35,8 @@ export interface SettingsStoreState {
   statusMessage: string | null;
 }
 
+type UnsavedSettingsInput = Partial<Pick<ClientSettings, "displayName" | "dakenCounterV3Port">>;
+
 interface PartialClientSettings {
   apiBaseUrl?: string;
   playerId?: string;
@@ -208,19 +210,28 @@ const internalStore = createExternalStore<SettingsStoreState>({
   statusMessage: null,
 });
 
-function applySettings(settings: ClientSettings, statusMessage: string | null, persisted: boolean): void {
+function applySettings(
+  settings: ClientSettings,
+  statusMessage: string | null,
+  persisted: boolean,
+  unsavedInput?: UnsavedSettingsInput,
+): void {
   internalStore.setState((state) => ({
-    draft: settings,
+    draft: unsavedInput === undefined ? settings : { ...settings, ...unsavedInput },
     saved: settings,
     lastSavedAt: persisted ? new Date().toISOString() : state.lastSavedAt,
     statusMessage,
   }));
 }
 
-function persistSettings(settings: ClientSettings, statusMessage: string | null): JsonWriteResult {
+function persistSettings(
+  settings: ClientSettings,
+  statusMessage: string | null,
+  unsavedInput?: UnsavedSettingsInput,
+): JsonWriteResult {
   const result = writeJson(SETTINGS_STORAGE_KEY, { ...settings, dakenCounterV3ApiPortMigrated: true }, initialReadFailure);
   if (result.status === "saved") {
-    applySettings(settings, statusMessage, true);
+    applySettings(settings, statusMessage, true, unsavedInput);
   }
   return result;
 }
@@ -270,8 +281,8 @@ export const settingsStore = {
       statusMessage: null,
     }));
   },
-  save(nextSettings: ClientSettings = internalStore.getState().draft): JsonWriteResult {
-    return persistSettings(normalizeSettings(nextSettings), "Saved local settings.");
+  save(nextSettings: ClientSettings = internalStore.getState().draft, unsavedInput?: UnsavedSettingsInput): JsonWriteResult {
+    return persistSettings(normalizeSettings(nextSettings), "Saved local settings.", unsavedInput);
   },
   restoreDraftFromSaved(): void {
     internalStore.setState((state) => ({

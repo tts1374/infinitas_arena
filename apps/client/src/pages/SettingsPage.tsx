@@ -62,6 +62,7 @@ const APP_VERSION = typeof clientPackageJson.version === "string" ? clientPackag
 
 type FeedbackCategory = "bug" | "feature" | "other";
 type SettingsErrorField = "display_name" | "source_port";
+type UnlockSetting = "bitUnlockEnabled" | "djpUnlockEnabled" | "allowLeggendaria";
 
 interface FeedbackDraft {
   category: FeedbackCategory;
@@ -84,6 +85,30 @@ interface SettingsProblem {
 
 const AUTOSAVE_DEBOUNCE_MS = 500;
 const AUTOSAVE_SAVED_MESSAGE_DURATION_MS = 2_000;
+
+function saveValidSettings() {
+  const { draft, saved } = settingsStore.getState();
+  const displayNameError = validateDisplayName(draft.displayName);
+  const portInvalid = !isValidPortNumber(draft.dakenCounterV3Port);
+  const nextSettings = {
+    ...draft,
+    displayName: displayNameError === null ? draft.displayName : saved.displayName,
+    dakenCounterV3Port: portInvalid ? saved.dakenCounterV3Port : draft.dakenCounterV3Port,
+  };
+  const hasChanges = (Object.keys(nextSettings) as Array<keyof ClientSettings>)
+    .some((key) => nextSettings[key] !== saved[key]);
+  const unsavedInput = displayNameError !== null || portInvalid
+    ? {
+        ...(displayNameError !== null ? { displayName: draft.displayName } : {}),
+        ...(portInvalid ? { dakenCounterV3Port: draft.dakenCounterV3Port } : {}),
+      }
+    : undefined;
+  const result = hasChanges ? settingsStore.save(nextSettings, unsavedInput) : null;
+  if (result?.status === "saved") {
+    settingsStore.setStatusMessage(null);
+  }
+  return { displayNameError, portInvalid, result };
+}
 
 interface CollapsibleSettingsSectionProps {
   sectionKey: SettingsSectionKey;
@@ -205,7 +230,6 @@ export function SettingsPage({ roomJoined, onNavigateToLobby }: SettingsPageProp
   const previewAudioRef = useRef<HTMLAudioElement | null>(null);
   const autosaveDebounceTimerRef = useRef<number | null>(null);
   const autosaveSavedTimerRef = useRef<number | null>(null);
-  const latestAutosaveRequestIdRef = useRef(0);
   const [displayNameError, setDisplayNameError] = useState<string | null>(null);
   const [validationProblem, setValidationProblem] = useState<SettingsProblem | null>(null);
   const [saveProblem, setSaveProblem] = useState<SettingsProblem | null>(null);
@@ -250,11 +274,11 @@ export function SettingsPage({ roomJoined, onNavigateToLobby }: SettingsPageProp
   });
 
   const togglePack = (packId: number) => {
-    const currentOwnedPackIds = draft.ownedPackIds;
+    const currentOwnedPackIds = settingsStore.getState().draft.ownedPackIds;
     const nextOwnedPackIds = currentOwnedPackIds.includes(packId)
       ? currentOwnedPackIds.filter((currentPackId) => currentPackId !== packId)
       : [...currentOwnedPackIds, packId].sort((left, right) => left - right);
-    settingsStore.update("ownedPackIds", nextOwnedPackIds);
+    updateSongSettings("ownedPackIds", nextOwnedPackIds);
   };
 
   const toggleSection = (sectionKey: SettingsSectionKey) => {
@@ -272,14 +296,8 @@ export function SettingsPage({ roomJoined, onNavigateToLobby }: SettingsPageProp
 
   useEffect(() => {
     return () => {
-      if (autosaveDebounceTimerRef.current !== null) {
-        window.clearTimeout(autosaveDebounceTimerRef.current);
-        autosaveDebounceTimerRef.current = null;
-      }
-      if (autosaveSavedTimerRef.current !== null) {
-        window.clearTimeout(autosaveSavedTimerRef.current);
-        autosaveSavedTimerRef.current = null;
-      }
+      flushPendingAutosave();
+      clearAutosaveSavedTimer();
     };
   }, []);
 
@@ -365,8 +383,19 @@ export function SettingsPage({ roomJoined, onNavigateToLobby }: SettingsPageProp
     });
   }
 
-  function isLatestAutosaveRequest(requestId: number): boolean {
-    return latestAutosaveRequestIdRef.current === requestId;
+  function clearAutosaveDebounceTimer(): boolean {
+    if (autosaveDebounceTimerRef.current === null) {
+      return false;
+    }
+    window.clearTimeout(autosaveDebounceTimerRef.current);
+    autosaveDebounceTimerRef.current = null;
+    return true;
+  }
+
+  function flushPendingAutosave(): void {
+    if (clearAutosaveDebounceTimer()) {
+      saveValidSettings();
+    }
   }
 
   function clearAutosaveSavedTimer(): void {
@@ -377,105 +406,62 @@ export function SettingsPage({ roomJoined, onNavigateToLobby }: SettingsPageProp
     autosaveSavedTimerRef.current = null;
   }
 
-  function setSaveStatusForRequest(requestId: number, nextStatus: Exclude<SaveStatus, "saved">): void {
-    if (!isLatestAutosaveRequest(requestId)) {
-      return;
-    }
+  function performAutosave(): void {
+    clearAutosaveDebounceTimer();
     clearAutosaveSavedTimer();
-    setSaveStatus(nextStatus);
-  }
+    setSaveStatus("saving");
+    const { displayNameError: nameError, portInvalid, result } = saveValidSettings();
+    setDisplayNameError(nameError);
+    setValidationProblem(portInvalid
+      ? { text: `ポート番号は ${SOURCE_PORT_MIN}〜${SOURCE_PORT_MAX} の整数で入力してください。` }
+      : null);
+    setFocusedErrorField(nameError !== null ? "display_name" : portInvalid ? "source_port" : null);
 
-  function markSavedForRequest(requestId: number): void {
-    if (!isLatestAutosaveRequest(requestId)) {
-      return;
-    }
-    clearAutosaveSavedTimer();
-    setSaveStatus("saved");
-    autosaveSavedTimerRef.current = window.setTimeout(() => {
-      if (!isLatestAutosaveRequest(requestId)) {
-        return;
-      }
-      setSaveStatus("idle");
-      autosaveSavedTimerRef.current = null;
-    }, AUTOSAVE_SAVED_MESSAGE_DURATION_MS);
-  }
-
-  function performAutosave(requestId: number, draftSnapshot: ClientSettings): void {
-    if (!isLatestAutosaveRequest(requestId)) {
-      return;
-    }
-
-    settingsStore.setStatusMessage(null);
-    setSaveProblem(null);
-    setFocusedErrorField(null);
-
-    const nextDisplayNameError = validateDisplayName(draftSnapshot.displayName);
-    if (nextDisplayNameError !== null) {
-      setDisplayNameError(nextDisplayNameError);
-      setValidationProblem(null);
-      focusErrorField("display_name");
-      setSaveStatusForRequest(requestId, "validation_error");
-      return;
-    }
-
-    setDisplayNameError(null);
-
-    if (!isValidPortNumber(draftSnapshot.dakenCounterV3Port)) {
-      setValidationProblem({ text: `ポート番号は ${SOURCE_PORT_MIN}〜${SOURCE_PORT_MAX} の整数で入力してください。` });
-      focusErrorField("source_port");
-      setSaveStatusForRequest(requestId, "validation_error");
-      return;
-    }
-    setValidationProblem(null);
-
-    setSaveStatusForRequest(requestId, "saving");
-    const result = settingsStore.save(draftSnapshot);
-    if (result.status !== "saved") {
+    if (result !== null && result.status !== "saved") {
       setSaveProblem(createSettingsProblem(
         result.status === "malformed"
           ? "設定を読み込めず、変更を保存できませんでした。元の設定はこの端末に残っています。アプリを起動し直し、解決しなければフィードバックでお知らせください。"
           : "設定を保存できませんでした。空き容量や保存先へのアクセス権を確認し、設定を入力し直してください。",
         result.status === "error" ? result.reason : null,
       ));
-      setSaveStatusForRequest(requestId, "save_error");
+      setSaveStatus("save_error");
       return;
     }
 
-    settingsStore.setStatusMessage(null);
-    markSavedForRequest(requestId);
+    setSaveProblem(null);
+    if (nameError !== null || portInvalid) {
+      setSaveStatus("validation_error");
+      return;
+    }
+    if (result === null) {
+      setSaveStatus("idle");
+      return;
+    }
+
+    setSaveStatus("saved");
+    autosaveSavedTimerRef.current = window.setTimeout(() => {
+      setSaveStatus("idle");
+      autosaveSavedTimerRef.current = null;
+    }, AUTOSAVE_SAVED_MESSAGE_DURATION_MS);
   }
 
-  useEffect(() => {
-    if (draft === saved) {
+  function queueAutosave(): void {
+    clearAutosaveDebounceTimer();
+    clearAutosaveSavedTimer();
+    setSaveStatus((current) => (current === "saved" ? "idle" : current));
+    autosaveDebounceTimerRef.current = window.setTimeout(performAutosave, AUTOSAVE_DEBOUNCE_MS);
+  }
+
+  function updateSongSettings<K extends UnlockSetting | "ownedPackIds">(key: K, value: ClientSettings[K]): void {
+    if (roomJoined) {
       return;
     }
+    settingsStore.update(key, value);
+    performAutosave();
+  }
 
-    setSaveStatus((current) => (current === "saved" ? "idle" : current));
-    clearAutosaveSavedTimer();
-
-    const requestId = latestAutosaveRequestIdRef.current + 1;
-    latestAutosaveRequestIdRef.current = requestId;
-
-    if (autosaveDebounceTimerRef.current !== null) {
-      window.clearTimeout(autosaveDebounceTimerRef.current);
-      autosaveDebounceTimerRef.current = null;
-    }
-
-    autosaveDebounceTimerRef.current = window.setTimeout(() => {
-      autosaveDebounceTimerRef.current = null;
-      performAutosave(requestId, draft);
-    }, AUTOSAVE_DEBOUNCE_MS);
-
-    return () => {
-      if (autosaveDebounceTimerRef.current !== null) {
-        window.clearTimeout(autosaveDebounceTimerRef.current);
-        autosaveDebounceTimerRef.current = null;
-      }
-    };
-  }, [draft, saved]);
-
-  function focusErrorField(field: SettingsErrorField): void {
-    setFocusedErrorField(field);
+  function toggleUnlockSetting(key: UnlockSetting): void {
+    updateSongSettings(key, !settingsStore.getState().draft[key]);
   }
 
   async function handleSubmitFeedback(): Promise<void> {
@@ -523,7 +509,10 @@ export function SettingsPage({ roomJoined, onNavigateToLobby }: SettingsPageProp
       <header className="mb-2">
         <button
           type="button"
-          onClick={onNavigateToLobby}
+          onClick={() => {
+            flushPendingAutosave();
+            onNavigateToLobby();
+          }}
           className="group mb-4 flex items-center gap-2 text-sm font-bold text-gray-500 transition-colors hover:text-white"
         >
           <ChevronLeft size={18} className="transition-transform group-hover:-translate-x-1" />
@@ -578,6 +567,7 @@ export function SettingsPage({ roomJoined, onNavigateToLobby }: SettingsPageProp
               onChange={(event) => {
                 const nextValue = event.currentTarget.value;
                 settingsStore.update("displayName", nextValue);
+                queueAutosave();
                 if (focusedErrorField === "display_name") {
                   setFocusedErrorField(null);
                 }
@@ -637,6 +627,7 @@ export function SettingsPage({ roomJoined, onNavigateToLobby }: SettingsPageProp
                 onChange={(event) => {
                   const parsed = event.currentTarget.valueAsNumber;
                   settingsStore.update("dakenCounterV3Port", Number.isFinite(parsed) ? parsed : 0);
+                  queueAutosave();
                   if (focusedErrorField === "source_port") setFocusedErrorField(null);
                   setValidationProblem(null);
                 }}
@@ -698,9 +689,7 @@ export function SettingsPage({ roomJoined, onNavigateToLobby }: SettingsPageProp
               <button
                 type="button"
                 disabled={roomJoined}
-                onClick={() => {
-                  settingsStore.update("bitUnlockEnabled", !draft.bitUnlockEnabled);
-                }}
+                onClick={() => toggleUnlockSetting("bitUnlockEnabled")}
                 className={`flex items-center justify-between rounded-xl border p-4 transition-all ${
                   draft.bitUnlockEnabled
                     ? "border-cyan-500 bg-cyan-500/10 text-cyan-400 shadow-[0_0_15px_rgba(6,182,212,0.15)]"
@@ -713,9 +702,7 @@ export function SettingsPage({ roomJoined, onNavigateToLobby }: SettingsPageProp
               <button
                 type="button"
                 disabled={roomJoined}
-                onClick={() => {
-                  settingsStore.update("djpUnlockEnabled", !draft.djpUnlockEnabled);
-                }}
+                onClick={() => toggleUnlockSetting("djpUnlockEnabled")}
                 className={`flex items-center justify-between rounded-xl border p-4 transition-all ${
                   draft.djpUnlockEnabled
                     ? "border-cyan-500 bg-cyan-500/10 text-cyan-400 shadow-[0_0_15px_rgba(6,182,212,0.15)]"
@@ -728,9 +715,7 @@ export function SettingsPage({ roomJoined, onNavigateToLobby }: SettingsPageProp
               <button
                 type="button"
                 disabled={roomJoined}
-                onClick={() => {
-                  settingsStore.update("allowLeggendaria", !draft.allowLeggendaria);
-                }}
+                onClick={() => toggleUnlockSetting("allowLeggendaria")}
                 className={`flex items-center justify-between rounded-xl border p-4 transition-all ${
                   draft.allowLeggendaria
                     ? "border-cyan-500 bg-cyan-500/10 text-cyan-400 shadow-[0_0_15px_rgba(6,182,212,0.15)]"
@@ -753,7 +738,7 @@ export function SettingsPage({ roomJoined, onNavigateToLobby }: SettingsPageProp
                       const allPackIds = Array.from(new Set(songPacks.map((pack) => pack.inf_pack_id))).sort(
                         (left, right) => left - right,
                       );
-                      settingsStore.update("ownedPackIds", allPackIds);
+                      updateSongSettings("ownedPackIds", allPackIds);
                     }}
                     className="text-xs font-bold text-cyan-400 hover:underline disabled:cursor-not-allowed disabled:text-gray-600 disabled:no-underline"
                   >
@@ -762,9 +747,7 @@ export function SettingsPage({ roomJoined, onNavigateToLobby }: SettingsPageProp
                   <button
                     type="button"
                     disabled={roomJoined || draft.ownedPackIds.length === 0}
-                    onClick={() => {
-                      settingsStore.update("ownedPackIds", []);
-                    }}
+                    onClick={() => updateSongSettings("ownedPackIds", [])}
                     className="text-xs font-bold text-gray-500 hover:underline disabled:cursor-not-allowed disabled:text-gray-600 disabled:no-underline"
                   >
                     すべて解除
@@ -832,7 +815,8 @@ export function SettingsPage({ roomJoined, onNavigateToLobby }: SettingsPageProp
                 type="button"
                 aria-label={draft.voiceMuted ? "消音を解除" : "消音"}
                 onClick={() => {
-                  settingsStore.updateVoiceMuted(!draft.voiceMuted);
+                  settingsStore.updateVoiceMuted(!settingsStore.getState().draft.voiceMuted);
+                  queueAutosave();
                 }}
                 className={`rounded-xl p-3 transition-all ${
                   draft.voiceMuted
@@ -853,6 +837,7 @@ export function SettingsPage({ roomJoined, onNavigateToLobby }: SettingsPageProp
               disabled={draft.voiceMuted}
               onChange={(event) => {
                 settingsStore.updateVoiceVolume(Number(event.currentTarget.value));
+                queueAutosave();
               }}
               onPointerUp={playVolumePreviewOnRelease}
               className="h-1.5 w-full cursor-pointer appearance-none rounded-lg bg-[#1e1e1e] accent-cyan-500 disabled:cursor-not-allowed"
@@ -866,7 +851,8 @@ export function SettingsPage({ roomJoined, onNavigateToLobby }: SettingsPageProp
             <button
               type="button"
               onClick={() => {
-                settingsStore.update("enablePresentationSe", !draft.enablePresentationSe);
+                settingsStore.update("enablePresentationSe", !settingsStore.getState().draft.enablePresentationSe);
+                queueAutosave();
               }}
               className={`flex w-full items-center justify-between rounded-xl border p-4 text-left transition-all ${
                 draft.enablePresentationSe
