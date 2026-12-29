@@ -341,12 +341,29 @@ export function LobbyPage({
               type="button"
               onClick={onOpenSongUnlockSettings}
               title="楽曲パック・解禁曲の設定を開く"
-              className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-bold transition-colors ${songUnlockUnset
+              className={`inline-flex max-w-full flex-wrap items-center gap-x-2 gap-y-1 rounded-lg border px-2.5 py-1 text-xs font-bold transition-colors focus-visible:outline-2 focus-visible:outline-cyan-400 ${songUnlockUnset
                 ? "border-amber-500/40 bg-amber-500/10 text-amber-200 hover:bg-amber-500/20"
                 : "border-white/10 bg-[#252526] text-gray-300 hover:bg-white/10"}`}
             >
-              <Package size={13} aria-hidden="true" />
-              楽曲パック {ownedPacks.count}{ownedPacks.total !== null ? ` / ${ownedPacks.total}` : ""}
+              <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+                <Package size={13} aria-hidden="true" />
+                楽曲パック {ownedPacks.count}{ownedPacks.total !== null ? ` / ${ownedPacks.total}` : ""}
+              </span>
+              {([
+                ["BIT", savedSettings.bitUnlockEnabled],
+                ["DJP", savedSettings.djpUnlockEnabled],
+                ["LEGGENDARIA", savedSettings.allowLeggendaria],
+              ] as const).map(([label, enabled]) => (
+                <span
+                  key={label}
+                  className={`whitespace-nowrap ${enabled
+                    ? label === "LEGGENDARIA" ? "text-purple-200" : "text-cyan-200"
+                    : "text-gray-400"}`}
+                >
+                  {label} <span aria-hidden="true">{enabled ? "○" : "×"}</span>
+                  <span className="sr-only">{enabled ? "ON" : "OFF"}</span>
+                </span>
+              ))}
             </button>
           </div>
         </div>
