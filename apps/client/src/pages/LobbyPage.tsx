@@ -356,12 +356,13 @@ export function LobbyPage({
               ] as const).map(([label, enabled]) => (
                 <span
                   key={label}
-                  className={`whitespace-nowrap ${enabled
-                    ? label === "LEGGENDARIA" ? "text-purple-200" : "text-cyan-200"
-                    : "text-gray-400"}`}
+                  className={`whitespace-nowrap rounded border px-1.5 py-0.5 text-[11px] leading-none ${enabled
+                    ? label === "LEGGENDARIA"
+                      ? "border-purple-400/30 bg-purple-400/10 text-purple-200"
+                      : "border-cyan-400/30 bg-cyan-400/10 text-cyan-200"
+                    : "border-white/10 bg-black/25 text-gray-400"}`}
                 >
-                  {label} <span aria-hidden="true">{enabled ? "○" : "×"}</span>
-                  <span className="sr-only">{enabled ? "ON" : "OFF"}</span>
+                  {label} <span className="sr-only">{enabled ? "ON" : "OFF"}</span>
                 </span>
               ))}
             </button>
