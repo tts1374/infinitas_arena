@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Search, Music, ChevronDown, ChevronRight } from 'lucide-react';
+import { Search, Music, ChevronDown, ChevronRight, TriangleAlert } from 'lucide-react';
 import {
     DIFFICULTY_PRESENTATIONS,
     resolveDifficultyPresentation,
@@ -266,6 +266,10 @@ export function SongSearchModalView({
 
     if (!isOpen) return null;
 
+    const retryButton = onRetry ? (
+        <button type="button" onClick={onRetry} className="min-h-9 rounded-md border border-amber-400/30 px-2.5 font-bold hover:bg-amber-400/15">もう一度読み込む</button>
+    ) : null;
+
     return (
         <div className="fixed inset-0 z-[200] flex items-center justify-center p-4">
             <div className="absolute inset-0 bg-black/80 backdrop-blur-xs" />
@@ -453,7 +457,13 @@ export function SongSearchModalView({
                                 </div>
                             ) : null}
                         </>
-                    ) : statusContent || onRetry ? null : (
+                    ) : retryButton ? (
+                        <div role="alert" className="flex min-h-full flex-col items-center justify-center gap-4 py-8 text-center text-sm text-amber-100">
+                            <TriangleAlert size={40} aria-hidden="true" className="shrink-0 text-amber-300" />
+                            <p>選曲候補を読み込めませんでした。</p>
+                            {retryButton}
+                        </div>
+                    ) : statusContent ? null : (
                         <div className="flex-1 flex flex-col items-center justify-center text-gray-600 gap-4 py-12">
                             <Search size={48} />
                             <p className="font-black italic tracking-widest uppercase">一致する曲が見つかりません</p>
@@ -461,10 +471,11 @@ export function SongSearchModalView({
                     )}
                 </div>
 
-                {onRetry ? (
+                {displayedSongs.length > 0 && retryButton ? (
                     <div className="mx-4 my-2 flex shrink-0 flex-wrap items-center gap-2 rounded-lg border border-amber-400/25 bg-amber-400/10 p-3 text-sm text-amber-100" role="alert">
-                        <p>{totalSongs === 0 ? '選曲候補を読み込めませんでした。' : '選曲候補の続きを読み込めませんでした。'}</p>
-                        <button type="button" onClick={onRetry} className="min-h-9 rounded-md border border-amber-400/30 px-2.5 font-bold hover:bg-amber-400/15">もう一度読み込む</button>
+                        <TriangleAlert size={16} aria-hidden="true" className="shrink-0 text-amber-300" />
+                        <p>選曲候補の続きを読み込めませんでした。</p>
+                        {retryButton}
                     </div>
                 ) : null}
 
