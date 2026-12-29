@@ -15,11 +15,12 @@ import {
 export interface QuickChatProps {
   available: boolean;
   disabledReason?: string;
+  inlineTriggerOnNarrowScreen?: boolean;
   messages: QuickChatMessage[];
   onSubmit: (input: { phraseIds: string[]; message: string }) => boolean;
 }
 
-export function QuickChat({ available, disabledReason, messages, onSubmit }: QuickChatProps) {
+export function QuickChat({ available, disabledReason, inlineTriggerOnNarrowScreen, messages, onSubmit }: QuickChatProps) {
   const [isOpen, setIsOpen] = useState(false);
   const [activeCategoryId, setActiveCategoryId] = useState<string>(QUICK_CHAT_CATEGORIES[0]?.id ?? "");
   const [phraseIds, setPhraseIds] = useState<string[]>([]);
@@ -79,7 +80,7 @@ export function QuickChat({ available, disabledReason, messages, onSubmit }: Qui
       <button
         type="button"
         onClick={() => setIsOpen(true)}
-        className="fixed bottom-6 right-6 z-50 flex items-center justify-center rounded-full border border-cyan-500 bg-[#252526] p-4 text-cyan-500 shadow-[0_0_15px_rgba(6,182,212,0.3)] transition-all hover:bg-cyan-500/10"
+        className={`fixed bottom-6 right-6 z-50 flex items-center justify-center rounded-full border border-cyan-500 bg-[#252526] p-4 text-cyan-500 shadow-[0_0_15px_rgba(6,182,212,0.3)] transition-all hover:bg-cyan-500/10 ${inlineTriggerOnNarrowScreen ? "max-lg:relative max-lg:inset-auto max-lg:shrink-0 max-lg:self-center max-lg:p-2.5" : ""}`}
         title="クイックチャットを開く"
         aria-label="クイックチャットを開く"
       >

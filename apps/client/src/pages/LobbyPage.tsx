@@ -14,9 +14,11 @@ import {
   type LobbyRoomSummary,
   type RoomSettings,
 } from "@infinitas/shared";
-import { AlertCircle, Eye, EyeOff, Key, Lock, MessageSquare, Plus, RefreshCcw, Search, Trophy, Users, X, Zap } from "lucide-react";
+import { AlertCircle, ArrowRight, Eye, EyeOff, Key, Lock, MessageSquare, Package, Plus, RefreshCcw, Search, Trophy, Users, X, Zap } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
+import { isLocalSongUnlockUnset, summarizeSongPacks } from "../features/room/song-unlock-summary";
+import { useSongPackCatalog } from "../services/song-pack-catalog";
 import { createRoom } from "../services/worker-api-client";
 import { lobbyRequestError, lobbyStore, useLobbyStore, type LobbyRequestError } from "../stores/lobby-store";
 import { roomStore } from "../stores/room-store";
@@ -127,6 +129,7 @@ interface LobbyPageProps {
   onConsumePendingJoinRoomId?: () => void;
   onConsumePendingRecoveryJoin?: () => void;
   onNavigateToAutoMatch?: () => void;
+  onOpenSongUnlockSettings: () => void;
 }
 
 export function LobbyPage({
@@ -135,8 +138,12 @@ export function LobbyPage({
   onConsumePendingJoinRoomId,
   onConsumePendingRecoveryJoin,
   onNavigateToAutoMatch,
+  onOpenSongUnlockSettings,
 }: LobbyPageProps) {
   const savedSettings = useSettingsStore((state) => state.saved);
+  const packCatalog = useSongPackCatalog(savedSettings.apiBaseUrl);
+  const songUnlockUnset = isLocalSongUnlockUnset(savedSettings);
+  const ownedPacks = summarizeSongPacks(savedSettings.ownedPackIds, packCatalog.status === "ready" ? packCatalog.packs : null);
   const rooms = useLobbyStore((state) => state.rooms);
   const loading = useLobbyStore((state) => state.loading);
   const lobbyError = useLobbyStore((state) => state.error);
@@ -328,7 +335,20 @@ export function LobbyPage({
           <h1 className="bg-linear-to-r/srgb from-white to-gray-400 bg-clip-text text-3xl font-bold tracking-tight text-transparent">
             対戦ロビーを探す
           </h1>
-          <p className="mt-1 font-medium text-gray-500">{visibleRooms.length} 個のロビーがアクティブです</p>
+          <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-2">
+            <p className="font-medium text-gray-500">{visibleRooms.length} 個のロビーがアクティブです</p>
+            <button
+              type="button"
+              onClick={onOpenSongUnlockSettings}
+              title="楽曲パック・解禁曲の設定を開く"
+              className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-bold transition-colors ${songUnlockUnset
+                ? "border-amber-500/40 bg-amber-500/10 text-amber-200 hover:bg-amber-500/20"
+                : "border-white/10 bg-[#252526] text-gray-300 hover:bg-white/10"}`}
+            >
+              <Package size={13} aria-hidden="true" />
+              楽曲パック {ownedPacks.count}{ownedPacks.total !== null ? ` / ${ownedPacks.total}` : ""}
+            </button>
+          </div>
         </div>
         <div className="flex flex-wrap gap-4">
           <button
@@ -430,6 +450,24 @@ export function LobbyPage({
         </button>
       </section>
 
+      {songUnlockUnset ? (
+        <div className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/30 border-l-4 border-l-amber-500 bg-amber-500/10 px-4 py-3 text-amber-200">
+          <div className="flex min-w-0 items-start gap-3">
+            <AlertCircle size={18} className="mt-0.5 shrink-0" aria-hidden="true" />
+            <div>
+              <p className="text-sm font-bold">楽曲パック・解禁曲が未設定です（初期曲のみ対象）</p>
+              <p className="mt-1 text-xs leading-relaxed">選曲の幅を広げるには、所持パックや解禁曲を設定してください。</p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onOpenSongUnlockSettings}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-amber-500 px-3 py-2 text-xs font-bold text-black transition-colors hover:bg-amber-400"
+          >
+            設定を開く <ArrowRight size={14} aria-hidden="true" />
+          </button>
+        </div>
+      ) : null}
       {lobbyError ? (
         <div className="mb-6 flex items-center gap-3 rounded-xl border border-red-500/20 bg-red-500/10 px-4 py-3 text-sm font-bold text-red-300">
           <AlertCircle size={16} />

@@ -18,8 +18,8 @@ import {
   VolumeX,
 } from "lucide-react";
 import { matchHistoryOverlayService } from "../services/match-history-overlay";
-import type { SongPack } from "@infinitas/shared";
-import { listSongPacks, sendFeedback, type FeedbackRequest } from "../services/worker-api-client";
+import { useSongPackCatalog } from "../services/song-pack-catalog";
+import { sendFeedback, type FeedbackRequest } from "../services/worker-api-client";
 import {
   DAKEN_COUNTER_V3_DEFAULT_PORT,
   getVoicePlaybackVolume,
@@ -36,6 +36,7 @@ import clientPackageJson from "../../package.json";
 
 interface SettingsPageProps {
   roomJoined: boolean;
+  focusSongUnlocks?: boolean;
   onNavigateToLobby: () => void;
 }
 
@@ -218,7 +219,7 @@ function CollapsibleSettingsSection({
   );
 }
 
-export function SettingsPage({ roomJoined, onNavigateToLobby }: SettingsPageProps) {
+export function SettingsPage({ roomJoined, focusSongUnlocks = false, onNavigateToLobby }: SettingsPageProps) {
   const draft = useSettingsStore((state) => state.draft);
   const saved = useSettingsStore((state) => state.saved);
   const savedConnectionState = useSourceStore((state) => state.connectionStatus);
@@ -239,9 +240,11 @@ export function SettingsPage({ roomJoined, onNavigateToLobby }: SettingsPageProp
   const [feedbackSent, setFeedbackSent] = useState(false);
   const [feedbackProblem, setFeedbackProblem] = useState<SettingsProblem | null>(null);
   const [isFeedbackSubmitting, setIsFeedbackSubmitting] = useState(false);
-  const [songPacks, setSongPacks] = useState<SongPack[]>([]);
-  const [songPackFailure, setSongPackFailure] = useState<{ error: unknown } | null>(null);
-  const [isSongPackLoading, setIsSongPackLoading] = useState(false);
+  const packCatalog = useSongPackCatalog(draft.apiBaseUrl);
+  const songPacks = packCatalog.status === "ready" ? packCatalog.packs : [];
+  const isSongPackLoading = packCatalog.status === "loading";
+  const [dismissedPackFailure, setDismissedPackFailure] = useState<typeof packCatalog | null>(null);
+  const songUnlockHeadingRef = useRef<HTMLHeadingElement>(null);
   const [isResettingMatchHistory, setIsResettingMatchHistory] = useState(false);
   const [matchHistoryReset, setMatchHistoryReset] = useState<"success" | SettingsProblem | null>(null);
 
@@ -269,7 +272,7 @@ export function SettingsPage({ roomJoined, onNavigateToLobby }: SettingsPageProp
             : "border-white/15 bg-black/35 text-gray-400";
   const [openSections, setOpenSections] = useState<Record<SettingsSectionKey, boolean>>({
     basic: true,
-    advanced: false,
+    advanced: focusSongUnlocks,
     other: false,
   });
 
@@ -302,41 +305,11 @@ export function SettingsPage({ roomJoined, onNavigateToLobby }: SettingsPageProp
   }, []);
 
   useEffect(() => {
-    let cancelled = false;
-    setIsSongPackLoading(true);
-
-    void listSongPacks(draft.apiBaseUrl)
-      .then((response) => {
-        if (cancelled) {
-          return;
-        }
-
-        const sortedPacks = [...response.song_packs].sort((left, right) => {
-          if (left.display_order !== right.display_order) {
-            return right.display_order - left.display_order;
-          }
-          return left.inf_pack_id - right.inf_pack_id;
-        });
-        setSongPacks(sortedPacks);
-      })
-      .catch((error) => {
-        if (cancelled) {
-          return;
-        }
-        setSongPacks([]);
-        setSongPackFailure({ error });
-      })
-      .finally(() => {
-        if (cancelled) {
-          return;
-        }
-        setIsSongPackLoading(false);
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [draft.apiBaseUrl]);
+    if (focusSongUnlocks) {
+      songUnlockHeadingRef.current?.scrollIntoView({ block: "start" });
+      songUnlockHeadingRef.current?.focus({ preventScroll: true });
+    }
+  }, [focusSongUnlocks]);
 
   useEffect(() => {
     return () => {
@@ -679,7 +652,7 @@ export function SettingsPage({ roomJoined, onNavigateToLobby }: SettingsPageProp
           <div className="flex items-center gap-3 border-b border-white/5 pb-4">
             <Package size={20} className="text-cyan-400" />
             <div className="flex flex-wrap items-center gap-3">
-              <h2 className="text-sm font-black uppercase tracking-widest text-gray-400">楽曲パック・解禁曲</h2>
+              <h2 ref={songUnlockHeadingRef} tabIndex={-1} className="scroll-mt-14 text-sm font-black uppercase tracking-widest text-gray-400">楽曲パック・解禁曲</h2>
               {roomJoined ? <RoomSettingsLock /> : null}
             </div>
           </div>
@@ -1093,8 +1066,8 @@ export function SettingsPage({ roomJoined, onNavigateToLobby }: SettingsPageProp
         </div>
       ) : null}
 
-      {songPackFailure ? (
-        <SongPackErrorDialog error={songPackFailure.error} onClose={() => setSongPackFailure(null)} />
+      {packCatalog.status === "error" && packCatalog !== dismissedPackFailure ? (
+        <SongPackErrorDialog error={packCatalog.error} onClose={() => setDismissedPackFailure(packCatalog)} />
       ) : null}
     </main>
   );

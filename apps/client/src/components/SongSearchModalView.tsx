@@ -157,6 +157,7 @@ export interface SongSearchModalViewProps {
     selectionProgressLabel?: string;
     onClose?: () => void;
     statusContent?: React.ReactNode;
+    unlockSummary?: React.ReactNode;
     hideTimer?: boolean;
 }
 
@@ -183,6 +184,7 @@ export function SongSearchModalView({
     selectionProgressLabel,
     onClose,
     statusContent,
+    unlockSummary,
     hideTimer = false,
 }: SongSearchModalViewProps) {
     const listViewportRef = useRef<HTMLDivElement | null>(null);
@@ -311,6 +313,8 @@ export function SongSearchModalView({
                         />
                     </div>
                 </header>
+
+                {unlockSummary ? <div className="relative z-20 shrink-0 px-4 pt-2 sm:px-6">{unlockSummary}</div> : null}
 
                 <div className="p-4 sm:px-6 sm:py-4 bg-[#151516] border-b border-white/5 space-y-4">
                     <div className="grid grid-cols-1 gap-4 sm:grid-cols-[minmax(0,13rem)_minmax(0,1fr)] sm:items-end">

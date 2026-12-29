@@ -8,6 +8,7 @@ interface AppSidebarProps {
   hasRoom: boolean;
   hasEventRoom: boolean;
   isOpeningMatchHistory: boolean;
+  songUnlockUnset?: boolean;
   onNavigate: (view: AppView) => void;
   onOpenMatchHistory: () => void;
 }
@@ -17,6 +18,7 @@ export function AppSidebar({
   hasRoom,
   hasEventRoom,
   isOpeningMatchHistory,
+  songUnlockUnset,
   onNavigate,
   onOpenMatchHistory,
 }: AppSidebarProps) {
@@ -78,7 +80,10 @@ export function AppSidebar({
         label="設定"
         onClick={() => onNavigate("settings")}
       >
-        <Settings size={24} />
+        <span className="relative">
+          <Settings size={24} />
+          {songUnlockUnset ? <span className="absolute -right-2 -top-0.5 size-2 rounded-full bg-amber-400" aria-hidden="true" /> : null}
+        </span>
       </SidebarButton>
     </nav>
   );

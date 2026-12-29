@@ -87,6 +87,9 @@ import { openExternalUrl } from "../services/tauri-bridge";
 import { roomStore, useRoomStore, type RoomConnectionStatus } from "../stores/room-store";
 import { RoomLiveScore } from "../components/RoomLiveScore";
 import { isVoicePlaybackEnabled, useSettingsStore } from "../stores/settings-store";
+import { useSongPackCatalog } from "../services/song-pack-catalog";
+import { isSongUnlockUnset, previewSongUnlockFilter } from "../features/room/song-unlock-summary";
+import { SongUnlockSummary } from "../components/SongUnlockSummary";
 import { formatDateTime, stringifyJson } from "../utils/format";
 
 type DisplayExpectedKey = {
@@ -724,6 +727,10 @@ export function RoomPage() {
   const endedRoundIndices = useRoomStore((state) => state.endedRoundIndices);
   const eventLog = useRoomStore((state) => state.eventLog);
   const savedSettings = useSettingsStore((state) => state.saved);
+  const packCatalog = useSongPackCatalog(
+    savedSettings.apiBaseUrl,
+    snapshot?.room_state === "LOBBY" || snapshot?.room_state === "PICKING",
+  );
   const activePlayerId = connectionPlayerId ?? savedSettings.playerId;
   const archiveStatus = useLocalResultArchiveStore((state) => state.status);
   const archiveStorage = useLocalResultArchiveStore((state) => state.storage);
@@ -1428,6 +1435,29 @@ export function RoomPage() {
   }
 
   const me = snapshot.players.find((player) => player.player_id === activePlayerId) ?? null;
+  const unsetPlayerIds = new Set(
+    snapshot.room_state === "LOBBY"
+      ? snapshot.players.filter((player) => isSongUnlockUnset(player.song_unlocks)).map((player) => player.player_id)
+      : [],
+  );
+  const pickingUnlockFilter = snapshot.room_state === "PICKING" ? snapshot.match_song_unlock_filter : null;
+  const packCatalogProps = {
+    catalog: packCatalog.status === "ready" ? packCatalog.packs : null,
+    catalogLoading: packCatalog.status === "loading",
+  };
+  const pickingUnlockSummary = pickingUnlockFilter
+    ? <SongUnlockSummary key="picking" filter={pickingUnlockFilter} phase="picking" {...packCatalogProps} />
+    : null;
+  const roomUnlockSummary = snapshot.room_state === "LOBBY" ? (
+    <SongUnlockSummary
+      key="lobby"
+      filter={previewSongUnlockFilter(snapshot.players.map((player) => player.song_unlocks))}
+      phase="lobby"
+      unsetCount={unsetPlayerIds.size}
+      ownUnlockUnset={me !== null && unsetPlayerIds.has(me.player_id)}
+      {...packCatalogProps}
+    />
+  ) : showPickerModal ? null : pickingUnlockSummary;
   const isHost = snapshot.host_player_id === activePlayerId || me?.role === "HOST";
   const currentRound = snapshot.current_round;
   const lobbyStartIssues = snapshot.room_state === "LOBBY" ? getLobbyStartIssues(snapshot) : [];
@@ -1915,6 +1945,7 @@ export function RoomPage() {
   const pickerModal = (
     <SongSearchModalView
       isOpen={showPickerModal}
+      unlockSummary={pickingUnlockSummary}
       search={chartKeyword}
       selectedDiff={chartDifficulty ? getDifficultyId(chartDifficulty) : null}
       selectedLevel={chartLevel ? Number(chartLevel) : null}
@@ -1996,6 +2027,7 @@ export function RoomPage() {
   const quickChat = quickChatVisible ? (
     <QuickChat
       available={quickChatAvailable}
+      inlineTriggerOnNarrowScreen={roomUnlockSummary !== null}
       messages={quickChatMessages}
       onSubmit={(input) => roomStore.sendQuickChat(input)}
       {...(quickChatDisabledReason === undefined ? {} : { disabledReason: quickChatDisabledReason })}
@@ -2067,6 +2099,7 @@ export function RoomPage() {
       name: player?.display_name ?? (index === 0 ? "HOST" : "GUEST"),
       isReady: player ? (isPlayerHost ? true : player.ready) : false,
       isHost: isPlayerHost,
+      songUnlockUnset: player != null && unsetPlayerIds.has(player.player_id),
       side: index === 0 ? "LEFT" : "RIGHT",
     };
   });
@@ -2086,6 +2119,7 @@ export function RoomPage() {
               : "ARENA_PRO"),
       isReady: player ? (isPlayerHost ? true : player.ready) : false,
       isHost: isPlayerHost,
+      songUnlockUnset: player !== null && unsetPlayerIds.has(player.player_id),
     };
   });
 
@@ -2716,7 +2750,7 @@ export function RoomPage() {
         roundPickerNames: bplRoundPickerNames,
       });
 
-      return <RoomBPLPresentational {...controlledProps} playingContent={playingContent} playingMatchInfo={arenaMatchInfoItems} />;
+      return <RoomBPLPresentational {...controlledProps} unlockSummary={roomUnlockSummary} playingContent={playingContent} playingMatchInfo={arenaMatchInfoItems} />;
     }
 
     const arenaRoomStatus: RoomArenaControlledState["roomStatus"] =
@@ -2808,7 +2842,7 @@ export function RoomPage() {
       onToggleReady: onPrimaryRoomAction,
     });
 
-    return <RoomArenaPresentational {...controlledProps} playingContent={playingContent} />;
+    return <RoomArenaPresentational {...controlledProps} unlockSummary={roomUnlockSummary} playingContent={playingContent} />;
   })();
 
   return (

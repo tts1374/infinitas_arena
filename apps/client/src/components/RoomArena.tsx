@@ -12,6 +12,7 @@ import {
     type RoomSong
 } from '../features/room/presentation-shared';
 import { resolveSongVersionLabel } from './SongSearchModalView';
+import { SongUnlockUnsetBadge } from './SongUnlockSummary';
 
 export type Song = RoomSong;
 export type HistoryItem = RoomHistoryItem;
@@ -29,6 +30,7 @@ export interface RoomArenaPlayer {
     name: string;
     isReady: boolean;
     isHost: boolean;
+    songUnlockUnset?: boolean;
 }
 
 export interface RoomArenaLogEntry {
@@ -88,6 +90,7 @@ export interface RoomArenaControlledState {
     playingPhase: 'MUSIC_SELECT' | 'PLAY_START' | 'IN_PLAY';
     playingCountdownSeconds?: number | null;
     playingContent?: ReactNode;
+    unlockSummary?: ReactNode;
     playerStatus: Record<string, RoomPlayerStatusLabel>;
     playerMetrics?: Record<string, number | null>;
     metricLabel?: string;
@@ -151,6 +154,7 @@ export default function RoomArena({
     playingPhase,
     playingCountdownSeconds,
     playingContent,
+    unlockSummary,
     playerStatus,
     playerMetrics,
     metricLabel,
@@ -179,6 +183,7 @@ export default function RoomArena({
     const players = allPlayers.slice(0, currentPlayers);
     const showStartBlockedReason = roomStatus === 'WAITING' && isHost && Boolean(startBlockedReason);
     const resolvedSelfPlayerId = selfPlayerId ?? (isHost ? '1' : '2');
+    const emphasizeLeave = roomStatus === 'WAITING' && players.some((player) => player.id === resolvedSelfPlayerId && player.songUnlockUnset);
     const hasJoinCode = joinCode.trim().length > 0;
     const maskedJoinCode = hasJoinCode ? maskJoinCode(joinCode) : '';
     const handleCopyRoomId = () => {
@@ -237,7 +242,7 @@ export default function RoomArena({
     }, [resolvedLogs.length, latestLogId]);
 
     return (
-        <div className={`flex h-screen w-screen bg-[#1a1a1b] text-white font-sans overflow-hidden ${playingContent && roomStatus === 'PLAYING' ? 'room-live-layout' : ''}`}>
+        <div className={`flex h-screen w-screen bg-[#1a1a1b] text-white font-sans ${unlockSummary ? 'overflow-x-hidden overflow-y-auto max-lg:flex-col' : 'overflow-hidden'} ${playingContent && roomStatus === 'PLAYING' ? 'room-live-layout' : ''}`}>
 
             {showCutIn ? <RoomPickDecisionCutIn song={lastPickedSong} /> : null}
 
@@ -249,7 +254,7 @@ export default function RoomArena({
             />
 
             {/* メインエリア */}
-            <main className="flex-1 flex flex-col p-6 gap-6 relative">
+            <main className={`flex-1 flex flex-col p-6 relative ${unlockSummary ? 'min-w-0 gap-3 max-lg:flex-none max-sm:p-3' : 'gap-6'}`}>
 
                 {roomStatus === 'PLAYING' && (
                     <div className={`absolute inset-0 z-50 bg-[#1a1a1b] flex flex-col p-8 animate-in fade-in duration-500 ${playingContent ? 'room-live-overlay' : ''}`}>
@@ -522,8 +527,8 @@ export default function RoomArena({
                 {/* ヘッダー: ルーム情報 */}
                 {
                     roomStatus === 'SELECTING' ? (
-                        <div className="bg-[#252526] p-4 rounded-2xl border-2 border-cyan-500/30 flex justify-between items-center shadow-[0_0_30px_rgba(6,182,212,0.1)]">
-                            <div className="flex items-center gap-6">
+                        <div className="bg-[#252526] p-4 rounded-2xl border-2 border-cyan-500/30 flex flex-wrap gap-2 justify-between items-center shadow-[0_0_30px_rgba(6,182,212,0.1)]">
+                            <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
                                 <div className="px-4 py-1.5 bg-cyan-500 text-black font-black italic tracking-widest rounded-lg text-sm">ARENA SELECTION</div>
                                 <div className="flex flex-col">
                                     <span className="text-[9px] font-black text-gray-500 uppercase tracking-widest">Time Remaining</span>
@@ -560,13 +565,13 @@ export default function RoomArena({
                             </div>
                         </div>
                     ) : (
-                        <header className="flex justify-between items-start bg-[#252526] p-3 rounded-xl border border-white/5 shadow-xl">
+                        <header className="flex flex-wrap justify-between items-start gap-2 bg-[#252526] p-3 rounded-xl border border-white/5 shadow-xl">
                             <div className="flex items-center gap-6">
                                 <div className="flex flex-col">
                                     <h2 className="text-xl font-black italic tracking-tighter text-cyan-400 uppercase leading-none">
                                         {roomName}
                                     </h2>
-                                    <div className="flex items-center gap-3 mt-1">
+                                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-1">
                                         <span className="flex items-center gap-1 text-[10px] font-black text-gray-400 uppercase tracking-wider">
                                             <Zap size={12} className="text-amber-500" /> {battleModeLabel}
                                         </span>
@@ -630,7 +635,8 @@ export default function RoomArena({
                         </header>
                     )
                 }
-                <div className="grid grid-cols-2 grid-rows-2 gap-3 flex-1 overflow-hidden">
+                {unlockSummary}
+                <div className={`grid grid-cols-2 grid-rows-2 gap-3 flex-1 overflow-hidden ${unlockSummary ? 'max-lg:auto-rows-[minmax(8rem,auto)] max-lg:grid-rows-none max-sm:grid-cols-1' : ''}`}>
                     {[...Array(4)].map((_, idx) => {
                         const p = players[idx] ?? null;
                         const isSlotAvailable = idx < maxPlayers;
@@ -658,6 +664,7 @@ export default function RoomArena({
                                                     <span className="text-xl font-black italic tracking-tight">{p.name}</span>
                                                     {p.isHost && <ShieldCheck size={16} className="text-cyan-400" />}
                                                 </div>
+                                                {p.songUnlockUnset ? <SongUnlockUnsetBadge /> : null}
                                             </div>
                                         </div>
                                         {roomStatus === 'SELECTING' ? (
@@ -744,7 +751,7 @@ export default function RoomArena({
                 </div>
 
                 {/* 下部アクションバー */}
-                <footer className="flex gap-4 h-20">
+                <footer className={`flex gap-4 h-20 ${unlockSummary ? 'max-sm:[&>button]:w-auto max-sm:[&>button]:px-3 max-sm:[&>button]:text-sm' : ''}`}>
                     <div className="flex-1 bg-[#252526] rounded-xl border border-white/5 p-3 flex flex-col gap-2 overflow-hidden">
                         <div className="flex items-center gap-4 text-gray-500 border-b border-white/5 pb-1">
                             <MessageSquare size={14} />
@@ -788,12 +795,12 @@ export default function RoomArena({
                             {isReady ? 'CANCEL READY' : 'READY UP'}
                         </button>
                     )}
+                    {resolvedQuickChat}
                 </footer>
             </main >
-            {resolvedQuickChat}
 
             {/* 右サイドバー: ルール詳細やヘルプ */}
-            <aside className="w-[300px] bg-[#252526] border-l border-white/5 p-6 flex flex-col gap-6">
+            <aside className={`w-[300px] bg-[#252526] border-l border-white/5 p-6 flex flex-col gap-6 ${unlockSummary ? 'shrink-0 max-lg:w-full' : ''}`}>
                 <section className="flex-1 overflow-hidden flex flex-col">
                     <h3 className="text-[10px] font-black text-gray-500 uppercase tracking-widest mb-4 flex items-center gap-2">
                         <Database size={14} /> Match History
@@ -874,7 +881,7 @@ export default function RoomArena({
                     disabled={leaveDisabled}
                     className={`flex items-center justify-center gap-2 transition-colors text-xs font-bold py-2 mt-auto ${leaveDisabled
                         ? 'text-gray-800 cursor-not-allowed'
-                        : 'text-gray-600 hover:text-red-400'
+                        : emphasizeLeave ? 'rounded-lg border border-amber-500/30 bg-amber-500/10 text-amber-200 hover:bg-amber-500/20' : 'text-gray-600 hover:text-red-400'
                         }`}
                 >
                     <LogOut size={14} /> LEAVE ROOM
