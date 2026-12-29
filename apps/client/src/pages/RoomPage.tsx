@@ -1435,10 +1435,11 @@ export function RoomPage() {
   }
 
   const me = snapshot.players.find((player) => player.player_id === activePlayerId) ?? null;
+  const lobbyParticipants = snapshot.room_state === "LOBBY"
+    ? snapshot.players.filter((player) => player.connected)
+    : [];
   const unsetPlayerIds = new Set(
-    snapshot.room_state === "LOBBY"
-      ? snapshot.players.filter((player) => isSongUnlockUnset(player.song_unlocks)).map((player) => player.player_id)
-      : [],
+    lobbyParticipants.filter((player) => isSongUnlockUnset(player.song_unlocks)).map((player) => player.player_id),
   );
   const pickingUnlockFilter = snapshot.room_state === "PICKING" ? snapshot.match_song_unlock_filter : null;
   const packCatalogProps = {
@@ -1451,7 +1452,7 @@ export function RoomPage() {
   const roomUnlockSummary = snapshot.room_state === "LOBBY" ? (
     <SongUnlockSummary
       key="lobby"
-      filter={previewSongUnlockFilter(snapshot.players.map((player) => player.song_unlocks))}
+      filter={previewSongUnlockFilter(lobbyParticipants.map((player) => player.song_unlocks))}
       phase="lobby"
       unsetCount={unsetPlayerIds.size}
       ownUnlockUnset={me !== null && unsetPlayerIds.has(me.player_id)}
