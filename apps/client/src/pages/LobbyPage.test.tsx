@@ -53,19 +53,33 @@ test("TOP の設定チップは所持パック数と保存済みの解禁状態�
     await act(() => root.render(<LobbyPage onOpenSongUnlockSettings={() => { openCount += 1; }} />));
     const chip = container.querySelector<HTMLButtonElement>('button[title="楽曲パック・解禁曲の設定を開く"]');
     assert.ok(chip);
-    const statusSymbols = () => Array.from(chip.querySelectorAll("span[aria-hidden]"), (node) => node.textContent);
-    const accessibleStates = () => Array.from(chip.querySelectorAll(".sr-only"), (node) => node.textContent);
     const expectCount = (text: string) => assert.equal(chip.firstElementChild?.textContent, text);
+    const cyanOn = ["border-cyan-400/30", "bg-cyan-400/10", "text-cyan-200"];
+    const purpleOn = ["border-purple-400/30", "bg-purple-400/10", "text-purple-200"];
+    const off = ["border-white/10", "bg-black/25", "text-gray-400"];
+    const expectBadges = (tones: [string[], string[], string[]]) => {
+      assert.doesNotMatch(chip.textContent ?? "", /[○×]/);
+      const badges = Array.from(chip.children).slice(1);
+      assert.deepEqual(badges.map((badge) => badge.firstChild?.textContent?.trim()), ["BIT", "DJP", "LEGGENDARIA"]);
+      tones.forEach((tone, index) => {
+        const badge = badges[index];
+        assert.ok(badge);
+        for (const className of [...cyanOn, ...purpleOn, ...off]) {
+          assert.equal(badge.classList.contains(className), tone.includes(className), className);
+        }
+        assert.equal(badge.querySelector(".sr-only")?.textContent, tone === off ? "OFF" : "ON");
+      });
+    };
 
     await t.test("カタログ取得前は所持数のみ表示し、解禁状態は全て見える", () => {
       expectCount("楽曲パック 1");
-      assert.deepEqual(statusSymbols(), ["○", "○", "○"]);
-      assert.deepEqual(accessibleStates(), ["ON", "ON", "ON"]);
+      expectBadges([cyanOn, cyanOn, purpleOn]);
     });
 
     await t.test("カタログ取得後は総数も表示し、チップ全体から設定を開ける", async () => {
       await act(() => resolveCatalog(Response.json({ song_packs: catalog })));
       expectCount("楽曲パック 1 / 2");
+      expectBadges([cyanOn, cyanOn, purpleOn]);
       assert.doesNotMatch(chip.textContent ?? "", /41|92|inf_pack_id/);
       act(() => chip.click());
       assert.equal(openCount, 1);
@@ -73,8 +87,7 @@ test("TOP の設定チップは所持パック数と保存済みの解禁状態�
 
     await t.test("DJP だけ OFF なら状態を区別し通常色を維持する", () => {
       act(() => settingsStore.setState({ ...initial, saved: { ...saved, djpUnlockEnabled: false }, draft: saved }));
-      assert.match(chip.textContent ?? "", /BIT ○.*DJP ×.*LEGGENDARIA ○/);
-      assert.deepEqual(accessibleStates(), ["ON", "OFF", "ON"]);
+      expectBadges([cyanOn, off, purpleOn]);
       assert.ok(chip.classList.contains("bg-[#252526]"));
       assert.ok(!chip.classList.contains("bg-amber-500/10"));
     });
@@ -87,7 +100,7 @@ test("TOP の設定チップは所持パック数と保存済みの解禁状態�
       const unset = { ...allOff, ownedPackIds: [] };
       act(() => settingsStore.setState({ ...initial, saved: unset, draft: unset }));
       expectCount("楽曲パック 0 / 2");
-      assert.deepEqual(statusSymbols(), ["×", "×", "×"]);
+      expectBadges([off, off, off]);
       assert.ok(chip.classList.contains("bg-amber-500/10"));
       assert.match(container.textContent ?? "", /楽曲パック・解禁曲が未設定です/);
     });
