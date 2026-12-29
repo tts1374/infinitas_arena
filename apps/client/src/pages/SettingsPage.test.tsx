@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import test, { type TestContext } from "node:test";
+import { Window } from "happy-dom";
+import { act, StrictMode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import type { SongPack } from "@infinitas/shared";
+import { buildScopedStorageKey } from "../runtime/runtime-config";
 import { settingsStore, type ClientSettings } from "../stores/settings-store";
 import { sourceStore } from "../stores/source-store";
 import { SettingsPage, SongPackErrorDialog } from "./SettingsPage";
@@ -57,3 +61,261 @@ test("例外詳細が空のときは楽曲パック取得失敗の対処だけ�
   assert.match(markup, /インターネット接続を確認/);
   assert.doesNotMatch(markup, /トラブルの詳細|<details/);
 });
+
+const SETTINGS_KEY = buildScopedStorageKey("infinitas.client.settings.v1");
+const INVALID_DJ_NAME = "不正";
+const INVALID_PORT = "65536";
+const PACK_NAMES = ["Pack One", "Pack Two"] as const;
+const songPacks = PACK_NAMES.map((packName, index) => ({
+  inf_pack_id: index + 1,
+  pack_code: `test-pack-${index + 1}`,
+  pack_name: packName,
+  display_order: index,
+  created_at: "2026-01-01T00:00:00.000Z",
+  updated_at: "2026-01-01T00:00:00.000Z",
+} satisfies SongPack));
+
+async function mountSettings(t: TestContext, overrides: Partial<ClientSettings> = {}, roomJoined = false) {
+  const browser = new Window({ url: "http://localhost" });
+  const globals = { window: browser, document: browser.document, IS_REACT_ACT_ENVIRONMENT: true };
+  const originalGlobals = Object.getOwnPropertyDescriptors(globalThis);
+  for (const [key, value] of Object.entries(globals)) {
+    Object.defineProperty(globalThis, key, { value, writable: true, configurable: true });
+  }
+
+  const initial = settingsStore.getState();
+  const fixture = {
+    ...initial.saved,
+    displayName: "DJTEST",
+    dakenCounterV3Port: 9001,
+    bitUnlockEnabled: false,
+    djpUnlockEnabled: false,
+    allowLeggendaria: false,
+    ownedPackIds: [],
+    ...overrides,
+  } satisfies ClientSettings;
+  settingsStore.setState({ ...initial, saved: fixture, draft: fixture });
+  browser.localStorage.setItem(SETTINGS_KEY, JSON.stringify({ ...fixture, dakenCounterV3ApiPortMigrated: true }));
+  t.mock.method(globalThis, "fetch", async () => Response.json({ song_packs: songPacks }));
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  t.mock.method(browser, "setTimeout", setTimeout);
+  t.mock.method(browser, "clearTimeout", clearTimeout);
+
+  const { createRoot } = await import("react-dom/client");
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  let mounted = true;
+  function unmount() {
+    if (mounted) {
+      mounted = false;
+      root.unmount();
+    }
+  }
+  t.after(async () => {
+    act(unmount);
+    settingsStore.setState(initial);
+    await browser.happyDOM.close();
+    for (const key of Object.keys(globals)) {
+      const descriptor = originalGlobals[key as keyof typeof globalThis];
+      if (descriptor) {
+        Object.defineProperty(globalThis, key, descriptor);
+      } else {
+        Reflect.deleteProperty(globalThis, key);
+      }
+    }
+  });
+
+  const showSettings = () => root.render(
+    <StrictMode>
+      <SettingsPage roomJoined={roomJoined} onNavigateToLobby={showLobby} />
+    </StrictMode>,
+  );
+  function showLobby() {
+    root.render(<h1>ロビー</h1>);
+  }
+  function button(text: string) {
+    const element = Array.from(container.querySelectorAll("button"))
+      .find((candidate) => candidate.textContent?.trim() === text ||
+        candidate.querySelector("h2")?.textContent === text);
+    assert.ok(element, `Button not found: ${text}`);
+    return element;
+  }
+  function input(id: string) {
+    const element = container.querySelector<HTMLInputElement>(`#${id}`);
+    assert.ok(element, `Input not found: ${id}`);
+    return element;
+  }
+  function changeInput(id: string, value: string) {
+    const element = input(id);
+    const setValue = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value")?.set;
+    assert.ok(setValue);
+    setValue.call(element, value);
+    element.dispatchEvent(new window.Event("input", { bubbles: true }));
+  }
+  function assertSaved(expected: Partial<ClientSettings>) {
+    const saved = settingsStore.getState().saved;
+    for (const [key, value] of Object.entries(expected)) {
+      assert.deepEqual(saved[key as keyof ClientSettings], value, key);
+    }
+    const stored = browser.localStorage.getItem(SETTINGS_KEY);
+    assert.ok(stored);
+    assert.deepEqual(JSON.parse(stored), { ...saved, dakenCounterV3ApiPortMigrated: true });
+  }
+
+  await act(showSettings);
+  act(() => button("詳細設定").click());
+  return { assertSaved, browser, button, changeInput, container, fixture, input, showLobby, showSettings, unmount };
+}
+
+test("各パック操作と解禁曲トグルはデバウンスを待たず保存され、直後に離脱しても反映される", async (t) => {
+  const page = await mountSettings(t);
+  const changes = [
+    { label: PACK_NAMES[0], saved: { ownedPackIds: [1] } },
+    { label: PACK_NAMES[0], saved: { ownedPackIds: [] } },
+    { label: "すべて選択", saved: { ownedPackIds: [1, 2] } },
+    { label: "すべて解除", saved: { ownedPackIds: [] } },
+    { label: "BIT解禁曲", saved: { bitUnlockEnabled: true } },
+    { label: "DJP解禁曲", saved: { djpUnlockEnabled: true } },
+    { label: "LEGGENDARIA譜面", saved: { allowLeggendaria: true } },
+  ];
+  for (const { label, saved } of changes) {
+    act(() => page.button(label).click());
+    page.assertSaved(saved);
+    act(page.showLobby);
+    page.assertSaved(saved);
+    await act(page.showSettings);
+    act(() => page.button("詳細設定").click());
+  }
+});
+
+test("連続クリックと即時遷移で途中の状態に巻き戻らない", async (t) => {
+  const page = await mountSettings(t);
+  const write = t.mock.method(page.browser.localStorage, "setItem");
+  act(() => {
+    page.changeInput("settings-dj-name", "DJNEW");
+    page.button("BIT解禁曲").click();
+    page.button("BIT解禁曲").click();
+    page.button(PACK_NAMES[0]).click();
+    page.button(PACK_NAMES[1]).click();
+    page.button("DJP解禁曲").click();
+    page.button("戻る").click();
+  });
+  assert.match(page.container.textContent ?? "", /ロビー/);
+  page.assertSaved({ displayName: "DJNEW", bitUnlockEnabled: false, djpUnlockEnabled: true, ownedPackIds: [1, 2] });
+  const writesBeforeTick = write.mock.callCount();
+  act(() => t.mock.timers.tick(500));
+  assert.equal(write.mock.callCount(), writesBeforeTick);
+});
+
+for (const exit of ["戻る", "別画面への遷移", "アンマウント"] as const) {
+  test(`${exit}でデバウンス待ちの最新の入力を保存する`, async (t) => {
+    const page = await mountSettings(t);
+    act(() => page.changeInput("settings-dj-name", "DJOLD"));
+    page.assertSaved({ displayName: "DJTEST", dakenCounterV3Port: 9001 });
+    act(() => {
+      page.changeInput("settings-dj-name", "DJNEW");
+      page.changeInput("settings-source-input", "9020");
+      if (exit === "戻る") {
+        page.button(exit).click();
+      } else if (exit === "別画面への遷移") {
+        page.showLobby();
+      } else {
+        page.unmount();
+      }
+    });
+    page.assertSaved({ displayName: "DJNEW", dakenCounterV3Port: 9020 });
+  });
+}
+
+test("不正な DJ NAME の入力とエラー表示を保ちながらポート番号・パック・解禁を保存する", async (t) => {
+  const page = await mountSettings(t);
+  act(() => {
+    page.changeInput("settings-dj-name", INVALID_DJ_NAME);
+    page.changeInput("settings-source-input", "9020");
+    page.button(PACK_NAMES[0]).click();
+    page.button("BIT解禁曲").click();
+  });
+  page.assertSaved({ displayName: "DJTEST", dakenCounterV3Port: 9020, ownedPackIds: [1], bitUnlockEnabled: true });
+  assert.equal(page.input("settings-dj-name").value, INVALID_DJ_NAME);
+  assert.match(page.container.textContent ?? "", /DJ NAME に使用できない文字が含まれています/);
+  assert.match(page.container.textContent ?? "", /未保存（入力エラー）/);
+
+  act(() => page.changeInput("settings-dj-name", "DJNEW"));
+  act(() => t.mock.timers.tick(500));
+  page.assertSaved({ displayName: "DJNEW", dakenCounterV3Port: 9020, ownedPackIds: [1], bitUnlockEnabled: true });
+  assert.equal(page.container.querySelector("#settings-dj-name-error"), null);
+});
+
+test("不正なポート番号の入力とエラー表示を保ちながら DJ NAME・パック・解禁を保存する", async (t) => {
+  const page = await mountSettings(t);
+  act(() => {
+    page.changeInput("settings-dj-name", "DJNEW");
+    page.changeInput("settings-source-input", INVALID_PORT);
+    page.button("すべて選択").click();
+    page.button("LEGGENDARIA譜面").click();
+  });
+  page.assertSaved({ displayName: "DJNEW", dakenCounterV3Port: 9001, ownedPackIds: [1, 2], allowLeggendaria: true });
+  assert.equal(page.input("settings-source-input").value, INVALID_PORT);
+  assert.match(page.container.textContent ?? "", /ポート番号は 1〜65535 の整数で入力してください/);
+  assert.match(page.container.textContent ?? "", /未保存（入力エラー）/);
+
+  act(() => page.unmount());
+  page.assertSaved({ displayName: "DJNEW", dakenCounterV3Port: 9001, ownedPackIds: [1, 2], allowLeggendaria: true });
+});
+
+test("両入力が不正でもパックを保存し、入力エラーを両方表示する", async (t) => {
+  const page = await mountSettings(t);
+  act(() => {
+    page.changeInput("settings-dj-name", INVALID_DJ_NAME);
+    page.changeInput("settings-source-input", INVALID_PORT);
+    page.button("すべて選択").click();
+  });
+  page.assertSaved({ displayName: "DJTEST", dakenCounterV3Port: 9001, ownedPackIds: [1, 2] });
+  assert.equal(page.input("settings-dj-name").value, INVALID_DJ_NAME);
+  assert.equal(page.input("settings-source-input").value, INVALID_PORT);
+  assert.equal(page.input("settings-dj-name").getAttribute("aria-invalid"), "true");
+  assert.equal(page.input("settings-source-input").getAttribute("aria-invalid"), "true");
+});
+
+test("入室中はパック・解禁曲・ポート番号の操作をロックする", async (t) => {
+  const page = await mountSettings(t, { ownedPackIds: [1] }, true);
+  assert.ok(page.input("settings-source-input").disabled);
+  act(() => {
+    for (const label of [...PACK_NAMES, "すべて選択", "すべて解除", "BIT解禁曲", "DJP解禁曲", "LEGGENDARIA譜面"]) {
+      const button = page.button(label);
+      assert.ok(button.disabled, label);
+      button.click();
+    }
+  });
+  act(page.unmount);
+  page.assertSaved(page.fixture);
+});
+
+for (const failure of ["malformed", "error"] as const) {
+  test(`即時保存の ${failure} を表示し、保存済みの値を保持する`, async (t) => {
+    const page = await mountSettings(t);
+    if (failure === "malformed") {
+      page.browser.localStorage.setItem(SETTINGS_KEY, "{invalid");
+    } else {
+      t.mock.method(page.browser.localStorage, "setItem", () => {
+        throw new DOMException("test quota", "QuotaExceededError");
+      });
+    }
+    const stored = page.browser.localStorage.getItem(SETTINGS_KEY);
+
+    act(() => {
+      page.changeInput("settings-dj-name", INVALID_DJ_NAME);
+      page.button("BIT解禁曲").click();
+    });
+    const errorNotice = page.container.querySelector("footer [role=alert]");
+    assert.ok(errorNotice);
+    assert.match(errorNotice.textContent ?? "", failure === "malformed"
+      ? /設定を読み込めず、変更を保存できませんでした/
+      : /空き容量や保存先へのアクセス権を確認/);
+    assert.match(page.container.textContent ?? "", /DJ NAME に使用できない文字が含まれています/);
+    assert.equal(settingsStore.getState().saved.bitUnlockEnabled, false);
+    assert.equal(settingsStore.getState().draft.bitUnlockEnabled, true);
+    assert.equal(page.browser.localStorage.getItem(SETTINGS_KEY), stored);
+  });
+}
