@@ -46,7 +46,7 @@ Notes:
   - 現状メモ: ルート `package.json` に `npm run test:worker` が定義されている
 - [x] リリース手順書がある
   - 最低限必要: Worker デプロイ手順、client 配布手順、ロールバック手順
-  - 現状メモ: `apps/worker/README.md` に LOBBY Worker deploy 手順、`apps/update-worker/README.md` に updater / desktop release 手順がある
+  - 現状メモ: `apps/worker/README.md` に LOBBY Worker deploy 手順、下記 §4.1 に desktop release 手順がある
 - [x] バージョン表記が揃っている
   - 確認対象:
   - `package.json`
@@ -182,36 +182,44 @@ Smoke check: /api/charts?play_style=SP&level_filter=ANY
 
 ### 4.1 Desktop updater release
 
+- [ ] Tauri のバージョンが最新の公開版より新しい。初回移行では `latest.json` が未添付の GitHub Release `v2.0.1` のタグと比較する
 - [ ] GitHub Secrets を確認した
-  - `TAURI_SIGNING_PRIVATE_KEY`
-  - `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`
-  - `CLOUDFLARE_API_TOKEN_RELEASE`
-  - `CLOUDFLARE_ACCOUNT_ID`
+  - 署名用の `TAURI_SIGNING_PRIVATE_KEY`、`TAURI_SIGNING_PRIVATE_KEY_PASSWORD`。既存クライアントが信頼する公開鍵に対応する鍵を使う
+  - R2 ブリッジ用の `CLOUDFLARE_API_TOKEN_RELEASE`、`CLOUDFLARE_ACCOUNT_ID`
 - [ ] GitHub Variables を確認した
-  - `PUBLIC_R2_BASE_URL`
-  - `CLOUDFLARE_R2_BUCKET`（未設定時は既定値 `infinitas-arena-updates`）
-- [ ] GitHub Actions `Release Desktop` workflow が実行可能
-- [ ] R2 upload 先 path 規約 `releases/<version>/windows-x86_64/` を確認した
-- [ ] `channels/stable/latest.json` を artifact upload 成功後にのみ更新する手順を確認した
-- [ ] Wrangler v4 の `--remote` を使うことを確認した
+  - 対戦 API 用の `CLOUDFLARE_WORKERS_SUBDOMAIN`
+  - R2 ブリッジ用の `PUBLIC_R2_BASE_URL`、`CLOUDFLARE_R2_BUCKET`（後者の既定値は `infinitas-arena-updates`）
+- [ ] `Release Desktop` の `dry-run` で検証・署名付きビルド・成果物3点の生成を確認した。Actions 成果物のアップロード、GitHub Release 公開、R2 書き込み、公開版とのバージョン比較は省略する
+- [ ] 本番実行後、ドラフトに `app.msi`、`app.msi.sig`、`latest.json` がそろってから公開され、GitHub 側の post-check が成功した
+- [ ] Release 本文と `latest.json` の `platforms["windows-x86_64"].url` がともに `https://github.com/tts1374/infinitas_arena/releases/download/v<version>/app.msi` を指す
+- [ ] [新クライアントの更新先](https://github.com/tts1374/infinitas_arena/releases/latest/download/latest.json) と旧クライアント向け R2 `channels/stable/latest.json` が同一で、R2 の post-check が成功した
+- [ ] v2.0.0 / v2.0.1 から R2 経由で今回の版へ更新できる。今回の版では GitHub の更新先を使う
+
+`Release Desktop` は GitHub の公開確認後にだけ R2 に `channels/stable/latest.json` を同期します。R2 の書き込みは Wrangler v4 の `--remote` で行います。新しい MSI と署名は GitHub Releases Assets で配布します。`contents: write` は `github_release` ジョブで組み込みの `github.token` に付与されます。
+
+公開または R2 同期で失敗した場合は、同じ実行の **Re-run failed jobs** で再試行します。同じ実行のドラフトに添付済みの成果物は照合して再利用します。公開済みなら同じコミットと成果物の一致を確認して post-check から再開します。ドラフトの成果物が一致しない場合や別の実行のドラフトがある場合は停止するため、そのドラフトと対象コミットを確認してください。再試行中に新しい版が最新になっていれば、古いマニフェストの R2 書き込みは停止します。
+
+`MIN_SUPPORTED_CLIENT_VERSION` を GitHub Releases 対応版まで引き上げてから、R2 ブリッジの撤去を行います。
 
 ### 4.2 Desktop・Web・Worker の配布順序
 
 `npm run release:phase-d` は Desktop → Web → Worker の順に実行します。既定では各ワークフローの成功を待ちます。順に配布する場合はこの既定を使います。対戦の終了確認は運用担当が行います。
 
-v2.0.0 は [回帰防止追補 §6](design/10_regression_guard_addendum.md) に従って段階配布します。`2.0.0` のマニフェストと Worker 設定を含む `main` が公開対象です。まず両方のコマンドに `--dry-run` を付けて計画を確認します。どちらも直前のリリースタグ `v1.5.0` を差分基点とします。
+`release:phase-d -- --dry-run` は操作計画を表示します。リリースノートは、`Release Desktop` で3点の成果物を公開した後に更新できます。本文のダウンロード URL は GitHub Releases のバージョン付き URL です。`--download-url` を渡す場合は同じ URL を指定します。旧引数の `--public-r2-base-url` と `--create-release-if-missing` は読み飛ばすため、既存の呼び出しから順次外せます。
+
+最小対応版を引き上げる場合は [回帰防止追補 §6](design/10_regression_guard_addendum.md) に従って段階配布します。以下は対象版のマニフェストと Worker 設定を含む `main` から実行する例です。`$version` に対象版、`$previousTag` に直前のリリースタグを指定します。まず両方のコマンドに `--dry-run` を付けて計画を確認します。
 
 1. Desktop と Web を先行公開します。
 
    ```powershell
-   npm run release:phase-d -- --version 2.0.0 --from-ref v1.5.0 --no-bump-min-supported --no-push --force-desktop-release --force-web-deploy --skip-worker-deploy --no-update-release-notes
+   npm run release:phase-d -- --version $version --from-ref $previousTag --no-bump-min-supported --no-push --force-desktop-release --force-web-deploy --skip-worker-deploy --no-update-release-notes
    ```
 
-2. Desktop v2.0.0 の配布と Web の公開を確認し、旧クライアントで進行中の対戦がすべて終了するまで待ちます。Host 開催の切り替えを含む場合は、同追補 §7 の公開条件も確認します。
-3. Worker だけをデプロイし、最小対応版を `2.0.0` に切り替えます。
+2. 新しい Desktop 版の配布と Web の公開を確認し、旧クライアントで進行中の対戦がすべて終了するまで待ちます。Host 開催の切り替えを含む場合は、同追補 §7 の公開条件も確認します。
+3. Worker だけをデプロイし、最小対応版を引き上げます。
 
    ```powershell
-   npm run release:phase-d -- --version 2.0.0 --from-ref v1.5.0 --no-bump-min-supported --no-push --skip-desktop-release --skip-web-deploy --force-worker-deploy --no-update-release-notes
+   npm run release:phase-d -- --version $version --from-ref $previousTag --no-bump-min-supported --no-push --skip-desktop-release --skip-web-deploy --force-worker-deploy --no-update-release-notes
    ```
 
 `--no-bump-min-supported` は最小対応版のソースを書き換える操作を省略します。Worker の最低対応版は、デプロイ対象の `wrangler.toml` に従います。

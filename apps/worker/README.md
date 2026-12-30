@@ -8,7 +8,7 @@ LOBBY 系本体 Cloudflare Worker を提供する package です。
 - Durable Object binding: `ROOM_DO` / `LOBBY_DIRECTORY_DO`
 - migration tags: `v1-room-do-lobby`, `v1-lobby-directory-do`
 
-この package は updater 用 Worker ではありません。desktop release は [release-desktop.yml](../../.github/workflows/release-desktop.yml)、updater API は [apps/update-worker](../update-worker/README.md) を使います。
+デスクトップの配布とアップデートには [Release Desktop](../../.github/workflows/release-desktop.yml) が管理する GitHub Releases Assets を使います。手順は [本番リリース前チェックリスト](../../docs/release_preflight_checklist.md#41-desktop-updater-release) を参照してください。
 
 ## Wrangler 設定
 
