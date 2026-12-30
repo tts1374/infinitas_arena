@@ -1,136 +1,24 @@
 # update-worker
 
-Cloudflare Workers で Tauri 2 updater の dynamic update server を提供する package です。
+この package は Tauri 2 updater の旧動的更新 API を実装しています。廃止・整理は Issue #257 の対象です。
 
-## 必要な Cloudflare リソース
+## 現行のデスクトップ配布
 
-- Worker: `infinitas-arena-update-api`
-- KV namespace: `infinitas-arena-config`
-- R2 bucket: `infinitas-arena-updates`
+[Release Desktop](../../.github/workflows/release-desktop.yml) は GitHub Release のドラフトに `app.msi`、`app.msi.sig`、`latest.json` を添付してから公開します。新しいクライアントは [GitHub Releases の latest.json](https://github.com/tts1374/infinitas_arena/releases/latest/download/latest.json) を参照します。
 
-## Binding 名
+GitHub の公開確認後、v2.0.0 / v2.0.1 向けに同じ `latest.json` を R2 の `channels/stable/latest.json` へ同期します。両方のマニフェストが GitHub Releases のバージョン付き `app.msi` を指します。現行の配布フローには動的更新 API や KV の更新はありません。`MIN_SUPPORTED_CLIENT_VERSION` を GitHub Releases 対応版まで引き上げた後で R2 ブリッジを撤去します。
 
-- `APP_KV`: 更新設定を読む KV binding
-- `APP_BUCKET`: `.sig` を読む R2 binding
-- `DOWNLOAD_BASE_URL`: 配布 MSI を返すためのベース URL
+署名と対戦 API の設定には `TAURI_SIGNING_PRIVATE_KEY`、`TAURI_SIGNING_PRIVATE_KEY_PASSWORD`、`CLOUDFLARE_WORKERS_SUBDOMAIN` が必要です。R2 ブリッジには `CLOUDFLARE_API_TOKEN_RELEASE`、`CLOUDFLARE_ACCOUNT_ID`、`PUBLIC_R2_BASE_URL` を使います。`CLOUDFLARE_R2_BUCKET` を省略した場合の接続先は `infinitas-arena-updates` です。実行手順は [本番リリース前チェックリスト](../../docs/release_preflight_checklist.md#41-desktop-updater-release) を参照してください。
 
-`DOWNLOAD_BASE_URL` には配布 URL のベースを設定します。v1 では `https://pub-f873923a35b944bbb316013ecc7e3805.r2.dev` を入れていますが、配布先を切り替える場合はここだけ差し替えます。
+## 旧動的更新 API
 
-## API
+- Worker は `infinitas-arena-update-api`
+- `APP_KV` は KV namespace `infinitas-arena-config`。設定キーは `app:stable:latest` と `app:update:disabled`
+- `APP_BUCKET` は R2 bucket `infinitas-arena-updates`
+- `DOWNLOAD_BASE_URL` は旧方式の MSI 配布 URL のベース
 
-- Endpoint: `GET /api/app/update`
-- Query:
-  - `version`: クライアントの現在バージョン
-  - `target`: `windows-x86_64`
+`GET /api/app/update?version=1.0.0&target=windows-x86_64` は、更新無効時と最新版以降のクライアントには `204 No Content` を返します。最新版の設定が未設定または無効の場合は `500` を返します。更新可能な場合は `200 OK` と `version`、`url`、`signature` を返します。
 
-判定ルール:
+この Worker の旧オブジェクトキーは `bpl-app/stable/<version>/windows-x86_64/` です。MSI の URL は `DOWNLOAD_BASE_URL` とオブジェクトキーから組み立て、署名は同じパスの `app.msi.sig` から読み出します。
 
-- `app:update:disabled == "true"` のときは `204 No Content`
-- `app:stable:latest` が未設定または invalid のときは `500`
-- `version >= latest` のときは `204 No Content`
-- `version < latest` のときは `200 OK` と updater JSON
-
-返却 JSON は dynamic update server 形式で、少なくとも `version`, `url`, `signature` を返します。`signature` には `app.msi.sig` のファイル内容そのものを入れます。
-
-## KV キー
-
-- `app:stable:latest`
-  - 例: `1.0.1`
-- `app:update:disabled`
-  - 例: `false`
-
-## R2 パス規約
-
-```text
-bpl-app/
-  stable/
-    1.0.1/
-      windows-x86_64/
-        app.msi
-        app.msi.sig
-```
-
-Worker は `app.msi` の URL を `DOWNLOAD_BASE_URL + objectKey` で組み立て、`.sig` は `APP_BUCKET` から読み出して JSON に含めます。
-
-## ローカル開発
-
-1. [wrangler.toml](./wrangler.toml) の `APP_KV` namespace ID を実際の `infinitas-arena-config` ID に置き換える
-2. 必要なら `DOWNLOAD_BASE_URL` を配布 URL に合わせて更新する
-3. `npm --workspace @infinitas/update-worker run dev`
-4. 別ターミナルから `curl "http://127.0.0.1:8787/api/app/update?version=1.0.0&target=windows-x86_64"`
-
-ローカルの `wrangler dev` では binding がシミュレートされるため、KV / R2 を使った update 判定をそのまま確認できます。
-
-## デプロイ
-
-- `npm --workspace @infinitas/update-worker run build`
-- `npm --workspace @infinitas/update-worker run deploy`
-
-`build` は `wrangler deploy --dry-run` を使った bundle 確認です。`deploy` 前に namespace ID と `DOWNLOAD_BASE_URL` を本番値で確認してください。
-
-## GitHub Actions release workflow
-
-Windows 向け updater 配布は [release-desktop.yml](../../.github/workflows/release-desktop.yml) で行います。v1 では `workflow_dispatch` の手動実行のみを前提にし、以下の順序を固定しています。
-
-1. `apps/client/src-tauri/tauri.conf.json` から version を一度だけ抽出する
-2. GitHub Secrets 経由で updater 署名鍵を注入して Tauri build を行う
-3. `.msi` と `.msi.sig` を 1 件ずつ特定し、`app.msi` / `app.msi.sig` に正規化する
-4. `releases/<version>/windows-x86_64/` に R2 upload する
-5. `channels/stable/latest.json` を生成し、R2 へ upload する
-6. R2 object と `latest.json` を `wrangler ... --remote` / public URL で post-check する
-7. 別 job で GitHub Release を作成し、R2 のダウンロード URL を本文に記載する（GitHub Assets は未使用）
-
-### 必要な GitHub Secrets
-
-- `TAURI_SIGNING_PRIVATE_KEY`
-- `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`
-- `CLOUDFLARE_API_TOKEN_RELEASE`
-- `CLOUDFLARE_ACCOUNT_ID`
-
-### GitHub Variables
-
-- `CLOUDFLARE_R2_BUCKET`
-  - 未設定時の既定値: `infinitas-arena-updates`
-- `PUBLIC_R2_BASE_URL`
-  - 例: `https://xxxxxxxxxxxxxxxx.r2.dev`
-  - `latest.json` と GitHub Release 本文のダウンロード URL 生成に使用
-
-### Cloudflare 側の準備
-
-- R2 bucket `infinitas-arena-updates` が存在していること
-- R2 bucket の Public Development URL を取得し、`PUBLIC_R2_BASE_URL` に設定していること
-
-### 起動方法
-
-1. GitHub Actions の `Release Desktop` workflow を開く
-2. 実行する
-3. 実行後、artifact `desktop-updater-<version>`、R2 post-check、GitHub Release 作成成功を確認する
-
-### R2 path 規約
-
-workflow は R2 に次の path で配置します。
-
-```text
-releases/
-  <version>/
-    windows-x86_64/
-      app.msi
-      app.msi.sig
-channels/
-  stable/
-    latest.json
-```
-
-### latest 更新順序
-
-`channels/stable/latest.json` は `app.msi` / `app.msi.sig` の R2 upload が成功した後にのみ更新します。build、artifact 収集、upload のいずれかが失敗した場合は workflow を fail させ、latest の更新は行いません。
-
-### 失敗時の扱いとロールバック
-
-- version 抽出、artifact 収集、R2 upload、`latest.json` upload のどこかで失敗したら workflow は fail します
-- 2 個目の R2 upload に失敗した場合は、先に upload した object を削除して partial upload を残さないようにします
-- `channels/stable/latest.json` は upload 成功後にしか更新しないため、既存版は維持されます
-
-### Wrangler v4 の注意
-
-Wrangler v4 では remote の R2 操作に `--remote` が必要です。release workflow でも `wrangler r2 object put/get/delete` に `--remote` を明示しています。
+ローカル挙動は `npm --workspace @infinitas/update-worker run dev`、バンドルは `npm --workspace @infinitas/update-worker run build` で確認できます。

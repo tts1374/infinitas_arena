@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 
 const releaseScript = fileURLToPath(new URL("./phase-d-release.mjs", import.meta.url));
 const bumpScript = fileURLToPath(new URL("../bump-version.mjs", import.meta.url));
+const downloadUrl = "https://github.com/tts1374/infinitas_arena/releases/download/v2.0.0/app.msi";
 const workflows = [
   "Release Desktop",
   "Deploy INFINITAS ARENA Web to GitHub Pages",
@@ -16,7 +17,7 @@ const workflows = [
 
 // Intercept GitHub CLI before the release script imports spawnSync, on Windows and POSIX.
 const mockGitHub = `
-const { appendFileSync } = require("node:fs");
+const { appendFileSync, readFileSync, writeFileSync } = require("node:fs");
 const childProcess = require("node:child_process");
 const { spawnSync } = childProcess;
 childProcess.spawnSync = (command, args, options) => {
@@ -32,9 +33,17 @@ childProcess.spawnSync = (command, args, options) => {
     return { status: 0, stdout: JSON.stringify([run]) };
   }
   if (args[0] === "release" && args[1] === "view") {
-    return { status: 0, stdout: JSON.stringify({ body: "" }) };
+    const release = JSON.parse(readFileSync(".git/mock-release.json", "utf8"));
+    return release === null
+      ? { status: 1, stderr: "release not found" }
+      : { status: 0, stdout: JSON.stringify(release) };
   }
-  if (args[0] === "--version" || ["workflow run", "run watch", "release edit"].includes(args.slice(0, 2).join(" "))) {
+  if (args[0] === "release" && args[1] === "edit") {
+    const notes = readFileSync(args[args.indexOf("--notes-file") + 1], "utf8");
+    writeFileSync(".git/release-notes", notes);
+    return { status: 0, stdout: "" };
+  }
+  if (args[0] === "--version" || ["workflow run", "run watch"].includes(args.slice(0, 2).join(" "))) {
     return { status: 0, stdout: "" };
   }
   throw new Error("Unexpected gh command: " + args.join(" "));
@@ -76,10 +85,17 @@ function setup(t, { mixed = false } = {}) {
   git("add", ".");
   git("commit", "--quiet", "-m", "Release candidate");
   write(".git/mock-gh.cjs", mockGitHub);
+  write(".git/mock-release.json", JSON.stringify({
+    isDraft: false,
+    isPrerelease: false,
+    assets: ["app.msi", "app.msi.sig", "latest.json"].map((name) => ({ name })),
+    body: "- Windows (windows-x86_64): https://legacy.example/releases/2.0.0/windows-x86_64/app.msi",
+  }));
 
   return {
     git,
     write,
+    readReleaseNotes: () => readFileSync(path.join(cwd, ".git/release-notes"), "utf8"),
     run(...options) {
       write(".git/gh-calls", "");
       const result = spawnSync(process.execPath, [
@@ -135,9 +151,49 @@ test("already-applied bump advances through the workflows and release notes with
   assert.deepEqual(callSummary(result.calls), [
     ...workflowCalls(workflows), ["release", "view", "v2.0.0"], ["release", "edit", "v2.0.0"],
   ]);
+  assert.ok(repo.readReleaseNotes().includes(`- Windows (windows-x86_64): ${downloadUrl}`));
   assert.match(result.stdout, /Already at 2\.0\.0; skipping version bump commit/);
   assert.equal(repo.git("rev-parse", "HEAD"), head);
   assert.equal(repo.git("status", "--short"), "");
+});
+
+test("dry-run renders the GitHub asset URL even with the legacy R2 option", (t) => {
+  const repo = setup(t);
+  const plan = repo.run(
+    "--dry-run", "--update-release-notes", "--public-r2-base-url", "https://legacy.example",
+    "--download-url", downloadUrl, "--fix", "Example fix",
+  );
+  assert.equal(plan.status, 0, plan.stderr);
+  assert.ok(plan.stdout.includes(`- Windows (windows-x86_64): ${downloadUrl}`));
+  assert.match(plan.stdout, /- Example fix/);
+  assert.doesNotMatch(plan.stdout, /legacy\.example/);
+  assert.deepEqual(plan.calls, []);
+});
+
+test("an installer URL for a different version fails before any workflow dispatch", (t) => {
+  const repo = setup(t);
+  const result = repo.run("--update-release-notes", "--download-url", downloadUrl.replace("v2.0.0", "v2.0.1"));
+  assert.equal(result.status, 1, result.stderr);
+  assert.match(result.stderr, /--download-url must match the versioned GitHub Release asset/);
+  assert.deepEqual(result.calls, []);
+});
+
+test("release notes cannot create or edit a missing, draft, or incomplete release", (t) => {
+  const repo = setup(t);
+  for (const release of [
+    null,
+    { isDraft: true, isPrerelease: false, assets: ["app.msi", "app.msi.sig", "latest.json"].map((name) => ({ name })) },
+    { isDraft: false, isPrerelease: false, assets: [{ name: "app.msi" }] },
+  ]) {
+    repo.write(".git/mock-release.json", JSON.stringify(release));
+    const result = repo.run(
+      "--skip-desktop-release", "--skip-web-deploy", "--skip-worker-deploy",
+      "--update-release-notes", "--create-release-if-missing",
+    );
+    assert.equal(result.status, 1, result.stderr);
+    assert.match(result.stderr, /release not found|Wait for Release Desktop to publish/);
+    assert.deepEqual(callSummary(result.calls), [["release", "view", "v2.0.0"]]);
+  }
 });
 
 test("a staged release can publish Desktop and Web first and dispatch only Worker later", (t) => {

@@ -8,6 +8,7 @@ import { spawnSync } from "node:child_process";
 import { bumpVersion } from "../bump-version.mjs";
 
 const SEMVER_PATTERN = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
+const DESKTOP_RELEASE_BASE_URL = "https://github.com/tts1374/infinitas_arena/releases";
 
 const MIN_SUPPORTED_DECISION_PATTERNS = [
   /^apps\/worker\/src\/durable\/room-object(?:\.ts|\.test\.mjs)?$/,
@@ -47,13 +48,13 @@ function printUsage() {
     "  --wait-workflows / --no-wait-workflows       Wait for workflow completion (default: wait)",
     "  --timeout-minutes <n>                         Workflow wait timeout minutes (default: 90)",
     "  --update-release-notes / --no-update-release-notes (default: update)",
-    "  --download-url <url>                          Explicit Windows download URL for release notes",
+    "  --download-url <url>                          Optional assertion of the versioned GitHub MSI URL",
     "  --feature <text>                              New feature item (repeatable)",
     "  --fix <text>                                  Bug fix item (repeatable)",
     "  --other <text>                                Other change item (repeatable)",
     "  --note <text>                                 Notes item (repeatable)",
-    "  --public-r2-base-url <url>                    Base URL used to build download URL",
-    "  --create-release-if-missing                   Create GitHub release when tag does not exist",
+    "  --public-r2-base-url <url>                    Deprecated (accepted for compatibility)",
+    "  --create-release-if-missing                   Deprecated (Release Desktop owns publication)",
     "",
     "Safety and dry-run:",
     "  --allow-dirty                    Allow running with uncommitted changes",
@@ -63,14 +64,6 @@ function printUsage() {
   ];
 
   console.log(usage.join("\n"));
-}
-
-/**
- * @param {string} value
- * @returns {string}
- */
-function trimTrailingSlash(value) {
-  return value.replace(/\/+$/g, "");
 }
 
 /**
@@ -644,19 +637,6 @@ async function dispatchAndWatchWorkflow(workflowName, branch, timeoutMinutes) {
 }
 
 /**
- * @param {string} body
- * @returns {string | null}
- */
-function parseWindowsDownloadUrl(body) {
-  const match = body.match(/^- Windows \(windows-x86_64\):\s*(\S+)\s*$/m);
-  if (match === null) {
-    return null;
-  }
-  const candidate = match[1].trim();
-  return candidate === "" ? null : candidate;
-}
-
-/**
  * @param {string[]} items
  * @returns {string[]}
  */
@@ -678,7 +658,6 @@ function toBulletLines(items) {
  * @returns {string}
  */
 function buildReleaseNoteTemplate(downloadUrl, sections) {
-  const renderedDownloadUrl = downloadUrl.trim() === "" ? "" : downloadUrl.trim();
   const featureLines = toBulletLines(sections.featureItems);
   const fixLines = toBulletLines(sections.fixItems);
   const otherLines = toBulletLines(sections.otherItems);
@@ -687,7 +666,7 @@ function buildReleaseNoteTemplate(downloadUrl, sections) {
   return [
     "## Download URL",
     "",
-    `- Windows (windows-x86_64): ${renderedDownloadUrl}`,
+    `- Windows (windows-x86_64): ${downloadUrl}`,
     "",
     "## 変更点",
     "",
@@ -711,32 +690,6 @@ function buildReleaseNoteTemplate(downloadUrl, sections) {
 }
 
 /**
- * @param {string} tagName
- * @returns {{ exists: boolean; body: string; url: string | null; }}
- */
-function getReleaseState(tagName) {
-  const result = runCommand(
-    "gh",
-    ["release", "view", tagName, "--json", "body,url"],
-    { capture: true, allowFailure: true },
-  );
-  if (result.status !== 0) {
-    return {
-      exists: false,
-      body: "",
-      url: null,
-    };
-  }
-
-  const parsed = /** @type {{ body?: string; url?: string }} */ (JSON.parse(result.stdout ?? "{}"));
-  return {
-    exists: true,
-    body: typeof parsed.body === "string" ? parsed.body : "",
-    url: typeof parsed.url === "string" ? parsed.url : null,
-  };
-}
-
-/**
  * @param {{
  *   version: string;
  *   tagName: string;
@@ -746,15 +699,11 @@ function getReleaseState(tagName) {
  *   fixItems: string[];
  *   otherItems: string[];
  *   noteItems: string[];
- *   createReleaseIfMissing: boolean;
  *   dryRun: boolean;
  * }} params
  */
 function updateReleaseNotes(params) {
-  const releaseState = getReleaseState(params.tagName);
-  const fallbackDownloadUrl = parseWindowsDownloadUrl(releaseState.body) ?? "";
-  const finalDownloadUrl = params.downloadUrl.trim() !== "" ? params.downloadUrl : fallbackDownloadUrl;
-  const noteBody = buildReleaseNoteTemplate(finalDownloadUrl, {
+  const noteBody = buildReleaseNoteTemplate(params.downloadUrl, {
     featureItems: params.featureItems,
     fixItems: params.fixItems,
     otherItems: params.otherItems,
@@ -767,38 +716,28 @@ function updateReleaseNotes(params) {
     return;
   }
 
+  const release = /** @type {{
+   *   isDraft: boolean;
+   *   isPrerelease: boolean;
+   *   assets: { name: string }[];
+   * }} */ (runJson("gh", ["release", "view", params.tagName, "--json", "isDraft,isPrerelease,assets"]));
+  const assets = new Set(release.assets.map(({ name }) => name));
+  if (release.isDraft || release.isPrerelease ||
+      !["app.msi", "app.msi.sig", "latest.json"].every((name) => assets.has(name))) {
+    throw new Error(`Wait for Release Desktop to publish ${params.tagName} with all updater assets before editing notes.`);
+  }
+
   const tempDir = mkdtempSync(path.join(os.tmpdir(), "phase-d-release-notes-"));
   const notePath = path.join(tempDir, `v${params.version}-notes.md`);
   writeFileSync(notePath, noteBody, { encoding: "utf8" });
 
   try {
-    if (releaseState.exists) {
-      runCommand("gh", [
-        "release",
-        "edit",
-        params.tagName,
-        "--title",
-        params.title,
-        "--notes-file",
-        notePath,
-      ]);
-      return;
-    }
-
-    if (!params.createReleaseIfMissing) {
-      throw new Error(
-        `Release "${params.tagName}" does not exist. Re-run with --create-release-if-missing if you intend to create it.`,
-      );
-    }
-
     runCommand("gh", [
       "release",
-      "create",
+      "edit",
       params.tagName,
       "--title",
       params.title,
-      "--target",
-      "HEAD",
       "--notes-file",
       notePath,
     ]);
@@ -809,19 +748,16 @@ function updateReleaseNotes(params) {
 
 /**
  * @param {{
- *   explicitDownloadUrl: string | null;
- *   publicR2BaseUrl: string | null;
+ *   downloadUrl: string | null;
  *   version: string;
  * }} params
  */
-function resolveDownloadUrl(params) {
-  if (params.explicitDownloadUrl !== null) {
-    return params.explicitDownloadUrl.trim();
+function resolveDownloadUrl({ version, downloadUrl }) {
+  const expectedUrl = `${DESKTOP_RELEASE_BASE_URL}/download/v${version}/app.msi`;
+  if (downloadUrl !== null && downloadUrl.trim() !== expectedUrl) {
+    throw new Error(`--download-url must match the versioned GitHub Release asset: ${expectedUrl}`);
   }
-  if (params.publicR2BaseUrl !== null) {
-    return `${trimTrailingSlash(params.publicR2BaseUrl.trim())}/releases/${params.version}/windows-x86_64/app.msi`;
-  }
-  return "";
+  return expectedUrl;
 }
 
 /**
@@ -834,6 +770,10 @@ function printDecision(label, value) {
 
 async function main() {
   const options = parseArgs(process.argv.slice(2));
+  const downloadUrl = options.updateReleaseNotes ? resolveDownloadUrl(options) : "";
+  if (options.publicR2BaseUrl !== null || options.createReleaseIfMissing) {
+    console.log("[warning] --public-r2-base-url and --create-release-if-missing are deprecated. Release Desktop owns publication.");
+  }
   ensureTooling();
   ensureGitStatus(options.allowDirty);
 
@@ -950,12 +890,6 @@ async function main() {
   if (options.updateReleaseNotes) {
     const tagName = `v${options.version}`;
     const title = `INFINITAS Arena v${options.version}`;
-    const downloadUrl = resolveDownloadUrl({
-      explicitDownloadUrl: options.downloadUrl,
-      publicR2BaseUrl: options.publicR2BaseUrl,
-      version: options.version,
-    });
-
     updateReleaseNotes({
       version: options.version,
       tagName,
@@ -965,7 +899,6 @@ async function main() {
       fixItems: options.fixItems,
       otherItems: options.otherItems,
       noteItems: options.noteItems,
-      createReleaseIfMissing: options.createReleaseIfMissing,
       dryRun: options.dryRun,
     });
   }

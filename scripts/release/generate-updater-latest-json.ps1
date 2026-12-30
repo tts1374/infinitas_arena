@@ -6,7 +6,7 @@ param(
   [string]$Target,
 
   [Parameter(Mandatory = $true)]
-  [string]$PublicR2BaseUrl,
+  [string]$DownloadUrl,
 
   [Parameter(Mandatory = $true)]
   [string]$SignatureFile,
@@ -27,12 +27,12 @@ if ([string]::IsNullOrWhiteSpace($signature)) {
   throw "Signature file is empty: $resolvedSignatureFile"
 }
 
-$normalizedBaseUrl = $PublicR2BaseUrl.Trim().TrimEnd("/")
-if ([string]::IsNullOrWhiteSpace($normalizedBaseUrl)) {
-  throw "PublicR2BaseUrl resolved to an empty string."
+$DownloadUrl = $DownloadUrl.Trim()
+if (-not [Uri]::IsWellFormedUriString($DownloadUrl, [UriKind]::Absolute) -or
+    ([Uri]$DownloadUrl).Scheme -ne "https") {
+  throw "DownloadUrl must be an absolute HTTPS URL."
 }
 
-$downloadUrl = "$normalizedBaseUrl/releases/$Version/$Target/app.msi"
 $pubDate = [DateTimeOffset]::UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ")
 
 $latestPayload = @{
@@ -41,7 +41,7 @@ $latestPayload = @{
   pub_date = $pubDate
   platforms = @{
     $Target = @{
-      url = $downloadUrl
+      url = $DownloadUrl
       signature = $signature
     }
   }
@@ -52,9 +52,9 @@ if (-not [string]::IsNullOrWhiteSpace($resolvedOutputDirectory)) {
   New-Item -ItemType Directory -Force -Path $resolvedOutputDirectory | Out-Null
 }
 
-$json = $latestPayload | ConvertTo-Json -Depth 6
+$json = ($latestPayload | ConvertTo-Json -Depth 6).Replace("`r`n", "`n")
 $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
 [System.IO.File]::WriteAllText($OutputPath, "$json`n", $utf8NoBom)
 
 Write-Host "Generated updater latest JSON: $OutputPath"
-Write-Host "Download URL: $downloadUrl"
+Write-Host "Download URL: $DownloadUrl"

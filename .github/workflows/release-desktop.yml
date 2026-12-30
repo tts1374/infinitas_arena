@@ -2,6 +2,11 @@ name: Release Desktop
 
 on:
   workflow_dispatch:
+    inputs:
+      dry-run:
+        description: Build signed artifacts without uploading or publishing them
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -9,6 +14,9 @@ permissions:
 concurrency:
   group: release-desktop-stable
   cancel-in-progress: false
+
+env:
+  DESKTOP_RELEASE_BASE_URL: https://github.com/${{ github.repository }}/releases
 
 jobs:
   preflight_validate_full:
@@ -47,6 +55,7 @@ jobs:
 
       - name: Validate release secrets
         env:
+          DRY_RUN: ${{ inputs.dry-run }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
           CLOUDFLARE_API_TOKEN_RELEASE: ${{ secrets.CLOUDFLARE_API_TOKEN_RELEASE }}
@@ -54,18 +63,14 @@ jobs:
           PUBLIC_R2_BASE_URL: ${{ vars.PUBLIC_R2_BASE_URL }}
           CLOUDFLARE_WORKERS_SUBDOMAIN: ${{ vars.CLOUDFLARE_WORKERS_SUBDOMAIN }}
         run: |
-          $required = @{
-            TAURI_SIGNING_PRIVATE_KEY = $env:TAURI_SIGNING_PRIVATE_KEY
-            TAURI_SIGNING_PRIVATE_KEY_PASSWORD = $env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD
-            CLOUDFLARE_API_TOKEN_RELEASE = $env:CLOUDFLARE_API_TOKEN_RELEASE
-            CLOUDFLARE_ACCOUNT_ID = $env:CLOUDFLARE_ACCOUNT_ID
-            PUBLIC_R2_BASE_URL = $env:PUBLIC_R2_BASE_URL
-            CLOUDFLARE_WORKERS_SUBDOMAIN = $env:CLOUDFLARE_WORKERS_SUBDOMAIN
+          $required = @("TAURI_SIGNING_PRIVATE_KEY", "TAURI_SIGNING_PRIVATE_KEY_PASSWORD", "CLOUDFLARE_WORKERS_SUBDOMAIN")
+          if ($env:DRY_RUN -ne "true") {
+            $required += @("CLOUDFLARE_API_TOKEN_RELEASE", "CLOUDFLARE_ACCOUNT_ID", "PUBLIC_R2_BASE_URL")
           }
 
-          foreach ($entry in $required.GetEnumerator()) {
-            if ([string]::IsNullOrWhiteSpace($entry.Value)) {
-              throw "Missing required value: $($entry.Key)"
+          foreach ($name in $required) {
+            if ([string]::IsNullOrWhiteSpace([Environment]::GetEnvironmentVariable($name))) {
+              throw "Missing required value: $name"
             }
           }
 
@@ -74,281 +79,298 @@ jobs:
 
       - name: Resolve release metadata
         id: release_meta
-        env:
-          VAR_CLOUDFLARE_R2_BUCKET: ${{ vars.CLOUDFLARE_R2_BUCKET }}
         run: |
           $version = (node scripts/release/get-tauri-version.mjs | Out-String).Trim()
-          if ([string]::IsNullOrWhiteSpace($version)) {
-            throw "Version extraction returned empty output."
+          if ($LASTEXITCODE -ne 0 -or $version -cnotmatch '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$') {
+            throw "The desktop workflow requires a stable x.y.z version."
           }
 
-          $appTarget = "windows-x86_64"
-
-          $bucket = $env:VAR_CLOUDFLARE_R2_BUCKET
-          if ([string]::IsNullOrWhiteSpace($bucket)) {
-            $bucket = "infinitas-arena-updates"
-          }
-
-          $bundleDir = "apps/client/src-tauri/target/release/bundle/msi"
-          $artifactDir = Join-Path $env:RUNNER_TEMP "desktop-release\$version"
-          $r2ObjectPrefix = "releases/$version/$appTarget"
-
+          $artifactDir = Join-Path $env:RUNNER_TEMP "desktop-release/$version"
           Add-Content -Path $env:GITHUB_OUTPUT -Value "app_version=$version"
-          Add-Content -Path $env:GITHUB_OUTPUT -Value "app_target=$appTarget"
-          Add-Content -Path $env:GITHUB_OUTPUT -Value "bundle_dir=$bundleDir"
+          Add-Content -Path $env:GITHUB_OUTPUT -Value "app_target=windows-x86_64"
+          Add-Content -Path $env:GITHUB_OUTPUT -Value "bundle_dir=apps/client/src-tauri/target/release/bundle/msi"
           Add-Content -Path $env:GITHUB_OUTPUT -Value "artifact_dir=$artifactDir"
-          Add-Content -Path $env:GITHUB_OUTPUT -Value "r2_bucket=$bucket"
-          Add-Content -Path $env:GITHUB_OUTPUT -Value "r2_object_prefix=$r2ObjectPrefix"
 
       - name: Guard release version progression
+        if: ${{ !inputs.dry-run }}
         env:
-          PUBLIC_R2_BASE_URL: ${{ vars.PUBLIC_R2_BASE_URL }}
+          GH_TOKEN: ${{ github.token }}
           RELEASE_VERSION: ${{ steps.release_meta.outputs.app_version }}
         run: |
-          $publicR2BaseUrl = $env:PUBLIC_R2_BASE_URL.Trim().TrimEnd("/")
-          $releaseVersionRaw = $env:RELEASE_VERSION
-
-          if ([string]::IsNullOrWhiteSpace($releaseVersionRaw)) {
-            throw "Release version is empty."
+          $guard = @{
+            Version = $env:RELEASE_VERSION
+            Repository = $env:GITHUB_REPOSITORY
+            LatestManifestUrl = "$env:DESKTOP_RELEASE_BASE_URL/latest/download/latest.json"
           }
-
-          $latestUrl = "$publicR2BaseUrl/channels/stable/latest.json"
-          Write-Host "Checking published latest version: $latestUrl"
-
-          try {
-            $latestResponse = Invoke-WebRequest -Uri $latestUrl -UseBasicParsing -ErrorAction Stop
-          } catch {
-            throw "Failed to fetch published latest.json from $latestUrl"
-          }
-
-          if ($latestResponse.Content -is [byte[]]) {
-            $latestRaw = [System.Text.Encoding]::UTF8.GetString($latestResponse.Content)
-          } else {
-            $latestRaw = [string]$latestResponse.Content
-          }
-
-          if ([string]::IsNullOrWhiteSpace($latestRaw)) {
-            throw "Published latest.json is empty: $latestUrl"
-          }
-
-          try {
-            $latest = $latestRaw | ConvertFrom-Json
-          } catch {
-            throw "Published latest.json is not valid JSON: $latestUrl"
-          }
-
-          $publishedVersionRaw = "$($latest.version)".Trim()
-          if ([string]::IsNullOrWhiteSpace($publishedVersionRaw)) {
-            throw "Published latest.json does not include version: $latestUrl"
-          }
-
-          $normalize = {
-            param([string]$value)
-            $normalized = $value.Trim()
-            if ($normalized.StartsWith("v")) {
-              $normalized = $normalized.Substring(1)
-            }
-            return $normalized
-          }
-
-          $releaseVersion = & $normalize $releaseVersionRaw
-          $publishedVersion = & $normalize $publishedVersionRaw
-
-          $comparable = $true
-          try {
-            $releaseVersionObj = [Version]$releaseVersion
-            $publishedVersionObj = [Version]$publishedVersion
-          } catch {
-            $comparable = $false
-          }
-
-          if ($comparable) {
-            if ($releaseVersionObj -le $publishedVersionObj) {
-              throw "Release version '$releaseVersionRaw' is not newer than published latest '$publishedVersionRaw'. Auto-update requires a newer version."
-            }
-          } elseif ($releaseVersion -eq $publishedVersion) {
-            throw "Release version '$releaseVersionRaw' matches published latest '$publishedVersionRaw'. Auto-update requires a newer version."
-          }
-
-          Write-Host "Release version progression check passed. release=$releaseVersionRaw published_latest=$publishedVersionRaw"
+          ./scripts/release/guard-desktop-release-version.ps1 @guard
 
       - name: Build signed Windows updater artifacts
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          CLOUDFLARE_WORKERS_SUBDOMAIN: ${{ vars.CLOUDFLARE_WORKERS_SUBDOMAIN }}
         run: |
-          $publicR2BaseUrl = "${{ vars.PUBLIC_R2_BASE_URL }}".Trim().TrimEnd("/")
-          $workerSubdomain = "${{ vars.CLOUDFLARE_WORKERS_SUBDOMAIN }}".Trim()
-          $workerApiBaseUrl = "https://infinitas-arena.$workerSubdomain.workers.dev"
-          $updaterEndpoint = "$publicR2BaseUrl/channels/stable/latest.json"
-          $tauriConfigOverride = @{
+          $workerSubdomain = $env:CLOUDFLARE_WORKERS_SUBDOMAIN.Trim()
+          $env:VITE_WORKER_API_BASE_URL = "https://infinitas-arena.$workerSubdomain.workers.dev"
+          $env:TAURI_CONFIG = @{
             plugins = @{
               updater = @{
-                endpoints = @($updaterEndpoint)
+                endpoints = @("$env:DESKTOP_RELEASE_BASE_URL/latest/download/latest.json")
               }
             }
           } | ConvertTo-Json -Compress -Depth 8
-
-          $env:TAURI_CONFIG = $tauriConfigOverride
-          $env:VITE_WORKER_API_BASE_URL = $workerApiBaseUrl
           npm --workspace @infinitas/client run tauri:build
 
       - name: Collect and normalize updater artifacts
+        env:
+          RELEASE_VERSION: ${{ steps.release_meta.outputs.app_version }}
+          BUNDLE_DIRECTORY: ${{ steps.release_meta.outputs.bundle_dir }}
+          ARTIFACT_DIRECTORY: ${{ steps.release_meta.outputs.artifact_dir }}
         run: |
-          .\scripts\release\collect-updater-artifacts.ps1 `
-            -BundleDirectory "${{ steps.release_meta.outputs.bundle_dir }}" `
-            -Version "${{ steps.release_meta.outputs.app_version }}" `
-            -OutputDirectory "${{ steps.release_meta.outputs.artifact_dir }}"
+          $collection = @{
+            BundleDirectory = $env:BUNDLE_DIRECTORY
+            Version = $env:RELEASE_VERSION
+            OutputDirectory = $env:ARTIFACT_DIRECTORY
+          }
+          ./scripts/release/collect-updater-artifacts.ps1 @collection
+
+      - name: Generate updater latest.json
+        env:
+          RELEASE_VERSION: ${{ steps.release_meta.outputs.app_version }}
+          APP_TARGET: ${{ steps.release_meta.outputs.app_target }}
+          ARTIFACT_DIRECTORY: ${{ steps.release_meta.outputs.artifact_dir }}
+        run: |
+          $manifest = @{
+            Version = $env:RELEASE_VERSION
+            Target = $env:APP_TARGET
+            DownloadUrl = "$env:DESKTOP_RELEASE_BASE_URL/download/v$env:RELEASE_VERSION/app.msi"
+            SignatureFile = Join-Path $env:ARTIFACT_DIRECTORY "app.msi.sig"
+            OutputPath = Join-Path $env:ARTIFACT_DIRECTORY "latest.json"
+          }
+          ./scripts/release/generate-updater-latest-json.ps1 @manifest
 
       - name: Upload normalized updater artifacts
+        if: ${{ !inputs.dry-run }}
         uses: actions/upload-artifact@v7
         with:
           name: desktop-updater-${{ steps.release_meta.outputs.app_version }}
           path: ${{ steps.release_meta.outputs.artifact_dir }}
           if-no-files-found: error
-
-      - name: Upload updater artifacts to R2
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_RELEASE }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: |
-          .\scripts\release\publish-updater-artifacts.ps1 `
-            -BucketName "${{ steps.release_meta.outputs.r2_bucket }}" `
-            -ObjectPrefix "${{ steps.release_meta.outputs.r2_object_prefix }}" `
-            -ArtifactDirectory "${{ steps.release_meta.outputs.artifact_dir }}"
-
-      - name: Generate updater latest.json
-        run: |
-          .\scripts\release\generate-updater-latest-json.ps1 `
-            -Version "${{ steps.release_meta.outputs.app_version }}" `
-            -Target "${{ steps.release_meta.outputs.app_target }}" `
-            -PublicR2BaseUrl "${{ vars.PUBLIC_R2_BASE_URL }}" `
-            -SignatureFile (Join-Path "${{ steps.release_meta.outputs.artifact_dir }}" "app.msi.sig") `
-            -OutputPath (Join-Path "${{ steps.release_meta.outputs.artifact_dir }}" "latest.json") `
-            -Notes "Release notes are managed in GitHub Releases."
-
-      - name: Upload updater latest.json to R2
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_RELEASE }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: |
-          $latestPath = Join-Path "${{ steps.release_meta.outputs.artifact_dir }}" "latest.json"
-          $latestObject = "${{ steps.release_meta.outputs.r2_bucket }}/channels/stable/latest.json"
-
-          & npx wrangler r2 object put $latestObject --file $latestPath --remote
-          if ($LASTEXITCODE -ne 0) {
-            throw "Failed to upload latest.json to R2: $latestObject"
-          }
-
-      - name: Post-check published artifacts and latest
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_RELEASE }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: |
-          $verifyDir = Join-Path $env:RUNNER_TEMP "release-post-check"
-          New-Item -ItemType Directory -Force -Path $verifyDir | Out-Null
-
-          $bucket = "${{ steps.release_meta.outputs.r2_bucket }}"
-          $prefix = "${{ steps.release_meta.outputs.r2_object_prefix }}"
-          $expectedVersion = "${{ steps.release_meta.outputs.app_version }}"
-          $publicR2BaseUrl = "${{ vars.PUBLIC_R2_BASE_URL }}".Trim().TrimEnd("/")
-          $expectedDownloadUrl = "$publicR2BaseUrl/$prefix/app.msi"
-
-          $msiObject = "$bucket/$prefix/app.msi"
-          $sigObject = "$bucket/$prefix/app.msi.sig"
-          $msiPath = Join-Path $verifyDir "app.msi"
-          $sigPath = Join-Path $verifyDir "app.msi.sig"
-          $latestPath = Join-Path $verifyDir "latest.json"
-
-          & npx wrangler r2 object get $msiObject --file $msiPath --remote
-          if ($LASTEXITCODE -ne 0) {
-            throw "Failed to verify R2 object: $msiObject"
-          }
-
-          & npx wrangler r2 object get $sigObject --file $sigPath --remote
-          if ($LASTEXITCODE -ne 0) {
-            throw "Failed to verify R2 object: $sigObject"
-          }
-
-          $msiSize = (Get-Item -LiteralPath $msiPath).Length
-          $sigContent = (Get-Content -Raw -LiteralPath $sigPath).Trim()
-          if ($msiSize -le 0) {
-            throw "Verified MSI object is empty."
-          }
-          if ([string]::IsNullOrWhiteSpace($sigContent)) {
-            throw "Verified MSI signature object is empty."
-          }
-
-          $latestUrl = "$publicR2BaseUrl/channels/stable/latest.json"
-          try {
-            Invoke-WebRequest -Uri $latestUrl -OutFile $latestPath -ErrorAction Stop
-          } catch {
-            throw "Failed to download latest JSON from: $latestUrl"
-          }
-
-          $latestRaw = (Get-Content -Raw -LiteralPath $latestPath)
-          if ([string]::IsNullOrWhiteSpace($latestRaw)) {
-            throw "Downloaded latest.json is empty."
-          }
-
-          $latest = $latestRaw | ConvertFrom-Json
-
-          if ($latest.version -ne $expectedVersion) {
-            throw "latest.json version '$($latest.version)' does not match released version '$expectedVersion'."
-          }
-
-          $platformEntry = $latest.platforms.'windows-x86_64'
-          if ($null -eq $platformEntry) {
-            throw "latest.json is missing platforms.windows-x86_64."
-          }
-
-          if ($platformEntry.url -ne $expectedDownloadUrl) {
-            throw "latest.json url '$($platformEntry.url)' does not match expected '$expectedDownloadUrl'."
-          }
-
-          if ([string]::IsNullOrWhiteSpace($platformEntry.signature)) {
-            throw "latest.json platforms.windows-x86_64.signature is empty."
-          }
+          overwrite: true
 
   github_release:
+    if: ${{ !inputs.dry-run }}
     needs: release
     runs-on: ubuntu-latest
     permissions:
       contents: write
+    outputs:
+      manifest_hash: ${{ steps.public_assets.outputs.manifest_hash }}
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      RELEASE_VERSION: ${{ needs.release.outputs.app_version }}
+      APP_TARGET: ${{ needs.release.outputs.app_target }}
     steps:
-      - name: Build GitHub Release body template
-        env:
-          APP_VERSION: ${{ needs.release.outputs.app_version }}
-          APP_TARGET: ${{ needs.release.outputs.app_target }}
-          PUBLIC_R2_BASE_URL: ${{ vars.PUBLIC_R2_BASE_URL }}
-        run: |
-          download_url="${PUBLIC_R2_BASE_URL%/}/releases/${APP_VERSION}/${APP_TARGET}/app.msi"
+      - name: Check out repository
+        uses: actions/checkout@v7
 
-          cat > release-notes.md <<EOF
+      - name: Download normalized updater artifacts
+        uses: actions/download-artifact@v8
+        with:
+          name: desktop-updater-${{ needs.release.outputs.app_version }}
+          path: desktop-updater
+
+      - name: Create draft, attach all assets, and publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = "v$env:RELEASE_VERSION"
+          $title = "INFINITAS Arena $tag"
+          $files = @("app.msi", "app.msi.sig", "latest.json")
+          $paths = $files | ForEach-Object { Join-Path "desktop-updater" $_ }
+          $hashes = @{}
+          foreach ($path in $paths) {
+            if ((Get-Item -LiteralPath $path).Length -le 0) {
+              throw "Release artifact is empty: $path"
+            }
+            $hashes[$path] = (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash
+          }
+
+          $downloadUrl = "$env:DESKTOP_RELEASE_BASE_URL/download/$tag/app.msi"
+          $manifest = Get-Content -Raw -LiteralPath $paths[2] | ConvertFrom-Json
+          $signature = (Get-Content -Raw -LiteralPath $paths[1]).Trim()
+          $platform = $manifest.platforms.($env:APP_TARGET)
+          if ($manifest.version -cne $env:RELEASE_VERSION -or $platform.url -cne $downloadUrl -or
+              [string]::IsNullOrWhiteSpace($signature) -or $platform.signature -cne $signature) {
+            throw "latest.json does not match the version, download URL, or signature being published."
+          }
+
+          $runMarker = "<!-- release-desktop run $env:GITHUB_RUN_ID -->"
+          function Get-TargetRelease {
+            $filter = '.[] | select(.tag_name == "{0}")' -f $tag
+            $result = gh api --paginate "repos/$env:GITHUB_REPOSITORY/releases?per_page=100" --jq $filter
+            if ($LASTEXITCODE -ne 0) { throw "Failed to look up GitHub Release $tag." }
+            if (@($result).Count -gt 1) { throw "Found multiple releases for $tag." }
+            if ($result) { $result | ConvertFrom-Json }
+          }
+
+          function Assert-AssetMatches($asset, $path) {
+            if ($asset.state -ne "uploaded" -or $asset.digest -ne "sha256:$($hashes[$path])") {
+              throw "GitHub asset $(Split-Path -Leaf $path) does not match the staged file."
+            }
+          }
+
+          $release = Get-TargetRelease
+          if ($null -eq $release -or $release.draft) {
+            $guard = @{
+              Version = $env:RELEASE_VERSION
+              Repository = $env:GITHUB_REPOSITORY
+              LatestManifestUrl = "$env:DESKTOP_RELEASE_BASE_URL/latest/download/latest.json"
+            }
+            # Recheck on a retry of this job, which can reuse an earlier build.
+            ./scripts/release/guard-desktop-release-version.ps1 @guard
+
+            if ($null -eq $release) {
+              @"
           ## Version
-          - INFINITAS Arena v${APP_VERSION}
+          - $title
 
           ## Download URL
-          - Windows (${APP_TARGET}): ${download_url}
+          - Windows ($env:APP_TARGET): $downloadUrl
 
           ## Changes
           - Fill in the release-specific changes here.
 
-          ## Notes
-          - Desktop binaries are distributed via Cloudflare R2.
-          - GitHub Release assets are intentionally not used for binaries.
-          EOF
+          $runMarker
+          "@ | Set-Content -LiteralPath release-notes.md -Encoding utf8NoBOM
+              gh release create $tag --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --title $title --notes-file release-notes.md --draft
+              if ($LASTEXITCODE -ne 0) { throw "Failed to create draft GitHub Release $tag." }
+              $release = Get-TargetRelease
+            }
 
-      - name: Create GitHub Release
+            if (-not $release.draft -or $release.prerelease -or $release.target_commitish -cne $env:GITHUB_SHA -or
+                -not ([string]$release.body).Contains($runMarker)) {
+              throw "GitHub Release $tag is not the draft created by this workflow run."
+            }
+
+            $tagRefs = git ls-remote --tags --sort=refname origin "refs/tags/$tag" "refs/tags/$tag^{}"
+            if ($LASTEXITCODE -ne 0) { throw "Failed to resolve tag $tag." }
+            if ($tagRefs -and (($tagRefs | Select-Object -Last 1) -split '\s+')[0] -cne $env:GITHUB_SHA) {
+              throw "Tag $tag points to a different commit."
+            }
+
+            $missingPaths = foreach ($path in $paths) {
+              $name = Split-Path -Leaf $path
+              $asset = $release.assets | Where-Object { $_.name -ceq $name }
+              if ($null -eq $asset) { $path } else { Assert-AssetMatches $asset $path }
+            }
+            if ($missingPaths) {
+              gh release upload $tag @missingPaths --repo $env:GITHUB_REPOSITORY
+              if ($LASTEXITCODE -ne 0) { throw "Failed to upload all assets to draft $tag." }
+            }
+            $release = Get-TargetRelease
+            if (-not $release.draft) { throw "Release $tag changed while uploading draft assets." }
+          } else {
+            $tagCommit = gh api "repos/$env:GITHUB_REPOSITORY/commits/$tag" --jq .sha
+            if ($LASTEXITCODE -ne 0 -or $release.prerelease -or $tagCommit -cne $env:GITHUB_SHA) {
+              throw "Existing public release $tag does not match this workflow's commit."
+            }
+          }
+
+          foreach ($path in $paths) {
+            $name = Split-Path -Leaf $path
+            $asset = $release.assets | Where-Object { $_.name -ceq $name }
+            Assert-AssetMatches $asset $path
+          }
+
+          if ($release.draft) {
+            gh release edit $tag --repo $env:GITHUB_REPOSITORY --draft=false --latest
+            if ($LASTEXITCODE -ne 0) { throw "Failed to publish draft $tag." }
+          } else {
+            Write-Host "Release $tag is already public with the expected assets. Resuming post-check."
+          }
+
+      - name: Post-check published GitHub assets and latest
+        id: public_assets
         env:
           GH_TOKEN: ${{ github.token }}
-          APP_VERSION: ${{ needs.release.outputs.app_version }}
         run: |
-          tag="v${APP_VERSION}"
-          title="INFINITAS Arena v${APP_VERSION}"
+          $tag = "v$env:RELEASE_VERSION"
+          $latestTag = gh api "repos/$env:GITHUB_REPOSITORY/releases/latest" --jq .tag_name
+          if ($LASTEXITCODE -ne 0 -or $latestTag -cne $tag) {
+            throw "GitHub's latest public release is not $tag."
+          }
+          $expectedUrls = @{
+            "app.msi" = "$env:DESKTOP_RELEASE_BASE_URL/download/$tag/app.msi"
+            "app.msi.sig" = "$env:DESKTOP_RELEASE_BASE_URL/download/$tag/app.msi.sig"
+            "latest.json" = "$env:DESKTOP_RELEASE_BASE_URL/latest/download/latest.json"
+          }
+          foreach ($name in $expectedUrls.Keys) {
+            $path = Join-Path $env:RUNNER_TEMP $name
+            Invoke-WebRequest -Uri $expectedUrls[$name] -OutFile $path -MaximumRetryCount 4 -RetryIntervalSec 5 -TimeoutSec 120
+            $expectedHash = (Get-FileHash -LiteralPath "desktop-updater/$name" -Algorithm SHA256).Hash
+            if ((Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash -ne $expectedHash) {
+              throw "Public GitHub asset $name does not match the staged file."
+            }
+          }
 
-          gh release create "$tag" \
-            --repo "${GITHUB_REPOSITORY}" \
-            --target "${GITHUB_SHA}" \
-            --title "$title" \
-            --notes-file release-notes.md
+          $manifestHash = (Get-FileHash -LiteralPath "desktop-updater/latest.json" -Algorithm SHA256).Hash
+          Add-Content -Path $env:GITHUB_OUTPUT -Value "manifest_hash=$manifestHash"
+
+  r2_bridge:
+    if: ${{ !inputs.dry-run }}
+    needs: [release, github_release]
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: "22.23.4"
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Sync latest.json to R2 and post-check the bridge
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_VERSION: ${{ needs.release.outputs.app_version }}
+          MANIFEST_HASH: ${{ needs.github_release.outputs.manifest_hash }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_RELEASE }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_R2_BUCKET: ${{ vars.CLOUDFLARE_R2_BUCKET }}
+          PUBLIC_R2_BASE_URL: ${{ vars.PUBLIC_R2_BASE_URL }}
+        run: |
+          $tag = "v$env:RELEASE_VERSION"
+          $latestTag = gh api "repos/$env:GITHUB_REPOSITORY/releases/latest" --jq .tag_name
+          if ($LASTEXITCODE -ne 0 -or $latestTag -cne $tag) {
+            throw "GitHub's latest public release changed. Refusing to write an older manifest to R2."
+          }
+          $latestPath = Join-Path $env:RUNNER_TEMP "latest.json"
+          Invoke-WebRequest -Uri "$env:DESKTOP_RELEASE_BASE_URL/latest/download/latest.json" -OutFile $latestPath -TimeoutSec 30
+          if ((Get-FileHash -LiteralPath $latestPath -Algorithm SHA256).Hash -ne $env:MANIFEST_HASH) {
+            throw "The GitHub manifest differs from the one verified by the public GitHub post-check."
+          }
+
+          $bucket = $env:CLOUDFLARE_R2_BUCKET
+          if ([string]::IsNullOrWhiteSpace($bucket)) {
+            $bucket = "infinitas-arena-updates"
+          }
+          $objectKey = "channels/stable/latest.json"
+          npx wrangler r2 object put "$bucket/$objectKey" --file $latestPath --content-type application/json --cache-control no-cache --remote
+          if ($LASTEXITCODE -ne 0) { throw "Failed to sync $objectKey to R2." }
+
+          $publicR2BaseUrl = $env:PUBLIC_R2_BASE_URL.Trim().TrimEnd("/")
+          $verifyPath = Join-Path $env:RUNNER_TEMP "r2-latest.json"
+          Invoke-WebRequest -Uri "$publicR2BaseUrl/$objectKey" -OutFile $verifyPath -MaximumRetryCount 4 -RetryIntervalSec 5 -TimeoutSec 30
+          if ((Get-FileHash -LiteralPath $verifyPath -Algorithm SHA256).Hash -ne $env:MANIFEST_HASH) {
+            throw "The public R2 bridge manifest does not match the verified GitHub manifest."
+          }
