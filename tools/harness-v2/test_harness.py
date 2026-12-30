@@ -356,14 +356,15 @@ class IsolationTests(unittest.TestCase):
         source = root / "source"
         source.mkdir()
         for rel in ("AGENTS.md", "apps/client/AGENTS.md", "apps/worker/AGENTS.md", "packages/shared/AGENTS.md",
-                    "apps/web/AGENTS.md", "apps/update-worker/AGENTS.md", "apps/future/deep/AGENTS.override.md",
+                    "apps/web/AGENTS.md", "apps/future/deep/AGENTS.override.md",
                     "WORKFLOW.md", "QUALITY.md"):
             target = source / rel
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_text("Legacy fixture requires WORKFLOW.md and QUALITY.md\n", encoding="utf-8")
         product_files = ["docs/design/01_fsm.md", "docs/design/02_ws_protocol.md", "docs/design/03_data_model.md",
                          "docs/design/05_screen_list.md", "docs/design/06_source_io_spec.md", "docs/design/07_constants.md",
-                         "docs/design/08_repo_structure.md", "packages/shared/src/enums/room.ts", "packages/shared/src/ws/server.ts",
+                         "docs/design/08_repo_structure.md", "docs/design/10_regression_guard_addendum.md",
+                         "packages/shared/src/enums/room.ts", "packages/shared/src/ws/server.ts",
                          "docs/harness-v2/requirements.md"]
         for rel in product_files:
             target = source / rel
@@ -432,12 +433,20 @@ class IsolationTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="harness-v2-norm-test-") as tmp:
             trial = self.fixture_export(Path(tmp))
             command = ["node", "scripts/check-design-contracts.mjs"]
-            for rel in ("AGENTS.md", "docs/harness-v2/requirements.md", "docs/design/06_source_io_spec.md", ".harness-v2.json"):
+            for rel in ("AGENTS.md", "docs/harness-v2/requirements.md", "docs/design/06_source_io_spec.md",
+                        "docs/design/10_regression_guard_addendum.md", ".harness-v2.json"):
                 target = trial / rel
                 before = target.read_bytes()
                 target.unlink()
                 self.assertNotEqual(subprocess.run(command, cwd=trial, capture_output=True).returncode, 0)
                 target.write_bytes(before)
+            source_contract = trial / "docs/design/10_regression_guard_addendum.md"
+            before = source_contract.read_bytes()
+            source_contract.write_bytes(before.replace(b"- `reflux`", b"- `REMOVED_FOR_REGRESSION`"))
+            process = subprocess.run(command, cwd=trial, capture_output=True)
+            self.assertNotEqual(process.returncode, 0)
+            self.assertIn(b'docs/design/10_regression_guard_addendum.md: missing "- `reflux`"', process.stderr)
+            source_contract.write_bytes(before)
             guard = trial / ".harness-v2-legacy/check-design-contracts.mjs"
             guard.write_bytes(guard.read_bytes() + b"\n// unsupported new guard\n")
             process = subprocess.run(command, cwd=trial, capture_output=True)

@@ -47,13 +47,9 @@ Notes:
 - [x] リリース手順書がある
   - 最低限必要: Worker デプロイ手順、client 配布手順、ロールバック手順
   - 現状メモ: `apps/worker/README.md` に LOBBY Worker deploy 手順、下記 §4.1 に desktop release 手順がある
-- [x] バージョン表記が揃っている
-  - 確認対象:
-  - `package.json`
-  - `apps/client/package.json`
-  - `apps/client/src-tauri/tauri.conf.json`
-  - `apps/client/src-tauri/Cargo.toml`
-  - 現状メモ: root / client / worker / update-worker / shared / Tauri / Cargo の version を `1.0.1` に統一済み
+- [ ] `npm run version:bump -- <version> --dry-run` で同期対象の変更が不要と表示される
+  - `package.json`、`apps/client/package.json`、`apps/worker/package.json`、`packages/shared/package.json`
+  - `apps/client/src-tauri/tauri.conf.json`、`apps/client/src-tauri/Cargo.toml`
 
 ---
 
@@ -195,7 +191,7 @@ Smoke check: /api/charts?play_style=SP&level_filter=ANY
 - [ ] [新クライアントの更新先](https://github.com/tts1374/infinitas_arena/releases/latest/download/latest.json) と旧クライアント向け R2 `channels/stable/latest.json` が同一で、R2 の post-check が成功した
 - [ ] v2.0.0 / v2.0.1 から R2 経由で今回の版へ更新できる。今回の版では GitHub の更新先を使う
 
-`Release Desktop` は GitHub の公開確認後にだけ R2 に `channels/stable/latest.json` を同期します。R2 の書き込みは Wrangler v4 の `--remote` で行います。新しい MSI と署名は GitHub Releases Assets で配布します。`contents: write` は `github_release` ジョブで組み込みの `github.token` に付与されます。
+`Release Desktop` は GitHub の公開確認後にだけ R2 に `channels/stable/latest.json` を同期します。自動更新用のメタデータは GitHub Releases と R2 の静的な `latest.json` で配布します。R2 の書き込みは Wrangler v4 の `--remote` で行います。新しい MSI と署名は GitHub Releases Assets で配布します。`contents: write` は `github_release` ジョブで組み込みの `github.token` に付与されます。
 
 公開または R2 同期で失敗した場合は、同じ実行の **Re-run failed jobs** で再試行します。同じ実行のドラフトに添付済みの成果物は照合して再利用します。公開済みなら同じコミットと成果物の一致を確認して post-check から再開します。ドラフトの成果物が一致しない場合や別の実行のドラフトがある場合は停止するため、そのドラフトと対象コミットを確認してください。再試行中に新しい版が最新になっていれば、古いマニフェストの R2 書き込みは停止します。
 
@@ -369,7 +365,6 @@ Reason:
 - `npx wrangler deploy --dry-run` (`apps/worker`): 成功
 - `npm run test:client-stats`: 成功
 - `npm run test:worker`: 成功
-- `npm --workspace @infinitas/update-worker run build`: 成功
 
 2026-03-09 時点で未整備または要補強の項目:
 

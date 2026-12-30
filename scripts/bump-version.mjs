@@ -12,7 +12,6 @@ const VERSION_TARGETS = [
   { filePath: "packages/shared/package.json", kind: "json", label: "version field" },
   { filePath: "apps/client/package.json", kind: "json", label: "version field" },
   { filePath: "apps/worker/package.json", kind: "json", label: "version field" },
-  { filePath: "apps/update-worker/package.json", kind: "json", label: "version field" },
   { filePath: "apps/client/src-tauri/tauri.conf.json", kind: "json", label: "version field" },
   {
     filePath: "apps/client/src-tauri/Cargo.toml",
