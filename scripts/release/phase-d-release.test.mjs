@@ -74,7 +74,7 @@ function setup(t, { mixed = false } = {}) {
     version: "2.0.0",
     scripts: { "version:bump": "node scripts/bump-version.mjs" },
   }, null, 2) + "\n");
-  for (const name of ["packages/shared", "apps/client", "apps/worker", "apps/update-worker"]) {
+  for (const name of ["packages/shared", "apps/client", "apps/worker"]) {
     write(`${name}/package.json`, '{\n  "version": "2.0.0"\n}\n');
   }
   write("apps/web/index.html", "<!doctype html>\n");

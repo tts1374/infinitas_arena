@@ -34,12 +34,12 @@ try {
   }
   if (products !== 10) throw new Error("product assertion coverage drift");
 
-  // Replace only the legacy governance checks; retain their source-I/O intent.
+  // Validate source I/O and persisted source IDs in their current specs.
   includes("AGENTS.md", "docs/harness-v2/requirements.md");
   includes("docs/harness-v2/requirements.md", "../design/10_regression_guard_addendum.md");
   includes("docs/harness-v2/requirements.md", "Q09");
   includes("docs/design/06_source_io_spec.md", "daken_counter_v3");
-  includes("docs/design/06_source_io_spec.md", "reflux");
+  includes("docs/design/10_regression_guard_addendum.md", "- `reflux`");
 
   const screen = read("docs/design/05_screen_list.md");
   if ((screen.split(/\r?\n/, 1)[0] ?? "").startsWith("```")) {
