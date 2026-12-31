@@ -174,7 +174,7 @@ export function GamepadSettings({ settings, onChange }: Props) {
     : "コントローラを選ぶと、ボタンの割り当てと入力テストができます。";
 
   return (
-    <section aria-labelledby="settings-gamepad-heading" className={`@container max-w-2xl rounded-2xl border bg-slate-950/35 p-4 text-slate-100 sm:p-5 ${enabled ? "border-sky-400/30" : "border-white/10"}`}>
+    <section aria-labelledby="settings-gamepad-heading" className={`@container rounded-2xl border bg-slate-950/35 p-4 text-slate-100 sm:p-5 ${enabled ? "border-sky-400/30" : "border-white/10"}`}>
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
