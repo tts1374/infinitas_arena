@@ -4,6 +4,10 @@ import { Window } from "happy-dom";
 import { act, StrictMode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { SongPack } from "@infinitas/shared";
+import { emit } from "@tauri-apps/api/event";
+import { mockIPC } from "@tauri-apps/api/mocks";
+import type { GamepadDevice, GamepadInput, GamepadSnapshot } from "../features/gamepad/gamepad-bridge";
+import { DEFAULT_GAMEPAD_BINDINGS } from "../features/gamepad/gamepad-settings-model";
 import { buildScopedStorageKey } from "../runtime/runtime-config";
 import { settingsStore, type ClientSettings } from "../stores/settings-store";
 import { sourceStore } from "../stores/source-store";
@@ -166,6 +170,100 @@ async function mountSettings(t: TestContext, overrides: Partial<ClientSettings> 
   await act(async () => showSettings());
   return { assertSaved, browser, button, changeInput, container, fixture, input, showLobby, showSettings, unmount };
 }
+
+test("ゲームパッドは初期状態で見出しだけを表示し、ブラウザでは案内を表示する", async t => {
+  const page = await mountSettings(t);
+  const toggle = page.container.querySelector<HTMLButtonElement>('[role="switch"][aria-label="ゲームパッド操作を有効化"]');
+  assert.ok(toggle);
+  const card = toggle.closest("section");
+  assert.ok(card);
+  assert.equal(toggle.getAttribute("aria-checked"), "false");
+  assert.doesNotMatch(card.textContent ?? "", /使用するコントローラ|入力テスト/);
+  await act(async () => { toggle.click(); });
+  assert.match(card.textContent ?? "", /デスクトップアプリの設定でコントローラを選んでください/);
+  assert.equal(card.querySelector("select")?.disabled, true);
+  page.assertSaved({ gamepadEnabled: true });
+  assert.match(page.container.querySelector('[aria-live="polite"]')?.textContent ?? "", /保存しました/);
+  await act(async () => { toggle.click(); });
+  page.assertSaved({ gamepadEnabled: false });
+  assert.equal(toggle.getAttribute("aria-checked"), "false");
+});
+
+test("設定画面で指定パッドの入力をテストし、十字キーを拒否し、重複する割り当てを保存する", async t => {
+  const page = await mountSettings(t, {
+    gamepadDeviceId: "xbox",
+    gamepadDeviceName: "Xbox Wireless Controller",
+  });
+  const xbox = {
+    id: "xbox", name: "Xbox Wireless Controller", vendorId: 0x045e, productId: null,
+    connection: "usb", faceLabels: ["A ボタン", "B ボタン", "X ボタン", "Y ボタン"], iidxCandidate: false,
+  } satisfies GamepadDevice;
+  const dedicated = { ...xbox, id: "dedicated", name: "PHOENIXWAN", iidxCandidate: true } satisfies GamepadDevice;
+  const connected = {
+    revision: 1, devices: [xbox, dedicated], requestedDeviceId: xbox.id, selectedDeviceId: xbox.id, failed: false,
+  } satisfies GamepadSnapshot;
+  let listed: GamepadSnapshot = connected;
+  let scans = 0;
+  mockIPC(command => {
+    if (command === "list_gamepads") {
+      scans += 1;
+      return listed;
+    }
+    return null;
+  }, { shouldMockEvents: true });
+  const toggle = page.container.querySelector<HTMLButtonElement>('[role="switch"][aria-label="ゲームパッド操作を有効化"]');
+  assert.ok(toggle);
+  const card = toggle.closest("section");
+  assert.ok(card);
+  // Wait for the dynamic Tauri event registration as well as the React commit.
+  await act(async () => { toggle.click(); });
+  await act(async () => { await import("@tauri-apps/api/core"); });
+  assert.match(card.textContent ?? "", /接続済み/);
+
+  const raw = (deviceId: string, button: Extract<GamepadInput, { kind: "raw" }>["button"]) =>
+    act(async () => { await emit<GamepadInput>("gamepad://input", { kind: "raw", deviceId, button }); });
+  await raw(dedicated.id, { code: "south", label: "A ボタン", direction: null });
+  assert.doesNotMatch(card.textContent ?? "", /入力検知/);
+  await raw(xbox.id, { code: "south", label: "A ボタン", direction: null });
+  assert.match(card.textContent ?? "", /入力検知 「決定（A ボタン）」/);
+  await act(async () => { t.mock.timers.tick(1500); });
+  assert.doesNotMatch(card.textContent ?? "", /入力検知/);
+
+  const confirm = () => card.querySelector<HTMLButtonElement>('[aria-label="決定のボタンを割り当て"]');
+  await act(async () => { confirm()?.click(); });
+  assert.match(card.textContent ?? "", /入力待機中/);
+  await raw(xbox.id, { code: "dpadUp", label: "十字キー ↑", direction: "up" });
+  assert.match(card.querySelector('[role="alert"]')?.textContent ?? "", /十字キーは移動専用です/);
+  await raw(xbox.id, { code: "east", label: "B ボタン", direction: null });
+  assert.doesNotMatch(card.textContent ?? "", /入力待機中|十字キーは移動専用です/);
+  page.assertSaved({
+    gamepadEnabled: true,
+    gamepadBindings: {
+      ...DEFAULT_GAMEPAD_BINDINGS,
+      confirm: DEFAULT_GAMEPAD_BINDINGS.cancel,
+      cancel: DEFAULT_GAMEPAD_BINDINGS.confirm,
+    },
+  });
+  await act(async () => { page.button("初期値に戻す").click(); });
+  page.assertSaved({ gamepadBindings: DEFAULT_GAMEPAD_BINDINGS });
+
+  listed = { ...connected, revision: 2, devices: [dedicated], selectedDeviceId: null };
+  await act(async () => { await emit("gamepad://devices", listed); });
+  assert.match(card.textContent ?? "", /前回選んだ「Xbox Wireless Controller」は現在未接続/);
+  assert.equal(confirm()?.disabled, true);
+  await act(async () => { page.button("再読込").click(); });
+  assert.ok(scans >= 2);
+  const select = card.querySelector("select");
+  assert.ok(select);
+  const option = select.querySelector<HTMLOptionElement>('option[value="dedicated"]');
+  assert.match(option?.textContent ?? "", /非推奨・専コン候補/);
+  assert.equal(option?.disabled, false);
+  await act(async () => {
+    select.value = dedicated.id;
+    select.dispatchEvent(new page.browser.Event("change", { bubbles: true }) as unknown as Event);
+  });
+  page.assertSaved({ gamepadDeviceId: dedicated.id, gamepadDeviceName: dedicated.name });
+});
 
 test("各パック操作と解禁曲トグルはデバウンスを待たず保存され、直後に離脱しても反映される", async (t) => {
   const page = await mountSettings(t);

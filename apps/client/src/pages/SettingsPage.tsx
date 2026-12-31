@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { OverlaySettings } from "../features/overlay/OverlayControls";
+import { GamepadSettings } from "../features/gamepad/GamepadSettings";
 import {
   AlertTriangle,
   ChevronDown,
@@ -524,7 +525,7 @@ export function SettingsPage({ roomJoined, focusSongUnlocks = false, focusObsOve
         <CollapsibleSettingsSection
           sectionKey="basic"
           title="基本設定"
-          description="DJ NAME・連携ツール"
+          description="DJ NAME・連携ツール・ゲームパッド操作・OBS オーバーレイ"
           icon={<User size={18} />}
           isOpen={openSections.basic}
           onToggle={toggleSection}
@@ -640,6 +641,10 @@ export function SettingsPage({ roomJoined, focusSongUnlocks = false, focusObsOve
             </details>
           </div>
 
+            <GamepadSettings settings={draft} onChange={update => {
+              settingsStore.updateGamepad(update);
+              performAutosave();
+            }} />
             <OverlaySettings
               enabled={draft.obsOverlayEnabled === true}
               layout={draft.obsOverlayLayout ?? "panel"}

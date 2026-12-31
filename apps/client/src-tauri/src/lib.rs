@@ -1,5 +1,6 @@
 mod commands;
 mod daken_api;
+mod gamepad;
 mod models;
 mod overlay;
 use tauri::Manager;
@@ -38,6 +39,7 @@ pub fn run() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|_app| {
             _app.manage(daken_api::DakenApiClientManager::new(_app.handle().clone()));
+            _app.manage(gamepad::GamepadManager::new(_app.handle().clone()));
             _app.manage(overlay::OverlayService::new(overlay::OverlayAssets::load(_app)));
             #[cfg(any(target_os = "linux", all(debug_assertions, windows)))]
             {
@@ -75,6 +77,8 @@ pub fn run() {
             overlay_set_enabled,
             overlay_update_snapshot,
             daken_api::configure_daken_api,
+            gamepad::list_gamepads,
+            gamepad::configure_gamepad,
             save_local_result_json,
             save_event_result_json,
             show_match_history_window,

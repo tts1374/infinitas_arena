@@ -1,4 +1,5 @@
 import { SOURCE_OPTIONS } from "@infinitas/shared";
+import { normalizeGamepadSettings, type GamepadSettingsValues } from "../features/gamepad/gamepad-settings-model";
 import type { OverlayLayout } from "../features/overlay/overlay-layout";
 import { runtimeConfig } from "../runtime/runtime-config";
 import { readJsonResult, writeJson, type JsonWriteResult } from "../services/local-storage";
@@ -13,7 +14,7 @@ export const DAKEN_COUNTER_V3_DEFAULT_PORT = 8769;
 const LEGACY_DAKEN_COUNTER_V3_DEFAULT_PORT = 8767;
 const [ACTIVE_SOURCE] = SOURCE_OPTIONS;
 
-export interface ClientSettings {
+export interface ClientSettings extends GamepadSettingsValues {
   apiBaseUrl: string;
   playerId: string;
   displayName: string;
@@ -40,7 +41,7 @@ export interface SettingsStoreState {
 
 type UnsavedSettingsInput = Partial<Pick<ClientSettings, "displayName" | "dakenCounterV3Port">>;
 
-interface PartialClientSettings {
+interface PartialClientSettings extends Partial<Record<keyof GamepadSettingsValues, unknown>> {
   apiBaseUrl?: string;
   playerId?: string;
   displayName?: string;
@@ -139,6 +140,7 @@ function createDefaultSettings(): ClientSettings {
     djpUnlockEnabled: false,
     allowLeggendaria: false,
     ownedPackIds: [],
+    ...normalizeGamepadSettings(null),
   };
 }
 
@@ -161,6 +163,7 @@ function normalizeSettings(rawSettings: PartialClientSettings | null): ClientSet
     ownedPackIds,
     obsOverlayEnabled: rawSettings?.obsOverlayEnabled === true,
     obsOverlayLayout: rawSettings?.obsOverlayLayout === "board" ? "board" : "panel",
+    ...normalizeGamepadSettings(rawSettings),
   };
 }
 
@@ -265,6 +268,13 @@ export const settingsStore = {
         ...state.draft,
         [key]: value,
       }),
+      statusMessage: null,
+    }));
+  },
+  updateGamepad(update: Partial<GamepadSettingsValues>): void {
+    internalStore.setState((state) => ({
+      ...state,
+      draft: { ...state.draft, ...update },
       statusMessage: null,
     }));
   },
