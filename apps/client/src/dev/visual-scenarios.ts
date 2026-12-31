@@ -11,6 +11,7 @@ import type {
 import type { RoomConnectionStatus, RoomDialogState } from "../stores/room-store";
 import type { ClientSettings } from "../stores/settings-store";
 import type { MatchHistoryDocument } from "../services/match-history-overlay";
+import { normalizeGamepadSettings } from "../features/gamepad/gamepad-settings-model";
 
 type VisualScenarioId =
   | "bpl-lobby"
@@ -83,6 +84,7 @@ const BASE_SETTINGS: Omit<ClientSettings, "playerId" | "displayName" | "source" 
   djpUnlockEnabled: false,
   allowLeggendaria: false,
   ownedPackIds: [],
+  ...normalizeGamepadSettings(null),
 };
 
 export const MATCH_HISTORY_WINDOW_VISUAL_FIXTURE = {

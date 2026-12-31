@@ -12,6 +12,7 @@ import { isLocalSongUnlockUnset } from "../features/room/song-unlock-summary";
 import { LobbyPage } from "../pages/LobbyPage";
 import { RoomPage } from "../pages/RoomPage";
 import { SettingsPage } from "../pages/SettingsPage";
+import { useGamepadConfiguration } from "../features/gamepad/gamepad-bridge";
 import { StatsPage } from "../pages/StatsPage";
 import { EventHistoryPage } from "../pages/EventHistoryPage";
 import { EventRoomPage } from "../pages/EventRoomPage";
@@ -86,6 +87,7 @@ export function App() {
   const creatingEventRef = useRef(false);
   const e2eEventViewOpenedRef = useRef(false);
   const [activeView, setActiveView] = useState<AppView>("lobby");
+  useGamepadConfiguration(activeView === "settings");
   const [focusSongUnlocks, setFocusSongUnlocks] = useState(false);
   const [focusObsOverlay, setFocusObsOverlay] = useState(false);
   const activeViewRef = useRef<AppView>(activeView);
