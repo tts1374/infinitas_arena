@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { cancelMatchmakingQueueTicket, createEventRoom, getCapabilities, getMatchmakingWaitingCount, HostEventCapabilitiesTracker, listLobby, supportsHostEventCreation, supportsHostEvents, WorkerApiError } from "./worker-api-client";
+import { cancelMatchmakingQueueTicket, createEventRoom, getCapabilities, getMatchmakingWaitingCount, HostEventCapabilitiesTracker, listLobby, listRoomCharts, supportsHostEventCreation, supportsHostEvents, WorkerApiError } from "./worker-api-client";
 
 test("host events are enabled only for protocol 2 and a legacy 404 remains usable for normal rooms", async () => {
   const originalFetch = globalThis.fetch;
@@ -137,6 +137,31 @@ test("requestJson omits content-type on bodyless GET/DELETE and sets it on JSON 
       { method: "DELETE", contentType: null },
       { method: "POST", contentType: "application/json; charset=utf-8" },
     ]);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("listRoomCharts forwards AbortSignal to fetch", async () => {
+  const originalFetch = globalThis.fetch;
+  let capturedSignal: AbortSignal | null | undefined;
+  globalThis.fetch = (async (_input: URL | RequestInfo, init?: RequestInit) => {
+    capturedSignal = init?.signal;
+    return new Response(JSON.stringify({ charts: [], next_cursor: null }), {
+      status: 200,
+      headers: { "content-type": "application/json; charset=utf-8" },
+    });
+  }) as typeof fetch;
+
+  try {
+    const controller = new AbortController();
+    await listRoomCharts(
+      "https://example.com",
+      "room-1",
+      { play_style: "SP", level_filter: "ANY", keyword: "test" },
+      controller.signal,
+    );
+    assert.equal(capturedSignal, controller.signal);
   } finally {
     globalThis.fetch = originalFetch;
   }

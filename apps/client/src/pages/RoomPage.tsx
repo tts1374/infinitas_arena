@@ -23,7 +23,7 @@ import {
   ShieldAlert,
   Volume2,
 } from "lucide-react";
-import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { DebugInjectionPanel } from "../components/DebugInjectionPanel";
 import { QuickChat } from "../components/QuickChat";
 import {
@@ -52,7 +52,7 @@ import {
 } from "../features/room/room-page-compose";
 import { getServerTimeCorrectedNowMs, resolvePlayingRoundPresentation } from "../features/room/round-phase";
 import { getAuthoritativePickingCountdownSeconds } from "../features/room/picking-countdown";
-import { useChartSearch } from "../features/room/chart-search";
+import { useChartSearch, useDebouncedSearchKeyword } from "../features/room/chart-search";
 import {
   getVisibleQuickChatBubbles,
   readQuickChatMessages,
@@ -754,7 +754,7 @@ export function RoomPage() {
   const [chartLevel, setChartLevel] = useState("");
   const [chartKeyword, setChartKeyword] = useState("");
   const [selectedVersion, setSelectedVersion] = useState<string | null>(null);
-  const deferredChartKeyword = useDeferredValue(chartKeyword);
+  const debouncedChartKeyword = useDebouncedSearchKeyword(chartKeyword);
   const [clockNowMs, setClockNowMs] = useState(() => Date.now());
   const correctedClockNowMs = getServerTimeCorrectedNowMs(clockNowMs, serverTimeOffsetMs);
   const roomIdCopy = useClipboardFeedback();
@@ -805,7 +805,7 @@ export function RoomPage() {
     const level = chartLevel === "" ? undefined : Number(chartLevel);
     if (level !== undefined && (!Number.isInteger(level) || level < 1 || level > 12)) return null;
     const version = selectedVersion ? resolveSongVersionDbValue(selectedVersion) : null;
-    const keyword = deferredChartKeyword.trim();
+    const keyword = debouncedChartKeyword.trim();
     return {
       play_style: chartPlayStyle,
       level_filter: chartLevelFilter,
@@ -814,10 +814,10 @@ export function RoomPage() {
       ...(version === null ? {} : { version }),
       ...(keyword === "" ? {} : { keyword }),
     };
-  }, [chartPlayStyle, chartLevelFilter, chartDifficulty, chartLevel, deferredChartKeyword, selectedVersion]);
-  const requestChartPage = useCallback(async (roomId: string, query: ChartSearchQuery) => (
+  }, [chartPlayStyle, chartLevelFilter, chartDifficulty, chartLevel, debouncedChartKeyword, selectedVersion]);
+  const requestChartPage = useCallback(async (roomId: string, query: ChartSearchQuery, signal?: AbortSignal) => (
     runtimeConfig.mockScenarioId === null
-      ? listRoomCharts(savedSettings.apiBaseUrl, roomId, query)
+      ? listRoomCharts(savedSettings.apiBaseUrl, roomId, query, signal)
       : listVisualScenarioCharts(runtimeConfig.mockScenarioId, query)
   ), [savedSettings.apiBaseUrl]);
   const { reader: chartReader, results: chartSearch } = useChartSearch(

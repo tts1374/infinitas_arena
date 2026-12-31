@@ -4,7 +4,7 @@ import { Search } from "lucide-react";
 import { SongSearchModalView, resolveSongVersionDbValue } from "../../components/SongSearchModalView";
 import { listRoomCharts } from "../../services/worker-api-client";
 import { getDifficultyFromShortLabel, getDifficultyShortLabel } from "../room/presentation-shared";
-import { useChartSearch } from "../room/chart-search";
+import { useChartSearch, useDebouncedSearchKeyword } from "../room/chart-search";
 import { eventChartSearchMessage } from "./event-presentation";
 
 export function EventChartPicker({ apiBaseUrl, roomId, playStyle, enabled, selected, onSelect }: {
@@ -17,6 +17,7 @@ export function EventChartPicker({ apiBaseUrl, roomId, playStyle, enabled, selec
 }) {
   const [open, setOpen] = useState(true);
   const [search, setSearch] = useState("");
+  const debouncedSearch = useDebouncedSearchKeyword(search);
   const [difficulty, setDifficulty] = useState<string | null>(null);
   const [level, setLevel] = useState<number | null>(null);
   const [version, setVersion] = useState<string | null>(null);
@@ -24,11 +25,11 @@ export function EventChartPicker({ apiBaseUrl, roomId, playStyle, enabled, selec
   const closePicker = useCallback(() => { setOpen(false); openButton.current?.focus(); }, []);
   const query: ChartSearchQuery = useMemo(() => {
     const chartDifficulty = getDifficultyFromShortLabel(difficulty);
-    return { play_style: playStyle, level_filter: "ANY", keyword: search, ...(chartDifficulty ? { difficulty: chartDifficulty } : {}), ...(level === null ? {} : { level }), ...(version === null ? {} : { version: resolveSongVersionDbValue(version) ?? version }) };
-  }, [playStyle, search, difficulty, level, version]);
-  const request = useCallback((room: string, params: ChartSearchQuery) => listRoomCharts(apiBaseUrl, room, params), [apiBaseUrl]);
+    return { play_style: playStyle, level_filter: "ANY", keyword: debouncedSearch, ...(chartDifficulty ? { difficulty: chartDifficulty } : {}), ...(level === null ? {} : { level }), ...(version === null ? {} : { version: resolveSongVersionDbValue(version) ?? version }) };
+  }, [playStyle, debouncedSearch, difficulty, level, version]);
+  const request = useCallback((room: string, params: ChartSearchQuery, signal?: AbortSignal) => listRoomCharts(apiBaseUrl, room, params, signal), [apiBaseUrl]);
   const { reader, results } = useChartSearch(request, roomId, query);
-  const status = results.error ? null : eventChartSearchMessage(results.loading && results.charts.length === 0 ? "LOADING" : "READY", search, results.charts.length);
+  const status = results.error ? null : eventChartSearchMessage(results.loading && results.charts.length === 0 ? "LOADING" : "READY", debouncedSearch, results.charts.length);
   function changeFilter(change: () => void) { onSelect(null); change(); }
   return <>
     <button ref={openButton} type="button" disabled={!enabled} onClick={() => setOpen(true)} className="inline-flex min-h-9 shrink-0 items-center justify-center gap-1.5 self-start rounded-[9px] border border-cyan-400/30 bg-cyan-400/10 px-3 text-xs font-extrabold text-cyan-100 hover:bg-cyan-400/20 disabled:cursor-not-allowed disabled:opacity-40 sm:self-center"><Search size={15} aria-hidden="true" />{selected ? "別の譜面を選ぶ" : "曲を選ぶ"}</button>

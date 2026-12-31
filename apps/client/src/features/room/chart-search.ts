@@ -1,6 +1,8 @@
 import { CHART_SEARCH_PAGE_SIZE, type ChartSearchEntry, type ChartSearchQuery, type ChartSearchResponse } from "@infinitas/shared";
 import { useEffect, useMemo, useState } from "react";
 
+export const CHART_SEARCH_DEBOUNCE_MS = 200;
+
 export interface ChartSearchState {
   charts: ChartSearchEntry[];
   nextCursor: string | null;
@@ -9,10 +11,25 @@ export interface ChartSearchState {
   error: boolean;
 }
 
-type ChartSearchRequest = (roomId: string, query: ChartSearchQuery) => Promise<ChartSearchResponse>;
+type ChartSearchRequest = (roomId: string, query: ChartSearchQuery, signal?: AbortSignal) => Promise<ChartSearchResponse>;
 
 const emptyResults: ChartSearchState = { charts: [], nextCursor: null, loading: false, error: false };
 const loadingResults: ChartSearchState = { ...emptyResults, loading: true };
+
+/** Debounces non-empty chart search keywords while applying clears immediately. */
+export function useDebouncedSearchKeyword(keyword: string, delayMs = CHART_SEARCH_DEBOUNCE_MS): string {
+  const [debounced, setDebounced] = useState(keyword);
+  const isCleared = keyword.trim() === "";
+  useEffect(() => {
+    if (isCleared) {
+      setDebounced("");
+      return;
+    }
+    const timer = setTimeout(() => setDebounced(keyword), delayMs);
+    return () => clearTimeout(timer);
+  }, [keyword, delayMs, isCleared]);
+  return isCleared ? "" : debounced;
+}
 
 /** Owns one room/query generation; obsolete responses never replace its candidates. */
 export function createChartSearch(request: ChartSearchRequest, changed: (state: ChartSearchState) => void) {
@@ -21,16 +38,28 @@ export function createChartSearch(request: ChartSearchRequest, changed: (state: 
   let roomId = "";
   let query: ChartSearchQuery;
   let failedCursor: string | null = null;
+  let activeController: AbortController | null = null;
   let state = emptyResults;
   const publish = (next: ChartSearchState) => { state = next; changed(next); };
+  const abortActive = () => {
+    activeController?.abort();
+    activeController = null;
+  };
   async function load(cursor: string | null) {
     if (disposed || state.loading) return;
     const current = generation;
+    const controller = new AbortController();
+    activeController = controller;
     failedCursor = cursor;
     publish({ ...state, loading: true, error: false });
     try {
-      const response = await request(roomId, { ...query, limit: CHART_SEARCH_PAGE_SIZE, ...(cursor === null ? {} : { cursor }) });
-      if (current !== generation) return;
+      const response = await request(
+        roomId,
+        { ...query, limit: CHART_SEARCH_PAGE_SIZE, ...(cursor === null ? {} : { cursor }) },
+        controller.signal,
+      );
+      if (activeController === controller) activeController = null;
+      if (current !== generation || controller.signal.aborted) return;
       const charts = cursor === null ? response.charts : [...state.charts, ...response.charts];
       publish({
         charts: [...new Map(charts.map(chart => [chart.chart_key, chart])).values()],
@@ -40,11 +69,15 @@ export function createChartSearch(request: ChartSearchRequest, changed: (state: 
         error: false,
       });
     } catch {
-      if (current === generation) publish({ ...state, loading: false, error: true });
+      if (activeController === controller) activeController = null;
+      if (current === generation && !controller.signal.aborted) {
+        publish({ ...state, loading: false, error: true });
+      }
     }
   }
   return {
     reset(nextRoomId: string, nextQuery: ChartSearchQuery) {
+      abortActive();
       generation++;
       disposed = false;
       roomId = nextRoomId;
@@ -54,7 +87,11 @@ export function createChartSearch(request: ChartSearchRequest, changed: (state: 
     },
     loadMore() { return !state.error && state.nextCursor ? load(state.nextCursor) : Promise.resolve(); },
     retry() { return state.error ? load(failedCursor) : Promise.resolve(); },
-    dispose() { generation++; disposed = true; },
+    dispose() {
+      abortActive();
+      generation++;
+      disposed = true;
+    },
   };
 }
 
