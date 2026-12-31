@@ -147,6 +147,29 @@ test("BPL and BPL4 use stage points for completed ties and keep final track valu
   }
 });
 
+test("HOST_EVENT withholds round numbers until the full result history arrives", () => {
+  const { state } = getEventVisualScenario("event-casual-final-mobile")!;
+  const final = state.snapshot!;
+  assert.ok(final.latest_result);
+  const syncing = {
+    ...state, resultRounds: [], resultsNextCursor: null, resultsSyncComplete: false,
+  } satisfies typeof state;
+  const roundResult = {
+    ...syncing, snapshot: { ...final, phase: "PLAYING", round_phase: "RESULT" },
+  } satisfies typeof state;
+  const firstPage = { ...syncing, resultRounds: state.resultRounds.slice(0, 1), resultsNextCursor: "3:1" };
+
+  for (const pending of [roundResult, syncing, firstPage]) {
+    assert.deepEqual(select({ kind: "event", state: pending }).round, { current: null, total: null });
+  }
+
+  assert.deepEqual(select({ kind: "event", state }).round, { current: 2, total: 2, label: "TRACK 2 / 2" });
+  assert.deepEqual(
+    select({ kind: "event", state: { ...state, snapshot: roundResult.snapshot } }).round,
+    { current: 2, total: null, label: "TRACK 2" },
+  );
+});
+
 test("HOST_EVENT protects scores before self starts and keeps MISS COUNT independent from overall points", () => {
   const state = getEventVisualScenario("event-live-casual-bp")!.state;
   const snapshot = state.snapshot!;

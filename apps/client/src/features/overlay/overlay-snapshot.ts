@@ -32,7 +32,7 @@ export interface OverlaySnapshot {
   roomMode: OverlayRoomMode;
   rule: OverlayRule;
   phase: OverlayPhase;
-  round: { current: number; total: number; label?: string };
+  round: { current: number | null; total: number | null; label?: string };
   track: { title: string; difficulty: string; level: number; pickedByPlayerId?: string; pickedByName?: string } | null;
   live: { enabled: boolean; spoilerProtected: boolean; shutterHeld: boolean; referencePlayerId?: string };
   players: OverlayPlayer[];
@@ -44,7 +44,8 @@ type Score = number | null;
 type TrackScore = { value: Score; ratio?: number; selfDiff?: number };
 type NormalRoom = Pick<RoomStoreState, "snapshot" | "connectionPlayerId" | "connectionStatus" |
   "resultReady" | "endedRoundIndices" | "roundConfirmations" | "liveScoreTimelines">;
-type EventRoom = Pick<EventRoomStoreState, "snapshot" | "connectionStatus" | "playerId" | "resultRounds" | "liveScores">;
+type EventRoom = Pick<EventRoomStoreState, "snapshot" | "connectionStatus" | "playerId" |
+  "resultRounds" | "resultsSyncComplete" | "liveScores">;
 export type OverlayRoom =
   | { kind: "normal"; state: NormalRoom }
   | { kind: "event"; state: EventRoom }
@@ -212,11 +213,14 @@ function eventSnapshot(state: EventRoom, now: number): OverlayBody | null {
     if (!members.some(member => member.id === id)) members.push({ id, name });
   }
   const finalized = snapshot.latest_result && snapshot.latest_result.invalidated_at === null ? snapshot.latest_result : null;
-  const hasSyncedLatest = state.resultRounds.some(round => round.round_id === snapshot.latest_result?.round_id);
-  const knownRounds = state.resultRounds.length + Number(snapshot.latest_result !== null && !hasSyncedLatest);
-  const current = phase === "LOBBY" ? 0 : phase === "FINAL" || phase === "RESULT" ? knownRounds : knownRounds + 1;
-  // The host chooses the number of tracks during the event. Zero denotes an open total.
-  const total = phase === "FINAL" ? knownRounds : 0;
+  // The latest result can arrive before the history it belongs to.
+  const completedRounds = state.resultsSyncComplete ? state.resultRounds.length : null;
+  let current: number | null = null;
+  if (phase === "LOBBY") current = 0;
+  else if (completedRounds !== null) {
+    current = completedRounds + (phase === "RESULT" || phase === "FINAL" ? 0 : 1);
+  }
+  const total = phase === "FINAL" ? completedRounds : null;
   const selfId = state.playerId !== null && snapshot.current_playing_player_ids.includes(state.playerId) ? state.playerId : null;
   const enabled = phase === "PLAYING" && snapshot.round_phase === "ACTIVE";
   const stage = enabled ? buildEventLiveScoreStage(participants, state.liveScores, selfId, metric, now) : [];
@@ -234,7 +238,10 @@ function eventSnapshot(state: EventRoom, now: number): OverlayBody | null {
   const chart = phase === "RESULT" ? finalized?.chart : phase === "PLAYING" ? snapshot.selected_chart : null;
   return {
     active: true, roomMode: "HOST_EVENT", rule, phase,
-    round: { current, total, ...(current > 0 ? { label: `TRACK ${current}${total > 0 ? ` / ${total}` : ""}` } : {}) },
+    round: {
+      current, total,
+      ...(current !== null && current > 0 ? { label: `TRACK ${current}${total === null ? "" : ` / ${total}`}` } : {}),
+    },
     track: chart ? trackOf(chart.display, chart.expected_key) : null,
     live: { enabled, spoilerProtected, shutterHeld, ...(reference ? { referencePlayerId: reference } : {}) },
     players,

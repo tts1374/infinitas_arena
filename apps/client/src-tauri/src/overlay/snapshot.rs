@@ -34,8 +34,11 @@ enum Phase {
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 struct Round {
-    current: u32,
-    total: u32,
+    // Keep both JSON fields required while allowing an explicit null.
+    #[serde(deserialize_with = "Deserialize::deserialize")]
+    current: Option<u32>,
+    #[serde(deserialize_with = "Deserialize::deserialize")]
+    total: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     label: Option<String>,
 }
@@ -104,8 +107,8 @@ impl OverlaySnapshot {
             rule: Rule::ExScore,
             phase: Phase::Idle,
             round: Round {
-                current: 0,
-                total: 0,
+                current: Some(0),
+                total: Some(0),
                 label: None,
             },
             track: None,

@@ -184,12 +184,39 @@ async fn sse_sends_latest_snapshot_then_updates_and_clears_on_shutdown() {
     }
 }
 
+#[tokio::test]
+async fn sse_preserves_pending_and_confirmed_event_round_counts() {
+    let (service, url) = open_service().await;
+    let mut event = lobby();
+    event["roomMode"] = json!("HOST_EVENT");
+    event["phase"] = json!("FINAL");
+    event["round"] = json!({ "current": null, "total": null });
+    service
+        .update(serde_json::from_value(event.clone()).unwrap())
+        .unwrap();
+
+    let mut viewer = http().get(format!("{url}/events")).send().await.unwrap();
+    let mut buffer = String::new();
+    assert_eq!(next_snapshot(&mut viewer, &mut buffer).await, event);
+
+    event["round"] = json!({ "current": 2, "total": 2, "label": "TRACK 2 / 2" });
+    service
+        .update(serde_json::from_value(event.clone()).unwrap())
+        .unwrap();
+    assert_eq!(next_snapshot(&mut viewer, &mut buffer).await, event);
+}
+
 #[test]
-fn rejects_unlisted_fields_at_the_native_boundary() {
+fn rejects_extra_and_missing_required_fields_at_the_native_boundary() {
     let mut extra = lobby();
     extra["roomId"] = json!("private-room");
     assert!(serde_json::from_value::<OverlaySnapshot>(extra).is_err());
     let mut nested = lobby();
     nested["round"]["joinCode"] = json!("private-code");
     assert!(serde_json::from_value::<OverlaySnapshot>(nested).is_err());
+    for field in ["current", "total"] {
+        let mut missing = lobby();
+        missing["round"].as_object_mut().unwrap().remove(field);
+        assert!(serde_json::from_value::<OverlaySnapshot>(missing).is_err());
+    }
 }
