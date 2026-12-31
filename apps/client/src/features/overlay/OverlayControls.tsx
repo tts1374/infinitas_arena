@@ -66,7 +66,7 @@ export function OverlaySettings({ enabled, layout, focus, onEnabled, onLayout }:
             <h2 id="settings-obs-overlay" ref={heading} tabIndex={-1} className="scroll-mt-20 text-base font-bold">OBS オーバーレイ連携</h2>
             <span role="status" className={`rounded-full border px-2 py-0.5 text-[11px] font-bold ${badgeTone}`}>{badge}</span>
           </div>
-          <p className="mt-2 text-sm text-slate-300">OBS のブラウザソースで接続を確認できます。戦況表示は準備中です。</p>
+          <p className="mt-2 text-sm text-slate-300">レイアウトを選び、URL を OBS のブラウザソースに追加してください。</p>
         </div>
         <button
           type="button" role="switch" aria-label="OBS オーバーレイ連携を有効化" aria-checked={enabled}

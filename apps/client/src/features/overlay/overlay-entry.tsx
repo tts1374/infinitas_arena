@@ -4,6 +4,7 @@ import { subscribeToOverlay } from "./overlay-feed";
 import { OverlayView } from "./overlay-panel";
 import type { OverlaySnapshot } from "./overlay-snapshot";
 import "./overlay-panel.css";
+import "./overlay-board.css";
 
 const params = new URLSearchParams(window.location.search);
 
