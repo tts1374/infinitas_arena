@@ -52,6 +52,7 @@ const TICKETS_STORAGE_KEY = "matchmaking-tickets";
 const INTERNAL_WAITING_COUNT_PATH = "/internal/waiting-count";
 const INTERNAL_QUEUE_TICKET_PATH_PATTERN = /^\/internal\/queue\/([^/]+)$/;
 const SEARCHING_TICKET_STALE_MS = 120_000;
+const TERMINAL_TICKET_RETENTION_MS = 900_000;
 
 function jsonResponse(status: number, payload: unknown): Response {
   return new Response(JSON.stringify(payload), {
@@ -311,7 +312,7 @@ export class MatchmakingDurableObject {
     }
 
     const nowMs = Date.now();
-    this.expireStaleSearchingTickets(nowMs);
+    this.expireStaleTickets(nowMs);
     const nowIso = new Date(nowMs).toISOString();
     const existingTickets = Array.from(this.tickets.values())
       .filter((ticket) => ticket.status === "SEARCHING" && ticket.player_id === parsed.player_id)
@@ -365,7 +366,7 @@ export class MatchmakingDurableObject {
     }
 
     const nowMs = Date.now();
-    let changed = this.expireStaleSearchingTickets(nowMs);
+    let changed = this.expireStaleTickets(nowMs);
     const ticket = this.tickets.get(normalizedTicketId);
     if (ticket === undefined) {
       if (changed) {
@@ -397,7 +398,7 @@ export class MatchmakingDurableObject {
     }
 
     const nowMs = Date.now();
-    if (this.expireStaleSearchingTickets(nowMs)) {
+    if (this.expireStaleTickets(nowMs)) {
       await this.persistTickets();
     }
 
@@ -414,7 +415,7 @@ export class MatchmakingDurableObject {
     }
 
     const nowMs = Date.now();
-    let changed = this.expireStaleSearchingTickets(nowMs);
+    let changed = this.expireStaleTickets(nowMs);
     const ticket = this.tickets.get(normalizedTicketId);
     if (ticket === undefined) {
       if (changed) {
@@ -463,7 +464,6 @@ export class MatchmakingDurableObject {
   }
 
   private async matchTickets(nowMs: number): Promise<void> {
-    this.expireStaleSearchingTickets(nowMs);
     const searchingTickets = Array.from(this.tickets.values())
       .filter((ticket) => ticket.status === "SEARCHING")
       .sort(compareByQueuedAt);
@@ -742,15 +742,12 @@ export class MatchmakingDurableObject {
     return `${mode}:${playStyle}:${winMetric}`;
   }
 
-  private expireStaleSearchingTickets(nowMs: number): boolean {
+  private expireStaleTickets(nowMs: number): boolean {
     let changed = false;
     for (const [ticketId, ticket] of this.tickets.entries()) {
-      if (ticket.status !== "SEARCHING") {
-        continue;
-      }
-
+      const ttlMs = ticket.status === "SEARCHING" ? SEARCHING_TICKET_STALE_MS : TERMINAL_TICKET_RETENTION_MS;
       const updatedAtMs = parseIsoTimeMs(ticket.updated_at);
-      if (updatedAtMs === null || nowMs - updatedAtMs > SEARCHING_TICKET_STALE_MS) {
+      if (updatedAtMs === null || nowMs - updatedAtMs > ttlMs) {
         this.tickets.delete(ticketId);
         changed = true;
       }

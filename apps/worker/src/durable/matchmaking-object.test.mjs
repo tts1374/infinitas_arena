@@ -98,6 +98,29 @@ async function getWaitingCount(matchmakingObject, query) {
   return matchmakingObject.fetch(new Request(`https://example.com/internal/waiting-count?${searchParams}`));
 }
 
+async function cancelTicket(matchmakingObject, ticketId) {
+  return matchmakingObject.fetch(
+    new Request(`https://example.com/internal/queue/${ticketId}`, { method: "DELETE" }),
+  );
+}
+
+const duelQueue = { mode: "BPL", play_style: "SP", win_metric: "SCORE" };
+
+function storedTicket(ticketId, status, updatedAt) {
+  return {
+    ...duelQueue,
+    ticket_id: ticketId,
+    status,
+    rating: 2400,
+    player_id: ticketId,
+    display_name: ticketId,
+    queued_at: "2026-04-06T00:00:00.000Z",
+    updated_at: updatedAt,
+    room_id: status === "MATCHED" ? "room-1" : null,
+    matched_player_count: status === "MATCHED" ? 2 : null,
+  };
+}
+
 test("enqueue reuses the active searching ticket for the same player", async () => {
   const { matchmakingObject, state } = await createMatchmakingObject();
 
@@ -336,4 +359,117 @@ test("waiting-count evicts stale searching tickets before counting", async () =>
 
   const stored = await state.storage.get("matchmaking-tickets");
   assert.equal(stored.stale_ticket, undefined);
+});
+
+for (const status of ["MATCHED", "CANCELLED"]) {
+  test(`${status} tickets expire only after 15 minutes from the terminal update`, async (t) => {
+    const queuedAt = Date.parse("2026-04-06T00:00:00.000Z");
+    t.mock.timers.enable({ apis: ["Date"], now: queuedAt });
+    const { matchmakingObject, state } = await createMatchmakingObject();
+    const firstResponse = await enqueue(matchmakingObject, {
+      ...duelQueue,
+      rating: 2400,
+      player_id: "first-player",
+      display_name: "First",
+    });
+    assert.equal(firstResponse.status, 201);
+    const { ticket_id: ticketId } = await firstResponse.json();
+
+    const finishedAt = queuedAt + 60_000;
+    t.mock.timers.setTime(finishedAt);
+    let roomId = null;
+    if (status === "MATCHED") {
+      const response = await enqueue(matchmakingObject, {
+        ...duelQueue,
+        rating: 2400,
+        player_id: "second-player",
+        display_name: "Second",
+      });
+      assert.equal(response.status, 201);
+      const ticket = await response.json();
+      assert.equal(ticket.status, "MATCHED");
+      assert.ok(ticket.room_id);
+      roomId = ticket.room_id;
+    } else {
+      const response = await cancelTicket(matchmakingObject, ticketId);
+      assert.equal(response.status, 200);
+      assert.equal((await response.json()).status, "CANCELLED");
+    }
+
+    const put = t.mock.method(state.storage, "put");
+    for (const elapsed of [899_999, 900_000]) {
+      t.mock.timers.setTime(finishedAt + elapsed);
+      const response = status === "MATCHED"
+        ? await getTicket(matchmakingObject, ticketId)
+        : await cancelTicket(matchmakingObject, ticketId);
+      assert.equal(response.status, 200);
+      const ticket = await response.json();
+      assert.equal(ticket.status, status);
+      assert.equal(ticket.updated_at, new Date(finishedAt).toISOString());
+      assert.equal(ticket.room_id, roomId);
+    }
+    assert.equal(put.mock.callCount(), 0);
+
+    t.mock.timers.setTime(finishedAt + 900_001);
+    const expiredResponse = status === "MATCHED"
+      ? await getTicket(matchmakingObject, ticketId)
+      : await cancelTicket(matchmakingObject, ticketId);
+    assert.equal(expiredResponse.status, 404);
+    assert.deepEqual(await state.storage.get("matchmaking-tickets"), {});
+    assert.equal((await getTicket(matchmakingObject, ticketId)).status, 404);
+    assert.equal(put.mock.callCount(), 1);
+  });
+}
+
+test("waiting-count persists cleanup of restored terminal tickets once", async (t) => {
+  const now = Date.parse("2026-04-06T00:30:00.000Z");
+  t.mock.timers.enable({ apis: ["Date"], now });
+  const expired = new Date(now - 900_001).toISOString();
+  const active = storedTicket("active", "SEARCHING", new Date(now - 120_000).toISOString());
+  const recent = storedTicket("recent", "MATCHED", new Date(now - 900_000).toISOString());
+  const { matchmakingObject, state } = await createMatchmakingObject({
+    "old-matched": storedTicket("old-matched", "MATCHED", expired),
+    "old-cancelled": storedTicket("old-cancelled", "CANCELLED", expired),
+    "missing-time": storedTicket("missing-time", "CANCELLED", undefined),
+    "invalid-time": storedTicket("invalid-time", "MATCHED", "invalid"),
+    active,
+    recent,
+  });
+  const put = t.mock.method(state.storage, "put");
+
+  const response = await getWaitingCount(matchmakingObject, duelQueue);
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { waiting_count: 1 });
+  assert.deepEqual(await state.storage.get("matchmaking-tickets"), { active, recent });
+  assert.equal(put.mock.callCount(), 1);
+
+  const restored = new MatchmakingDurableObject(state, createEnv().env);
+  assert.equal((await getTicket(restored, "old-matched")).status, 404);
+  assert.equal((await getTicket(restored, "old-cancelled")).status, 404);
+  assert.equal((await getTicket(restored, "recent")).status, 200);
+  assert.equal(put.mock.callCount(), 1);
+});
+
+test("searching tickets keep the 120-second boundary and refresh when polled", async (t) => {
+  const updatedAt = Date.parse("2026-04-06T00:00:00.000Z");
+  t.mock.timers.enable({ apis: ["Date"], now: updatedAt + 120_000 });
+  const searching = storedTicket("searching", "SEARCHING", new Date(updatedAt).toISOString());
+  const { matchmakingObject, state } = await createMatchmakingObject({ searching });
+  const put = t.mock.method(state.storage, "put");
+
+  const response = await getTicket(matchmakingObject, "searching");
+  assert.equal(response.status, 200);
+  const ticket = await response.json();
+  assert.equal(ticket.status, "SEARCHING");
+  assert.equal(ticket.updated_at, new Date(updatedAt + 120_000).toISOString());
+  assert.equal(put.mock.callCount(), 1);
+
+  t.mock.timers.setTime(updatedAt + 120_001);
+  assert.deepEqual(await (await getWaitingCount(matchmakingObject, duelQueue)).json(), { waiting_count: 1 });
+  assert.equal(put.mock.callCount(), 1);
+
+  t.mock.timers.setTime(updatedAt + 240_001);
+  assert.equal((await getTicket(matchmakingObject, "searching")).status, 404);
+  assert.deepEqual(await state.storage.get("matchmaking-tickets"), {});
+  assert.equal(put.mock.callCount(), 2);
 });

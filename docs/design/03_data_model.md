@@ -198,7 +198,9 @@ type LobbyRoomSummary = {
 
 ### 3.4.2 成立条件（Phase1）
 - キー一致条件: `mode + play_style + win_metric`
-- stale `SEARCHING` ticket は `updated_at` が120秒以上更新されない場合に除外する
+- `SEARCHING` チケットは `updated_at` から120秒を超えると削除する
+- `MATCHED` / `CANCELLED` チケットは状態が確定したときの `updated_at` から15分（900,000ms）を超えると削除する。取得やキャンセルの再試行で保持期限は延長しない
+- 期限切れチケットは、保存済みデータの復元後も含め、DO が登録・取得・キャンセル・待機人数取得の各リクエストを処理する際に清掃する。削除結果は同じ処理内で保存する
 - レート許容幅:
   - 初期 `±50`
   - 30秒ごとに `+50`
