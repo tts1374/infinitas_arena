@@ -1,7 +1,9 @@
+mod assets;
 mod snapshot;
 #[cfg(test)]
 mod tests;
 
+pub use assets::OverlayAssets;
 pub use snapshot::OverlaySnapshot;
 
 use futures_util::stream;
@@ -34,43 +36,6 @@ pub struct OverlayStatus {
     port: Option<u16>,
     fallback: bool,
     error: Option<String>,
-}
-
-pub struct OverlayAssets {
-    html: Bytes,
-    js: Bytes,
-    css: Bytes,
-}
-
-impl OverlayAssets {
-    pub fn load(app: &tauri::App) -> Self {
-        let mut assets = Self::from_sources();
-        let resolver = app.asset_resolver();
-        for (path, target) in [
-            ("overlay.html", &mut assets.html),
-            ("overlay-assets/overlay.js", &mut assets.js),
-            ("overlay-assets/overlay.css", &mut assets.css),
-        ] {
-            // The resolver can fall back to index.html for missing paths.
-            if resolver
-                .iter()
-                .any(|(key, _)| key.trim_start_matches('/') == path)
-            {
-                if let Some(asset) = resolver.get(path.into()) {
-                    *target = Bytes::from(asset.bytes);
-                }
-            }
-        }
-        assets
-    }
-
-    fn from_sources() -> Self {
-        Self {
-            html: Bytes::from_static(include_bytes!("../../overlay.html")),
-            js: Bytes::from_static(include_bytes!("../../public/overlay-assets/overlay.js")),
-            css: Bytes::from_static(include_bytes!("../../public/overlay-assets/overlay.css")),
-        }
-    }
 }
 
 struct Server {
@@ -127,15 +92,15 @@ struct ServiceState {
 }
 
 pub struct OverlayService {
-    assets: Arc<OverlayAssets>,
+    assets: Result<Arc<OverlayAssets>, String>,
     state: Mutex<ServiceState>,
     enable_lock: tokio::sync::Mutex<()>,
 }
 
 impl OverlayService {
-    pub fn new(assets: OverlayAssets) -> Self {
+    pub fn new(assets: Result<OverlayAssets, String>) -> Self {
         Self {
-            assets: Arc::new(assets),
+            assets: assets.map(Arc::new),
             state: Mutex::default(),
             enable_lock: tokio::sync::Mutex::default(),
         }
@@ -154,9 +119,17 @@ impl OverlayService {
             }
             state.error = None;
             if enabled && state.server.is_none() {
-                match Server::start(DEFAULT_PORT, self.assets.clone()) {
+                let started = self
+                    .assets
+                    .as_ref()
+                    .map_err(Clone::clone)
+                    .and_then(|assets| {
+                        Server::start(DEFAULT_PORT, assets.clone())
+                            .map_err(|error| error.to_string())
+                    });
+                match started {
                     Ok(server) => state.server = Some(server),
-                    Err(error) => state.error = Some(error.to_string()),
+                    Err(error) => state.error = Some(error),
                 }
             }
             if enabled {
@@ -282,6 +255,7 @@ fn respond(
     snapshots: &Arc<Mutex<SnapshotFeed>>,
 ) -> Response<Body> {
     let headers = request.headers();
+    let path = request.uri().path();
     let (status, content_type, body) = if headers.get(HOST).and_then(|value| value.to_str().ok())
         != Some(host)
         || headers.get(ORIGIN).is_some_and(|value| value != origin)
@@ -290,40 +264,30 @@ fn respond(
     } else if request.method() != Method::GET {
         (StatusCode::METHOD_NOT_ALLOWED, "text/plain", full(""))
     } else {
-        match request.uri().path() {
-            "/overlay" => (
-                StatusCode::OK,
-                "text/html; charset=utf-8",
-                full(assets.html.clone()),
-            ),
-            "/overlay-assets/overlay.js" => (
-                StatusCode::OK,
-                "text/javascript; charset=utf-8",
-                full(assets.js.clone()),
-            ),
-            "/overlay-assets/overlay.css" => (
-                StatusCode::OK,
-                "text/css; charset=utf-8",
-                full(assets.css.clone()),
-            ),
+        match path {
             "/health" => (StatusCode::OK, "text/plain; charset=utf-8", full("ok")),
             "/events" => (
                 StatusCode::OK,
                 "text/event-stream",
                 event_body(snapshots.clone()),
             ),
-            _ => (StatusCode::NOT_FOUND, "text/plain", full("")),
+            _ => match assets.get(path) {
+                Some((mime, bytes)) => (StatusCode::OK, mime, full(bytes)),
+                None => (StatusCode::NOT_FOUND, "text/plain", full("")),
+            },
         }
     };
-    Response::builder()
+    let mut response = Response::builder()
         .status(status)
         .header(CACHE_CONTROL, "no-store")
         .header(CONNECTION, "close")
         .header(CONTENT_TYPE, content_type)
-        .header(CONTENT_SECURITY_POLICY, "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; frame-ancestors 'none'")
-        .header("X-Content-Type-Options", "nosniff")
-        .body(body)
-        .expect("static response headers")
+        .header(CONTENT_SECURITY_POLICY, "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; worker-src 'self'; frame-ancestors 'none'")
+        .header("X-Content-Type-Options", "nosniff");
+    if path == "/overlay" && status == StatusCode::OK {
+        response = response.header("X-Overlay-Build", assets.revision.as_str());
+    }
+    response.body(body).expect("static response headers")
 }
 
 fn full(bytes: impl Into<Bytes>) -> Body {

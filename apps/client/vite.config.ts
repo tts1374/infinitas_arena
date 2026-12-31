@@ -7,6 +7,7 @@ const repoRoot = new URL("../..", import.meta.url).pathname.replace(/^\/([A-Za-z
 export default defineConfig({
   plugins: [react(), tailwindcss()],
   build: {
+    manifest: "asset-manifest.json",
     rolldownOptions: {
       input: {
         index: "index.html",

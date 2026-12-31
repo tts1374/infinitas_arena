@@ -4,7 +4,7 @@
   "version": "2.0.2",
   "identifier": "com.infinitas.arena.client",
   "build": {
-    "beforeDevCommand": "npm --workspace @infinitas/client run dev",
+    "beforeDevCommand": "npm --workspace @infinitas/client run build && npm --workspace @infinitas/client run dev",
     "beforeBuildCommand": "npm --workspace @infinitas/client run build",
     "devUrl": "http://localhost:1420",
     "frontendDist": "../dist"
