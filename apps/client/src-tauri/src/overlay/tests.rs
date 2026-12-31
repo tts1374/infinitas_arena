@@ -6,12 +6,18 @@ fn http() -> reqwest::Client {
 }
 
 async fn open_service() -> (OverlayService, String) {
-    let service = OverlayService::new(OverlayAssets::from_sources());
+    let service = OverlayService::new(Ok(built_assets()));
     assert!(service.status().port.is_none());
     let status = service.set_enabled(true).await;
     assert!(status.error.is_none());
     let url = format!("http://127.0.0.1:{}", status.port.unwrap());
     (service, url)
+}
+
+fn built_assets() -> OverlayAssets {
+    let dist = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../dist");
+    OverlayAssets::from_build(|path| std::fs::read(dist.join(path)).ok().map(Bytes::from))
+        .expect("build the client before running overlay tests")
 }
 
 #[test]
@@ -38,34 +44,62 @@ async fn serves_overlay_assets_and_health_on_the_reported_port() {
     let (_service, url) = open_service().await;
     let client = http();
     let page = client
-        .get(format!("{url}/overlay?layout=board"))
+        .get(format!("{url}/overlay?layout=panel"))
         .send()
         .await
         .unwrap();
     assert_eq!(page.status(), StatusCode::OK);
     assert_eq!(page.headers()[CONTENT_TYPE], "text/html; charset=utf-8");
-    assert!(page.text().await.unwrap().contains("id=\"overlay\" hidden"));
-    let script = client
-        .get(format!("{url}/overlay-assets/overlay.js"))
+    assert!(page.headers()[CONTENT_SECURITY_POLICY]
+        .to_str()
+        .unwrap()
+        .contains("worker-src 'self'"));
+    let revision = page.headers()["X-Overlay-Build"].clone();
+    let html = page.text().await.unwrap();
+    assert!(html.contains("id=\"overlay\""));
+    let urls: Vec<_> = html
+        .split('"')
+        .filter(|part| part.starts_with("/assets/"))
+        .collect();
+    assert!(urls.iter().any(|path| path.ends_with(".css")));
+    assert!(urls.iter().any(|path| path.ends_with(".js")));
+    let mut event_source_found = false;
+    for path in urls {
+        let asset = client.get(format!("{url}{path}")).send().await.unwrap();
+        assert_eq!(asset.status(), StatusCode::OK, "{path}");
+        let mime = if path.ends_with(".js") {
+            "text/javascript"
+        } else {
+            "text/css"
+        };
+        assert_eq!(
+            asset.headers()[CONTENT_TYPE],
+            format!("{mime}; charset=utf-8")
+        );
+        let content = asset.text().await.unwrap();
+        if path.ends_with(".css") {
+            assert!(content.contains(".panel-shell"));
+        } else {
+            event_source_found |= content.contains("EventSource(") && content.contains("/events");
+        }
+    }
+    assert!(event_source_found);
+    let worker = client
+        .get(format!("{url}/overlay-worker.js"))
         .send()
         .await
         .unwrap();
-    assert_eq!(script.status(), StatusCode::OK);
-    assert!(script
-        .text()
-        .await
-        .unwrap()
-        .contains("new EventSource(\"/events\")"));
-    let css = client
-        .get(format!("{url}/overlay-assets/overlay.css"))
-        .send()
-        .await
-        .unwrap();
-    assert!(css
-        .text()
-        .await
-        .unwrap()
-        .contains("background: transparent"));
+    assert_eq!(worker.status(), StatusCode::OK);
+    assert_eq!(worker.headers()[CACHE_CONTROL], "no-store");
+    assert_eq!(
+        worker.headers()[CONTENT_TYPE],
+        "text/javascript; charset=utf-8"
+    );
+    let worker = worker.text().await.unwrap();
+    assert!(worker.contains(revision.to_str().unwrap()));
+    let paths = worker.lines().nth(1).unwrap();
+    assert!(paths.contains("\"/overlay\""));
+    assert!(!paths.contains("\"/events\"") && !paths.contains("\"/health\""));
     let health = client.get(format!("{url}/health")).send().await.unwrap();
     assert_eq!(health.text().await.unwrap(), "ok");
 
@@ -83,9 +117,39 @@ async fn serves_overlay_assets_and_health_on_the_reported_port() {
         .await
         .unwrap();
     assert_eq!(foreign_origin.status(), StatusCode::FORBIDDEN);
+    for path in [
+        "/index.html",
+        "/asset-manifest.json",
+        "/assets/%2e%2e%2findex.html",
+        "/assets/not-built.js",
+    ] {
+        assert_eq!(
+            client
+                .get(format!("{url}{path}"))
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::NOT_FOUND,
+            "{path}"
+        );
+    }
+    let dist = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../dist/assets");
+    let app_script = std::fs::read_dir(dist)
+        .unwrap()
+        .flatten()
+        .find(|entry| {
+            let name = entry.file_name();
+            let name = name.to_string_lossy();
+            name.starts_with("index-") && name.ends_with(".js")
+        })
+        .unwrap();
     assert_eq!(
         client
-            .get(format!("{url}/index.html"))
+            .get(format!(
+                "{url}/assets/{}",
+                app_script.file_name().to_string_lossy()
+            ))
             .send()
             .await
             .unwrap()
@@ -101,6 +165,24 @@ async fn serves_overlay_assets_and_health_on_the_reported_port() {
             .status(),
         StatusCode::METHOD_NOT_ALLOWED
     );
+}
+
+#[test]
+fn manifest_paths_cannot_leave_the_static_asset_directory() {
+    for path in [
+        "../index.js",
+        "assets/../index.js",
+        "assets/..\\index.js",
+        "assets/%2findex.js",
+    ] {
+        let manifest = json!({ "overlay.html": { "file": path } }).to_string();
+        let result = OverlayAssets::from_build(|name| match name {
+            "asset-manifest.json" => Some(Bytes::copy_from_slice(manifest.as_bytes())),
+            "overlay.html" => Some(Bytes::from_static(b"<html>")),
+            other => panic!("unexpected read: {other}"),
+        });
+        assert!(result.is_err());
+    }
 }
 
 fn lobby() -> Value {
