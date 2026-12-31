@@ -8,6 +8,7 @@ import { EventOverallResults, EventRoundsReview, EventRoundResults } from "../fe
 import { EventHostInvite, shouldShowEventHostInvite } from "../features/event/EventHostInvite";
 import { EventChartPicker } from "../features/event/EventChartPicker";
 import { EventConfirmDialog, type EventConfirmation } from "../features/event/EventConfirmDialog";
+import { OverlayLobbyShortcut } from "../features/overlay/OverlayControls";
 import { buildEventLiveScoreStage, eventLiveGap, eventLiveRank, eventLiveStatusLabel, type EventLiveCardScore } from "../features/event/event-live-score-stage";
 import {
   describeEventRoomError, eventChartLabel, eventMetricLabel, eventEndReasonLabel, eventRoundHeading,
@@ -204,7 +205,7 @@ function confirmationScope(state: EventRoomStoreState) {
   return JSON.stringify([state.sessionRole, state.playerId, snapshot?.room_id, snapshot?.generation, snapshot?.event_id, snapshot?.revision]);
 }
 
-export function EventRoomPage({ onReturnToEntry }: { onReturnToEntry: () => void }) {
+export function EventRoomPage({ onReturnToEntry, onOpenObsSettings }: { onReturnToEntry: () => void; onOpenObsSettings?: () => void }) {
   const state = useEventRoomStore((value) => value);
   const apiBaseUrl = useSettingsStore((value) => value.saved.apiBaseUrl);
   const [nowMs, setNowMs] = useState(Date.now);
@@ -380,6 +381,7 @@ export function EventRoomPage({ onReturnToEntry }: { onReturnToEntry: () => void
             {final ? state.resultsSyncComplete ? `全${state.resultRounds.length}曲 終了` : "結果を読み込み中"
               : reconnecting ? "再接続中" : disconnectSeconds !== null ? "Host切断中" : roundNumber > 0 ? `ROUND ${String(roundNumber).padStart(2, "0")}${roundResult ? " RESULT" : ""}` : "接続中"}
           </span>
+          {lobby && onOpenObsSettings ? <OverlayLobbyShortcut layout="board" onOpenSettings={onOpenObsSettings} /> : null}
         </div>
       </header>
 

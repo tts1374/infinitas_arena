@@ -1,9 +1,11 @@
 mod commands;
 mod daken_api;
 mod models;
+mod overlay;
 use tauri::Manager;
 
 use commands::{
+    overlay_get_status, overlay_set_enabled, overlay_update_snapshot,
     save_event_result_json, save_local_result_json, show_match_history_window,
     write_e2e_binary_file, write_e2e_text_file,
 };
@@ -36,6 +38,7 @@ pub fn run() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|_app| {
             _app.manage(daken_api::DakenApiClientManager::new(_app.handle().clone()));
+            _app.manage(overlay::OverlayService::new(overlay::OverlayAssets::load(_app)));
             #[cfg(any(target_os = "linux", all(debug_assertions, windows)))]
             {
                 use tauri_plugin_deep_link::DeepLinkExt;
@@ -48,6 +51,18 @@ pub fn run() {
             Ok(())
         })
         .on_window_event(|window, event| {
+            if window.label() == "main" {
+                if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                    if window.state::<overlay::OverlayService>().shutdown() {
+                        api.prevent_close();
+                        let window = window.clone();
+                        tauri::async_runtime::spawn(async move {
+                            tokio::time::sleep(overlay::SHUTDOWN_DELAY).await;
+                            let _ = window.destroy();
+                        });
+                    }
+                }
+            }
             if cfg!(debug_assertions) && window.label() == "dev-control" && window.app_handle().config().identifier.starts_with("com.infinitas.arena.dev.") {
                 if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                     api.prevent_close();
@@ -56,6 +71,9 @@ pub fn run() {
             }
         })
         .invoke_handler(tauri::generate_handler![
+            overlay_get_status,
+            overlay_set_enabled,
+            overlay_update_snapshot,
             daken_api::configure_daken_api,
             save_local_result_json,
             save_event_result_json,
@@ -75,6 +93,18 @@ pub fn run() {
             dev_control_focus,
             dev_control_restart
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while building tauri application")
+        .run(|app, event| {
+            if let tauri::RunEvent::ExitRequested { code, api, .. } = event {
+                if app.state::<overlay::OverlayService>().shutdown() {
+                    api.prevent_exit();
+                    let app = app.clone();
+                    tauri::async_runtime::spawn(async move {
+                        tokio::time::sleep(overlay::SHUTDOWN_DELAY).await;
+                        app.exit(code.unwrap_or(0));
+                    });
+                }
+            }
+        });
 }

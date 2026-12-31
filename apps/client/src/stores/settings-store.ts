@@ -1,4 +1,5 @@
 import { SOURCE_OPTIONS } from "@infinitas/shared";
+import type { OverlayLayout } from "../features/overlay/overlay-layout";
 import { runtimeConfig } from "../runtime/runtime-config";
 import { readJsonResult, writeJson, type JsonWriteResult } from "../services/local-storage";
 import { createExternalStore, useExternalStore } from "./create-store";
@@ -26,6 +27,8 @@ export interface ClientSettings {
   djpUnlockEnabled: boolean;
   allowLeggendaria: boolean;
   ownedPackIds: number[];
+  obsOverlayEnabled?: boolean;
+  obsOverlayLayout?: OverlayLayout;
 }
 
 export interface SettingsStoreState {
@@ -51,6 +54,8 @@ interface PartialClientSettings {
   djpUnlockEnabled?: boolean;
   allowLeggendaria?: boolean;
   ownedPackIds?: number[];
+  obsOverlayEnabled?: boolean;
+  obsOverlayLayout?: OverlayLayout;
 }
 
 function isFiniteNumber(value: unknown): value is number {
@@ -154,6 +159,8 @@ function normalizeSettings(rawSettings: PartialClientSettings | null): ClientSet
     djpUnlockEnabled: rawSettings?.djpUnlockEnabled === true,
     allowLeggendaria: rawSettings?.allowLeggendaria === true,
     ownedPackIds,
+    obsOverlayEnabled: rawSettings?.obsOverlayEnabled === true,
+    obsOverlayLayout: rawSettings?.obsOverlayLayout === "board" ? "board" : "panel",
   };
 }
 

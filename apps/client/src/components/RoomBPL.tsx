@@ -65,6 +65,7 @@ export interface RoomBPLControlledState {
     lobbyTimer: number;
     roomId: string;
     joinCode: string;
+    lobbyActions?: ReactNode;
     battleModeLabel?: string;
     playTime: number;
     playingPhase: 'MUSIC_SELECT' | 'PLAY_START' | 'IN_PLAY';
@@ -127,6 +128,7 @@ export default function RoomBPL({
     lobbyTimer,
     roomId,
     joinCode,
+    lobbyActions,
     battleModeLabel = '',
     playTime,
     playingPhase,
@@ -262,7 +264,7 @@ export default function RoomBPL({
 
                 {/* HUD: Timer (Top Right) - Only show in WAITING state */}
                 {roomStatus === 'WAITING' && (
-                    <div className="absolute top-4 right-6 z-10 pointer-events-auto">
+                    <div className={`absolute top-4 right-6 z-10 flex items-center gap-3 pointer-events-auto ${lobbyActions && unlockSummary ? 'max-xl:static max-xl:mb-2 max-xl:self-end' : ''}`}>
                         <div className="bg-red-500/10 border border-red-500/20 backdrop-blur-md rounded-lg px-3 py-1.5 flex flex-col min-w-[80px] items-center">
                             <span className="text-[8px] font-black text-red-400 uppercase tracking-tighter flex items-center gap-1">
                                 <Clock size={8} /> TIME LIMIT
@@ -271,6 +273,7 @@ export default function RoomBPL({
                                 {formatCountdown(lobbyTimer)}
                             </span>
                         </div>
+                        {lobbyActions}
                     </div>
                 )}
 

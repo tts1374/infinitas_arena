@@ -80,6 +80,7 @@ export interface RoomArenaControlledState {
     isPrivateRoom?: boolean;
     roomId: string;
     joinCode: string;
+    lobbyActions?: ReactNode;
     pickingCountdownSeconds?: number | null;
     logs?: RoomArenaLogEntry[];
     quickChat?: ReactNode;
@@ -144,6 +145,7 @@ export default function RoomArena({
     isPrivateRoom = false,
     roomId,
     joinCode,
+    lobbyActions,
     pickingCountdownSeconds = null,
     logs,
     quickChat,
@@ -587,7 +589,7 @@ export default function RoomArena({
                                 </div>
                             </div>
 
-                            <div className="flex items-center gap-4">
+                            <div className="flex flex-wrap items-center gap-4">
                                 <div className="flex bg-[#1a1a1b] rounded-lg border border-white/10 overflow-hidden max-w-[480px]">
                                     <div className="px-3 py-2 border-r border-white/10 flex flex-col items-center justify-center min-w-[80px] bg-red-500/5">
                                         <span className="text-[9px] font-black text-red-400 uppercase tracking-tighter flex items-center gap-1">
@@ -631,6 +633,7 @@ export default function RoomArena({
                                         <ShieldCheck size={20} />
                                     </div>
                                 ) : null}
+                                {roomStatus === 'WAITING' ? lobbyActions : null}
                             </div>
                         </header>
                     )

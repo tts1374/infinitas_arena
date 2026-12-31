@@ -1,0 +1,1449 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>INFINITAS Arena — OBS Overlay Wireframe Final (?layout=panel / ?layout=board)</title>
+  <style>
+    :root {
+      /* Design Tokens (Reference for React / CSS implementation) */
+      --panel-width: 520px;
+      --board-width: 1920px;
+      --board-height: 1080px;
+
+      --bg-surface: rgba(10, 14, 24, 0.86);
+      --bg-surface-strong: rgba(7, 10, 18, 0.94);
+      --bg-card: rgba(19, 27, 44, 0.84);
+      --bg-bar-track: rgba(9, 13, 23, 0.92);
+      --border-subtle: rgba(148, 163, 184, 0.24);
+      --border-accent: rgba(56, 189, 248, 0.55);
+
+      --text-primary: #f8fafc;
+      --text-secondary: #94a3b8;
+      --text-muted: #64748b;
+
+      --p1-color: #38bdf8; /* Cyan */
+      --p2-color: #f472b6; /* Magenta */
+      --p3-color: #fbbf24; /* Amber */
+      --p4-color: #34d399; /* Emerald */
+
+      --positive: #4ade80;
+      --negative: #fb7185;
+      --live-red: #ef4444;
+      --gold: #facc15;
+      --silver: #cbd5e1;
+      --bronze: #fb923c;
+      --pt-accent: #c084fc; /* Purple accent strictly for TOTAL PT (NO GRAPHS) */
+
+      --font-sans: "Segoe UI", "Hiragino Kaku Gothic ProN", "Meiryo", system-ui, sans-serif;
+      --font-mono: "Cascadia Code", "Consolas", "Roboto Mono", monospace;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      font-family: var(--font-sans);
+      color: var(--text-primary);
+      background: transparent;
+      overflow: hidden;
+    }
+
+    /* Preview Stage Backgrounds */
+    body.bg-game {
+      background:
+        radial-gradient(circle at 60% 45%, rgba(56, 189, 248, 0.16), transparent 45%),
+        radial-gradient(circle at 40% 60%, rgba(244, 114, 182, 0.14), transparent 45%),
+        linear-gradient(135deg, #070a12 0%, #0f172a 55%, #090d18 100%);
+    }
+
+    body.bg-checker {
+      background-color: #1e293b;
+      background-image:
+        linear-gradient(45deg, #334155 25%, transparent 25%),
+        linear-gradient(-45deg, #334155 25%, transparent 25%),
+        linear-gradient(45deg, transparent 75%, #334155 75%),
+        linear-gradient(-45deg, transparent 75%, #334155 75%);
+      background-size: 24px 24px;
+      background-position: 0 0, 0 12px, 12px -12px, -12px 0;
+    }
+
+    body.bg-transparent { background: transparent !important; }
+
+    /* Control Bar (Hidden in OBS Mode) */
+    .controls {
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      z-index: 1000;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px 14px;
+      padding: 9px 16px;
+      background: rgba(9, 13, 23, 0.96);
+      border-bottom: 1px solid rgba(148, 163, 184, 0.3);
+      font-size: 12px;
+      backdrop-filter: blur(8px);
+    }
+
+    body.obs-mode .controls,
+    body.obs-mode .mock-gameplay-lane,
+    body.obs-mode .stage-hint {
+      display: none !important;
+    }
+
+    .controls-group { display: flex; align-items: center; gap: 5px; }
+
+    .controls-label {
+      color: var(--text-secondary);
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      font-size: 11px;
+    }
+
+    .btn {
+      appearance: none;
+      border: 1px solid rgba(148, 163, 184, 0.3);
+      background: rgba(30, 41, 59, 0.8);
+      color: var(--text-primary);
+      padding: 4px 9px;
+      border-radius: 6px;
+      font-size: 12px;
+      cursor: pointer;
+      transition: background 0.15s, border-color 0.15s;
+    }
+
+    .btn:hover { background: rgba(51, 65, 85, 0.9); }
+
+    .btn.active {
+      background: rgba(56, 189, 248, 0.22);
+      border-color: var(--p1-color);
+      color: #e0f2fe;
+      font-weight: 600;
+    }
+
+    .btn.danger {
+      border-color: rgba(239, 68, 68, 0.6);
+      color: #fecaca;
+    }
+
+    /* Viewport wrapper */
+    .viewport {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      padding-top: 52px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    body.obs-mode .viewport { padding-top: 0; }
+
+    /* 16:9 Scaled Canvas for Preview */
+    .canvas-16x9 {
+      position: relative;
+      width: 1920px;
+      height: 1080px;
+      transform-origin: center center;
+      overflow: hidden;
+    }
+
+    /* Mock IIDX 1P Lane */
+    .mock-gameplay-lane {
+      position: absolute;
+      left: 64px;
+      top: 0;
+      bottom: 0;
+      width: 480px;
+      background: linear-gradient(180deg, rgba(15, 23, 42, 0.85), rgba(2, 6, 23, 0.95));
+      border-left: 2px solid rgba(56, 189, 248, 0.35);
+      border-right: 2px solid rgba(56, 189, 248, 0.35);
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      padding: 24px;
+      pointer-events: none;
+    }
+
+    .mock-lane-label {
+      font-size: 18px;
+      font-weight: 700;
+      color: rgba(148, 163, 184, 0.55);
+      letter-spacing: 0.08em;
+      text-align: center;
+      border: 1px dashed rgba(148, 163, 184, 0.3);
+      padding: 12px;
+      border-radius: 8px;
+    }
+
+    /* Wireframe Guide Overlay */
+    body.show-guides [data-zone] {
+      outline: 2px dashed rgba(250, 204, 21, 0.85) !important;
+      outline-offset: -2px;
+      position: relative;
+    }
+
+    body.show-guides [data-zone]::after {
+      content: attr(data-zone) " (" attr(data-spec) ")";
+      position: absolute;
+      top: 4px;
+      right: 6px;
+      background: rgba(250, 204, 21, 0.92);
+      color: #090d18;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-weight: 700;
+      padding: 2px 6px;
+      border-radius: 4px;
+      z-index: 50;
+      pointer-events: none;
+    }
+
+    /* =====================================================================
+       SHARED BADGES & TYPOGRAPHY
+       ===================================================================== */
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      border-radius: 6px;
+      font-size: 13px;
+      font-weight: 800;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+    }
+
+    .badge-mode {
+      background: rgba(56, 189, 248, 0.18);
+      border: 1px solid rgba(56, 189, 248, 0.55);
+      color: #e0f2fe;
+    }
+
+    .badge-rule {
+      background: rgba(251, 191, 36, 0.16);
+      border: 1px solid rgba(251, 191, 36, 0.55);
+      color: #fef3c7;
+    }
+
+    .badge-live {
+      background: rgba(239, 68, 68, 0.22);
+      border: 1px solid rgba(239, 68, 68, 0.7);
+      color: #fecaca;
+    }
+
+    .live-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--live-red);
+      box-shadow: 0 0 8px var(--live-red);
+    }
+
+    .badge-phase {
+      background: rgba(148, 163, 184, 0.18);
+      border: 1px solid rgba(148, 163, 184, 0.4);
+      color: #e2e8f0;
+    }
+
+    .badge-overall {
+      background: rgba(192, 132, 252, 0.18);
+      border: 1px solid rgba(192, 132, 252, 0.55);
+      color: #f3e8ff;
+    }
+
+    .pt-chip {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      padding: 2px 8px;
+      border-radius: 5px;
+      background: rgba(192, 132, 252, 0.14);
+      border: 1px solid rgba(192, 132, 252, 0.42);
+      color: #e9d5ff;
+      font-weight: 800;
+      font-size: 12px;
+      white-space: nowrap;
+    }
+
+    .mono {
+      font-family: var(--font-mono);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .truncate {
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .diff-pos { color: var(--positive); font-weight: 700; }
+    .diff-neg { color: var(--negative); font-weight: 700; }
+    .diff-ref { color: var(--text-secondary); font-weight: 600; }
+
+    .rank-badge {
+      font-size: 13px;
+      font-weight: 800;
+      text-align: center;
+      padding: 3px 0;
+      border-radius: 5px;
+      background: rgba(148, 163, 184, 0.16);
+    }
+
+    .rank-1 { background: rgba(250, 204, 21, 0.24); color: var(--gold); }
+    .rank-2 { background: rgba(203, 213, 225, 0.22); color: var(--silver); }
+    .rank-3 { background: rgba(251, 146, 60, 0.24); color: var(--bronze); }
+
+    /* =====================================================================
+       LAYOUT A: PANEL (?layout=panel) — 520px x ~960px
+       ===================================================================== */
+    .overlay-panel-anchor {
+      position: absolute;
+      top: 40px;
+      right: 48px;
+      width: var(--panel-width);
+    }
+
+    body.obs-mode.layout-panel .overlay-panel-anchor {
+      top: 0;
+      left: 0;
+      right: auto;
+    }
+
+    .panel-shell {
+      width: var(--panel-width);
+      background: var(--bg-surface);
+      border: 1px solid var(--border-accent);
+      border-radius: 14px;
+      box-shadow: 0 18px 40px rgba(0, 0, 0, 0.55);
+      overflow: hidden;
+      backdrop-filter: blur(10px);
+    }
+
+    .panel-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 13px 16px;
+      background: var(--bg-surface-strong);
+      border-bottom: 1px solid var(--border-subtle);
+    }
+
+    .panel-header-left { display: flex; align-items: center; gap: 9px; }
+    .panel-round { font-size: 15px; font-weight: 800; letter-spacing: 0.04em; }
+
+    .panel-track {
+      padding: 12px 16px;
+      background: rgba(15, 23, 42, 0.62);
+      border-bottom: 1px solid var(--border-subtle);
+    }
+
+    .track-title { font-size: 19px; font-weight: 800; line-height: 1.25; margin-bottom: 5px; }
+
+    .track-meta {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 13px;
+      color: var(--text-secondary);
+    }
+
+    .diff-pill {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 4px;
+      font-weight: 800;
+      font-size: 12px;
+      background: rgba(244, 63, 94, 0.2);
+      border: 1px solid rgba(244, 63, 94, 0.55);
+      color: #fda4af;
+      margin-right: 6px;
+    }
+
+    .section-caption {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 11px;
+      font-weight: 800;
+      color: var(--text-secondary);
+      letter-spacing: 0.07em;
+      text-transform: uppercase;
+      margin-bottom: 10px;
+    }
+
+    .section-caption .axis-tag { padding: 2px 7px; border-radius: 4px; font-size: 10px; }
+    .axis-track { background: rgba(56, 189, 248, 0.16); color: #7dd3fc; border: 1px solid rgba(56, 189, 248, 0.4); }
+    .axis-overall { background: rgba(192, 132, 252, 0.16); color: #e9d5ff; border: 1px solid rgba(192, 132, 252, 0.4); }
+
+    /* Panel 4P Live Vertical Bar Chart (STRICTLY TRACK METRIC) */
+    .panel-live-bars { padding: 14px 16px; border-bottom: 1px solid var(--border-subtle); }
+
+    .bars-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 10px;
+      height: 274px;
+      align-items: end;
+    }
+
+    .bars-grid.cols-2 {
+      grid-template-columns: repeat(2, 1fr);
+      padding: 0 48px;
+      gap: 28px;
+    }
+
+    .bar-col {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      height: 100%;
+      justify-content: flex-end;
+      background: rgba(15, 23, 42, 0.58);
+      border: 1px solid var(--border-subtle);
+      border-radius: 10px;
+      padding: 8px 6px;
+    }
+
+    .bar-col.is-self { border-color: var(--p1-color); background: rgba(56, 189, 248, 0.1); }
+    .bar-track-rank { font-size: 11px; font-weight: 800; color: var(--text-secondary); margin-bottom: 2px; }
+    .bar-score { font-size: 17px; font-weight: 800; margin-bottom: 7px; }
+
+    .bar-track {
+      width: 34px;
+      height: 140px;
+      background: var(--bg-bar-track);
+      border-radius: 6px;
+      display: flex;
+      align-items: flex-end;
+      overflow: hidden;
+      border: 1px solid rgba(148, 163, 184, 0.25);
+      margin-bottom: 8px;
+    }
+
+    .bar-fill { width: 100%; border-radius: 4px 4px 0 0; transition: height 0.35s ease; }
+    .bar-name { font-size: 12px; font-weight: 700; max-width: 100%; margin-bottom: 4px; }
+    .bar-diff { font-size: 12px; padding: 2px 6px; border-radius: 4px; background: rgba(15, 23, 42, 0.85); }
+
+    /* Panel Overall Standings (STRICTLY TOTAL PT — NO GRAPHS) */
+    .panel-standings { padding: 13px 16px 16px; }
+
+    .standing-row {
+      display: grid;
+      grid-template-columns: 44px 1fr auto;
+      align-items: center;
+      gap: 10px;
+      padding: 9px 12px;
+      border-radius: 8px;
+      background: var(--bg-card);
+      border: 1px solid var(--border-subtle);
+      margin-bottom: 7px;
+    }
+
+    .standing-row:last-child { margin-bottom: 0; }
+    .standing-row.is-self { border-color: var(--p1-color); background: rgba(56, 189, 248, 0.14); }
+
+    .pts-text {
+      font-size: 16px;
+      font-weight: 800;
+      color: #e9d5ff;
+      min-width: 68px;
+      text-align: right;
+    }
+
+    /* Panel 20P Cards */
+    .panel-event-list { padding: 12px 16px 14px; }
+
+    .panel-hbar-card {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      padding: 8px 10px;
+      border-radius: 8px;
+      background: var(--bg-card);
+      border: 1px solid var(--border-subtle);
+      margin-bottom: 7px;
+    }
+
+    .panel-hbar-card.is-self {
+      border-color: var(--p1-color);
+      background: rgba(56, 189, 248, 0.16);
+      box-shadow: 0 0 14px rgba(56, 189, 248, 0.16);
+    }
+
+    .panel-hbar-top {
+      display: grid;
+      grid-template-columns: 38px 1fr auto auto auto;
+      align-items: center;
+      gap: 8px;
+      font-size: 13px;
+    }
+
+    .panel-hbar-metric { font-size: 15px; font-weight: 800; text-align: right; min-width: 58px; }
+    .panel-hbar-diff { font-size: 12px; min-width: 48px; text-align: right; }
+
+    .hbar-track {
+      position: relative;
+      width: 100%;
+      height: 11px;
+      background: var(--bg-bar-track);
+      border: 1px solid rgba(148, 163, 184, 0.22);
+      border-radius: 5px;
+      overflow: hidden;
+    }
+
+    .hbar-fill { height: 100%; border-radius: 4px; transition: width 0.4s ease; }
+
+    /* Overall PT-only 1-row card (STRICTLY NO GRAPH) */
+    .panel-pt-row {
+      display: grid;
+      grid-template-columns: 40px 1fr auto;
+      align-items: center;
+      gap: 10px;
+      padding: 9px 12px;
+      border-radius: 8px;
+      background: rgba(24, 20, 42, 0.84);
+      border: 1px solid rgba(192, 132, 252, 0.28);
+      margin-bottom: 7px;
+      font-size: 14px;
+    }
+
+    .panel-pt-row.is-self {
+      border-color: var(--p1-color);
+      background: rgba(56, 189, 248, 0.16);
+    }
+
+    .event-ellipsis {
+      text-align: center;
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--text-secondary);
+      padding: 2px 0 6px;
+      letter-spacing: 0.18em;
+    }
+
+    .panel-footer-note {
+      padding: 8px 16px 11px;
+      font-size: 11px;
+      color: var(--text-secondary);
+      display: flex;
+      justify-content: space-between;
+      border-top: 1px solid var(--border-subtle);
+      background: rgba(8, 11, 20, 0.72);
+    }
+
+    /* =====================================================================
+       LAYOUT B: BOARD (?layout=board) — 1920px x 1080px
+       ===================================================================== */
+    .board-shell {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      padding: 24px 32px;
+      pointer-events: none;
+    }
+
+    .board-header {
+      display: grid;
+      grid-template-columns: 380px 1fr 380px;
+      align-items: center;
+      gap: 20px;
+      padding: 14px 24px;
+      background: var(--bg-surface-strong);
+      border: 1px solid var(--border-accent);
+      border-radius: 14px;
+      backdrop-filter: blur(10px);
+      box-shadow: 0 12px 30px rgba(0, 0, 0, 0.5);
+    }
+
+    .board-header-left { display: flex; align-items: center; gap: 12px; }
+    .board-header-center { text-align: center; min-width: 0; }
+    .board-track-title { font-size: 27px; font-weight: 800; letter-spacing: 0.02em; }
+    .board-track-sub { font-size: 14px; color: var(--text-secondary); margin-top: 3px; }
+    .board-header-right { display: flex; align-items: center; justify-content: flex-end; gap: 10px; }
+
+    /* Board 4P Transparent Stage Area */
+    .board-stage-middle {
+      flex: 1;
+      margin: 18px 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 16px;
+    }
+
+    .stage-hint {
+      padding: 18px 28px;
+      border: 2px dashed rgba(148, 163, 184, 0.35);
+      border-radius: 12px;
+      color: rgba(148, 163, 184, 0.72);
+      font-size: 16px;
+      font-weight: 600;
+      background: rgba(15, 23, 42, 0.35);
+      text-align: center;
+    }
+
+    /* Board 4P Bottom Scoreboard */
+    .board-bottom-4p { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; }
+    .board-bottom-4p.cols-2 { grid-template-columns: repeat(2, 1fr); padding: 0 220px; gap: 28px; }
+
+    .board-player-card {
+      background: var(--bg-surface-strong);
+      border: 1px solid var(--border-subtle);
+      border-top: 4px solid var(--p1-color);
+      border-radius: 12px;
+      padding: 14px 18px;
+      display: grid;
+      grid-template-columns: 1fr 112px;
+      align-items: center;
+      gap: 14px;
+      backdrop-filter: blur(10px);
+      box-shadow: 0 12px 28px rgba(0, 0, 0, 0.5);
+    }
+
+    .board-card-live-side {
+      display: grid;
+      grid-template-columns: 16px 1fr;
+      align-items: center;
+      gap: 12px;
+      min-width: 0;
+    }
+
+    .board-meter-v {
+      width: 14px;
+      height: 78px;
+      background: var(--bg-bar-track);
+      border-radius: 4px;
+      display: flex;
+      align-items: flex-end;
+      overflow: hidden;
+      border: 1px solid rgba(148, 163, 184, 0.25);
+    }
+
+    .board-meter-fill { width: 100%; transition: height 0.35s ease; }
+    .board-card-name { font-size: 15px; font-weight: 700; color: var(--text-primary); margin-bottom: 2px; }
+    .board-card-sublabel { font-size: 10px; font-weight: 800; letter-spacing: 0.06em; color: var(--text-secondary); text-transform: uppercase; }
+    .board-card-score-row { display: flex; align-items: baseline; gap: 8px; margin-top: 2px; }
+    .board-card-score { font-size: 30px; font-weight: 800; line-height: 1.05; }
+
+    .board-card-total-box {
+      border-left: 1px solid var(--border-subtle);
+      padding-left: 12px;
+      text-align: right;
+    }
+
+    .board-card-total-label { font-size: 10px; font-weight: 800; color: #d8b4fe; letter-spacing: 0.06em; text-transform: uppercase; }
+    .board-card-pts { font-size: 22px; font-weight: 800; color: #f3e8ff; line-height: 1.2; margin-top: 2px; }
+    .board-card-overall-rank { font-size: 12px; font-weight: 700; color: var(--text-secondary); margin-top: 2px; }
+
+    /* =====================================================================
+       BOARD 20P: 2-COLUMN 2-ROW WIDE BAR CARDS (NO COL HEADER, NO STATUS PILLS)
+       ===================================================================== */
+    .board-20p-grid {
+      flex: 1;
+      margin-top: 16px;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 20px;
+    }
+
+    .board-20p-col {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      border-radius: 14px;
+      padding: 12px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+      backdrop-filter: blur(10px);
+    }
+
+    /* 2-row wide-bar card for PLAYING / RESULT (EX SCORE / MISS COUNT ONLY) */
+    .board-20p-card {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      gap: 7px;
+      padding: 8px 14px;
+      border-radius: 9px;
+      background: var(--bg-card);
+      border: 1px solid var(--border-subtle);
+    }
+
+    .board-20p-card-top {
+      display: grid;
+      grid-template-columns: 50px 1fr auto auto auto;
+      align-items: center;
+      gap: 14px;
+    }
+
+    .board-20p-player {
+      font-size: 18px;
+      font-weight: 700;
+    }
+
+    .board-20p-metric {
+      font-size: 22px;
+      font-weight: 800;
+      text-align: right;
+      min-width: 84px;
+    }
+
+    .board-20p-diff {
+      font-size: 15px;
+      min-width: 62px;
+      text-align: right;
+    }
+
+    .board-wide-bar-track {
+      position: relative;
+      width: 100%;
+      height: 15px;
+      background: var(--bg-bar-track);
+      border: 1px solid rgba(148, 163, 184, 0.26);
+      border-radius: 6px;
+      overflow: hidden;
+    }
+
+    .board-wide-bar-track::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background-image: linear-gradient(
+        90deg,
+        transparent 19.7%, rgba(148, 163, 184, 0.14) 20%, transparent 20.3%,
+        transparent 39.7%, rgba(148, 163, 184, 0.14) 40%, transparent 40.3%,
+        transparent 59.7%, rgba(148, 163, 184, 0.14) 60%, transparent 60.3%,
+        transparent 79.7%, rgba(148, 163, 184, 0.14) 80%, transparent 80.3%
+      );
+      pointer-events: none;
+      z-index: 2;
+    }
+
+    .board-wide-bar-fill {
+      position: relative;
+      z-index: 1;
+      height: 100%;
+      border-radius: 5px;
+      transition: width 0.4s ease;
+    }
+
+    /* Overall PT-only 1-row card for SELECTING / FINAL (STRICTLY NO GRAPH, NO STATUS) */
+    .board-20p-pt-row {
+      flex: 1;
+      display: grid;
+      grid-template-columns: 56px 1fr auto;
+      align-items: center;
+      gap: 16px;
+      padding: 0 20px;
+      border-radius: 9px;
+      background: rgba(24, 20, 42, 0.84);
+      border: 1px solid rgba(192, 132, 252, 0.28);
+    }
+
+    .board-20p-pt-value {
+      font-size: 24px;
+      font-weight: 800;
+      color: #f3e8ff;
+      min-width: 110px;
+      text-align: right;
+    }
+  </style>
+</head>
+<body class="bg-game">
+  <!-- Interactive Wireframe Control Bar -->
+  <div class="controls">
+    <div class="controls-group">
+      <span class="controls-label">Layout</span>
+      <button class="btn" data-set-layout="panel">panel (本人 520px)</button>
+      <button class="btn" data-set-layout="board">board (主催 16:9)</button>
+    </div>
+
+    <div class="controls-group">
+      <span class="controls-label">Mode</span>
+      <button class="btn" data-set-mode="arena">ARENA (4人)</button>
+      <button class="btn" data-set-mode="bpl">BPL (2人/3Stg)</button>
+      <button class="btn" data-set-mode="event20">HOST_EVENT (20人・参加)</button>
+      <button class="btn" data-set-mode="event20_host">HOST_EVENT (20人・主催)</button>
+    </div>
+
+    <div class="controls-group">
+      <span class="controls-label">Rule</span>
+      <button class="btn" data-set-rule="EX_SCORE">EX SCORE</button>
+      <button class="btn" data-set-rule="MISS_COUNT">MISS COUNT</button>
+    </div>
+
+    <div class="controls-group">
+      <span class="controls-label">Phase</span>
+      <button class="btn" data-set-phase="PLAYING">PLAYING (LIVE)</button>
+      <button class="btn" data-set-phase="RESULT">RESULT (曲確定)</button>
+      <button class="btn" data-set-phase="SELECTING">SELECTING (総合pt)</button>
+      <button class="btn" data-set-phase="FINAL">FINAL (総合pt)</button>
+      <button class="btn" data-set-phase="IDLE">IDLE (透過)</button>
+    </div>
+
+    <div class="controls-group">
+      <span class="controls-label">BG</span>
+      <button class="btn" data-set-bg="bg-game">模擬ゲーム</button>
+      <button class="btn" data-set-bg="bg-checker">透過確認</button>
+      <button class="btn" data-set-bg="bg-transparent">完全透過</button>
+    </div>
+
+    <div class="controls-group">
+      <button class="btn" id="toggleGuides">設計ガイド: OFF</button>
+      <button class="btn" id="toggleSim">LIVE擬似更新: OFF</button>
+      <button class="btn danger" id="toggleObs">OBS確認 (Esc復帰)</button>
+    </div>
+  </div>
+
+  <div class="viewport">
+    <div class="canvas-16x9" id="canvas">
+      <div class="mock-gameplay-lane" id="mockLane">
+        <div class="mock-lane-label">INFINITAS 1P プレー領域<br />(背景イメージ)</div>
+        <div class="mock-lane-label">EX SCORE / GROOVE GAUGE</div>
+      </div>
+      <div id="overlayRoot"></div>
+    </div>
+  </div>
+
+  <script>
+    const params = new URLSearchParams(window.location.search);
+
+    const state = {
+      layout: params.get("layout") === "panel" ? "panel" : "board",
+      mode: ["arena", "bpl", "event20", "event20_host"].includes(params.get("mode"))
+        ? params.get("mode")
+        : "event20_host",
+      rule: params.get("rule") === "MISS_COUNT" ? "MISS_COUNT" : "EX_SCORE",
+      phase: ["PLAYING", "SELECTING", "RESULT", "FINAL", "IDLE"].includes(params.get("phase"))
+        ? params.get("phase")
+        : "PLAYING",
+      bg: params.get("obs") === "1" ? "bg-transparent" : "bg-game",
+      obsMode: params.get("obs") === "1",
+      showGuides: false,
+      simRunning: false,
+      hostPage: 0,
+      tick: 0,
+    };
+
+    const COLORS = ["#38bdf8", "#f472b6", "#fbbf24", "#34d399"];
+
+    function getBarGradient(rank, isSelf) {
+      if (isSelf) return "linear-gradient(90deg, #0284c7, #38bdf8, #7dd3fc)";
+      if (rank === 1) return "linear-gradient(90deg, #ca8a04, #facc15, #fef08a)";
+      if (rank === 2) return "linear-gradient(90deg, #64748b, #cbd5e1, #f1f5f9)";
+      if (rank === 3) return "linear-gradient(90deg, #c2410c, #fb923c, #fdba74)";
+      return "linear-gradient(90deg, #1d4ed8, #3b82f6, #60a5fa)";
+    }
+
+    function buildMockSnapshot() {
+      if (state.phase === "IDLE") {
+        return { version: 1, active: false };
+      }
+
+      const isMiss = state.rule === "MISS_COUNT";
+      const isPlaying = state.phase === "PLAYING";
+      const hasTrackMetric = state.phase === "PLAYING" || state.phase === "RESULT";
+
+      const track = {
+        title: "NEON OVERDRIVE -EXTENDED CYBERNETIC EDITION-",
+        difficulty: "SPA",
+        level: 12,
+        pickedByName: "PLAYER 02",
+      };
+
+      let count = 4;
+      let roomMode = "ARENA";
+      let roundLabel = "ROUND 2 / 4";
+
+      if (state.mode === "bpl") {
+        count = 2;
+        roomMode = "BPL";
+        roundLabel = "STAGE 2 / 3";
+      } else if (state.mode === "event20" || state.mode === "event20_host") {
+        count = 20;
+        roomMode = "HOST_EVENT";
+        roundLabel = "TRACK 2 / 4";
+      }
+
+      const selfIndex = state.mode === "event20" ? 11 : state.mode === "event20_host" ? -1 : 0;
+
+      const rawPlayers = [];
+      for (let i = 0; i < count; i++) {
+        const wobble = state.simRunning ? Math.round(Math.sin(state.tick * 0.7 + i * 1.4) * 28) : 0;
+        const ex = Math.max(1200, 3482 - i * 44 + wobble);
+        const miss = Math.max(0, 3 + i * 2 + Math.round(wobble / 10));
+
+        let totalPoints;
+        if (roomMode === "ARENA") {
+          totalPoints = [2, 4, 1, 0][i] ?? 0;
+        } else if (roomMode === "BPL") {
+          totalPoints = [1, 2][i] ?? 0;
+        } else {
+          totalPoints = (count - ((i * 7 + 3) % count)) * 2;
+        }
+
+        rawPlayers.push({
+          id: `p_${i + 1}`,
+          name: i === selfIndex ? "YOU (PLAYER)" : `PLAYER ${String(i + 1).padStart(2, "0")}`,
+          isSelf: i === selfIndex,
+          totalPoints,
+          trackMetricValue: hasTrackMetric ? (isMiss ? miss : ex) : null,
+        });
+      }
+
+      // 1) Overall Rank (strictly by totalPoints desc — NO BAR RATIO)
+      const byOverall = [...rawPlayers].sort((a, b) => b.totalPoints - a.totalPoints);
+      byOverall.forEach((p, idx) => {
+        p.totalRank = idx + 1;
+      });
+
+      // 2) Current Track Rank & Bar Ratio (strictly EX SCORE / MISS COUNT)
+      if (hasTrackMetric) {
+        const byTrack = [...rawPlayers].sort((a, b) =>
+          isMiss ? a.trackMetricValue - b.trackMetricValue : b.trackMetricValue - a.trackMetricValue
+        );
+        const topMetric = byTrack[0].trackMetricValue;
+        const maxMetric = isMiss
+          ? Math.max(...byTrack.map((p) => p.trackMetricValue), 1)
+          : Math.max(...byTrack.map((p) => p.trackMetricValue), 3600);
+
+        byTrack.forEach((p, idx) => {
+          p.trackRank = idx + 1;
+          p.trackMetricDiff = p.trackMetricValue - topMetric;
+          p.trackProgressRatio = isMiss
+            ? Math.max(0.12, 1 - p.trackMetricValue / (maxMetric * 1.15))
+            : Math.min(1, Math.max(0.12, p.trackMetricValue / maxMetric));
+        });
+      } else {
+        rawPlayers.forEach((p) => {
+          p.trackRank = null;
+          p.trackMetricDiff = null;
+          p.trackProgressRatio = 0;
+        });
+      }
+
+      return {
+        version: 1,
+        active: true,
+        roomMode,
+        rule: state.rule,
+        phase: state.phase,
+        round: { label: roundLabel },
+        track,
+        live: {
+          enabled: isPlaying,
+          spoilerProtected: false,
+          shutterHeld: state.phase === "RESULT",
+        },
+        players: rawPlayers,
+      };
+    }
+
+    function ruleLabel(rule) {
+      return rule === "MISS_COUNT" ? "MISS COUNT" : "EX SCORE";
+    }
+
+    function formatDiff(val) {
+      if (val === null || val === undefined) return "--";
+      if (val === 0) return "1ST";
+      return val > 0 ? `+${val}` : `${val}`;
+    }
+
+    function diffClass(val, rule) {
+      if (val === null || val === 0) return "diff-ref";
+      if (rule === "MISS_COUNT") return val < 0 ? "diff-pos" : "diff-neg";
+      return val > 0 ? "diff-pos" : "diff-neg";
+    }
+
+    function rankClass(rank) {
+      if (rank === 1) return "rank-1";
+      if (rank === 2) return "rank-2";
+      if (rank === 3) return "rank-3";
+      return "";
+    }
+
+    // =========================================================================
+    // RENDER: LAYOUT A (PANEL — 520px)
+    // =========================================================================
+    function renderPanel(snap) {
+      const isEvent = snap.roomMode === "HOST_EVENT" || snap.players.length > 4;
+      const rText = ruleLabel(snap.rule);
+      const modeText = snap.roomMode.replace("_", " ");
+      const hasTrackMetric = snap.phase === "PLAYING" || snap.phase === "RESULT";
+
+      let bodyHtml = "";
+
+      if (!isEvent) {
+        const overallSorted = [...snap.players].sort((a, b) => a.totalRank - b.totalRank);
+        let topSection = "";
+
+        if (hasTrackMetric) {
+          const trackSorted = [...snap.players].sort((a, b) => a.trackRank - b.trackRank);
+          const colsClass = snap.players.length <= 2 ? "bars-grid cols-2" : "bars-grid";
+          const barsHtml = trackSorted
+            .map((p, idx) => {
+              const color = COLORS[idx % COLORS.length];
+              const hPct = Math.round((p.trackProgressRatio || 0) * 100);
+              return `
+                <div class="bar-col ${p.isSelf ? "is-self" : ""}">
+                  <div class="bar-track-rank mono">#${p.trackRank}</div>
+                  <div class="bar-score mono" style="color:${color}">
+                    ${p.trackMetricValue.toLocaleString()}
+                  </div>
+                  <div class="bar-track">
+                    <div class="bar-fill" style="height:${hPct}%; background: linear-gradient(180deg, ${color}, rgba(15,23,42,0.4));"></div>
+                  </div>
+                  <div class="bar-name truncate">${p.name}</div>
+                  <div class="bar-diff mono ${diffClass(p.trackMetricDiff, snap.rule)}">
+                    ${formatDiff(p.trackMetricDiff)}
+                  </div>
+                </div>
+              `;
+            })
+            .join("");
+
+          topSection = `
+            <div class="panel-live-bars" data-zone="this-track-live" data-spec="EX SCORE / MISS COUNT bars only">
+              <div class="section-caption">
+                <span>THIS TRACK — ${rText}</span>
+                <span class="axis-tag axis-track">${snap.live.shutterHeld ? "FINAL TRACK" : "LIVE"}</span>
+              </div>
+              <div class="${colsClass}">${barsHtml}</div>
+            </div>
+          `;
+        }
+
+        const standingsHtml = overallSorted
+          .map(
+            (p) => `
+            <div class="standing-row ${p.isSelf ? "is-self" : ""}">
+              <div class="rank-badge mono ${rankClass(p.totalRank)}">#${p.totalRank}</div>
+              <div class="truncate" style="font-weight:700;">${p.name}</div>
+              <div class="pts-text mono">${p.totalPoints} pt</div>
+            </div>
+          `
+          )
+          .join("");
+
+        bodyHtml = `
+          ${topSection}
+          <div class="panel-standings" data-zone="overall-standings" data-spec="TOTAL PT only (NO GRAPHS)">
+            <div class="section-caption">
+              <span>OVERALL STANDINGS</span>
+              <span class="axis-tag axis-overall">TOTAL PT</span>
+            </div>
+            ${standingsHtml}
+          </div>
+        `;
+      } else {
+        const sorted = hasTrackMetric
+          ? [...snap.players].sort((a, b) => a.trackRank - b.trackRank)
+          : [...snap.players].sort((a, b) => a.totalRank - b.totalRank);
+
+        const selfIdx = sorted.findIndex((p) => p.isSelf);
+        let rowsHtml = "";
+        let footerCaption = "";
+
+        const renderItem = (p) => {
+          if (hasTrackMetric) {
+            const barPct = Math.round((p.trackProgressRatio || 0) * 100);
+            return `
+              <div class="panel-hbar-card ${p.isSelf ? "is-self" : ""}">
+                <div class="panel-hbar-top">
+                  <div class="rank-badge mono ${rankClass(p.trackRank)}">#${p.trackRank}</div>
+                  <div class="truncate" style="font-weight:700;">${p.name}</div>
+                  <div class="panel-hbar-metric mono">${p.trackMetricValue.toLocaleString()}</div>
+                  <div class="panel-hbar-diff mono ${diffClass(p.trackMetricDiff, snap.rule)}">
+                    ${formatDiff(p.trackMetricDiff)}
+                  </div>
+                  <span class="pt-chip mono">TOT ${p.totalPoints}pt</span>
+                </div>
+                <div class="hbar-track">
+                  <div class="hbar-fill" style="width:${barPct}%; background:${getBarGradient(p.trackRank, p.isSelf)};"></div>
+                </div>
+              </div>
+            `;
+          } else {
+            return `
+              <div class="panel-pt-row ${p.isSelf ? "is-self" : ""}">
+                <div class="rank-badge mono ${rankClass(p.totalRank)}">#${p.totalRank}</div>
+                <div class="truncate" style="font-weight:700;">${p.name}</div>
+                <div class="pts-text mono">${p.totalPoints} pt</div>
+              </div>
+            `;
+          }
+        };
+
+        if (selfIdx >= 0) {
+          if (selfIdx < 5) {
+            rowsHtml = sorted.slice(0, 7).map(renderItem).join("");
+          } else {
+            const top5 = sorted.slice(0, 5);
+            const aroundStart = Math.max(5, selfIdx - 1);
+            const aroundEnd = Math.min(sorted.length, selfIdx + 2);
+            const around = sorted.slice(aroundStart, aroundEnd);
+            rowsHtml =
+              top5.map(renderItem).join("") +
+              (aroundStart > 5 ? `<div class="event-ellipsis">• • •</div>` : "") +
+              around.map(renderItem).join("");
+          }
+          footerCaption = `TOP 5 + SELF PINNED (${sorted.length} PLAYERS)`;
+        } else {
+          const top3 = sorted.slice(0, 3);
+          const pageSlice =
+            state.hostPage === 0 ? sorted.slice(3, 8) : sorted.slice(8, 13);
+          rowsHtml =
+            top3.map(renderItem).join("") +
+            `<div class="event-ellipsis">AUTO PAGE ${state.hostPage + 1} / 2</div>` +
+            pageSlice.map(renderItem).join("");
+          footerCaption = `HOST FALLBACK: TOP 3 + PAGED (${sorted.length} PLAYERS)`;
+        }
+
+        bodyHtml = `
+          <div class="panel-event-list" data-zone="${hasTrackMetric ? "event-hbar-live" : "event-overall-pt"}" data-spec="${hasTrackMetric ? "Bars = Track Score ONLY" : "NO GRAPHS = Total PT"}">
+            <div class="section-caption">
+              <span>${hasTrackMetric ? `THIS TRACK — ${rText} (2s AGG)` : "OVERALL STANDINGS — TOTAL PT"}</span>
+              <span class="axis-tag ${hasTrackMetric ? "axis-track" : "axis-overall"}">
+                ${hasTrackMetric ? rText : "TOTAL PT (NO BAR)"}
+              </span>
+            </div>
+            ${rowsHtml}
+          </div>
+          <div class="panel-footer-note">
+            <span>${footerCaption}</span>
+            <span>${hasTrackMetric ? "BAR = " + rText : "OVERALL PT TABLE"}</span>
+          </div>
+        `;
+      }
+
+      return `
+        <div class="overlay-panel-anchor">
+          <div class="panel-shell" data-zone="panel-root" data-spec="520px panel">
+            <div class="panel-header" data-zone="header" data-spec="Mode / Round / Rule">
+              <div class="panel-header-left">
+                <span class="badge badge-mode">${modeText}</span>
+                <span class="panel-round mono">${snap.round.label}</span>
+              </div>
+              <div style="display:flex; gap:6px; align-items:center;">
+                ${
+                  snap.live.enabled
+                    ? `<span class="badge badge-live"><span class="live-dot"></span>LIVE</span>`
+                    : `<span class="badge badge-phase">${snap.phase}</span>`
+                }
+                <span class="badge badge-rule">${rText}</span>
+              </div>
+            </div>
+
+            <div class="panel-track" data-zone="track-info" data-spec="Long-title safe">
+              <div class="track-title truncate">${snap.track.title}</div>
+              <div class="track-meta">
+                <div><span class="diff-pill">${snap.track.difficulty} Lv.${snap.track.level}</span></div>
+                <div class="truncate">PICK: ${snap.track.pickedByName}</div>
+              </div>
+            </div>
+
+            ${bodyHtml}
+          </div>
+        </div>
+      `;
+    }
+
+    // =========================================================================
+    // RENDER: LAYOUT B (BOARD — 1920 x 1080)
+    // =========================================================================
+    function renderBoard(snap) {
+      const isEvent = snap.roomMode === "HOST_EVENT" || snap.players.length > 4;
+      const rText = ruleLabel(snap.rule);
+      const modeText = snap.roomMode.replace("_", " ");
+      const hasTrackMetric = snap.phase === "PLAYING" || snap.phase === "RESULT";
+
+      const headerHtml = `
+        <div class="board-header" data-zone="board-header" data-spec="1920w Top Bar">
+          <div class="board-header-left">
+            <span class="badge badge-mode" style="font-size:15px; padding:6px 13px;">${modeText}</span>
+            <span class="mono" style="font-size:19px; font-weight:800;">${snap.round.label}</span>
+          </div>
+          <div class="board-header-center">
+            <div class="board-track-title truncate">
+              ${hasTrackMetric ? snap.track.title : "OVERALL STANDINGS — TOTAL POINTS"}
+            </div>
+            <div class="board-track-sub">
+              <span class="diff-pill">${snap.track.difficulty} Lv.${snap.track.level}</span>
+              <span>${hasTrackMetric ? "PICK: " + snap.track.pickedByName : snap.track.title}</span>
+            </div>
+          </div>
+          <div class="board-header-right">
+            ${
+              hasTrackMetric
+                ? `<span class="badge badge-rule" style="font-size:14px; padding:6px 12px;">${rText}</span>`
+                : `<span class="badge badge-overall" style="font-size:14px; padding:6px 12px;">TOTAL PT</span>`
+            }
+            ${
+              snap.live.enabled
+                ? `<span class="badge badge-live" style="font-size:14px; padding:6px 12px;"><span class="live-dot"></span>LIVE</span>`
+                : `<span class="badge badge-phase" style="font-size:14px; padding:6px 12px;">${snap.phase}</span>`
+            }
+          </div>
+        </div>
+      `;
+
+      if (!isEvent) {
+        const sorted = hasTrackMetric
+          ? [...snap.players].sort((a, b) => a.trackRank - b.trackRank)
+          : [...snap.players].sort((a, b) => a.totalRank - b.totalRank);
+        const colsClass = snap.players.length <= 2 ? "board-bottom-4p cols-2" : "board-bottom-4p";
+
+        const cardsHtml = sorted
+          .map((p, idx) => {
+            const color = COLORS[idx % COLORS.length];
+            const hPct = Math.round((p.trackProgressRatio || 0) * 100);
+            return `
+              <div class="board-player-card" style="border-top-color:${color};">
+                <div class="board-card-live-side">
+                  <div class="board-meter-v" style="opacity:${hasTrackMetric ? 1 : 0.2};">
+                    <div class="board-meter-fill" style="height:${hasTrackMetric ? hPct : 0}%; background:${color};"></div>
+                  </div>
+                  <div style="min-width:0;">
+                    <div class="board-card-name truncate">${p.name}</div>
+                    <div class="board-card-sublabel">THIS TRACK ${p.trackRank ? "#" + p.trackRank : ""} • ${rText}</div>
+                    <div class="board-card-score-row">
+                      <span class="board-card-score mono" style="color:${color};">
+                        ${p.trackMetricValue !== null ? p.trackMetricValue.toLocaleString() : "---"}
+                      </span>
+                      <span class="mono ${diffClass(p.trackMetricDiff, snap.rule)}" style="font-size:14px;">
+                        ${formatDiff(p.trackMetricDiff)}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+                <div class="board-card-total-box">
+                  <div class="board-card-total-label">TOTAL PT</div>
+                  <div class="board-card-pts mono">${p.totalPoints} pt</div>
+                  <div class="board-card-overall-rank mono">OVERALL #${p.totalRank}</div>
+                </div>
+              </div>
+            `;
+          })
+          .join("");
+
+        return `
+          <div class="board-shell" data-zone="board-root" data-spec="1920x1080 Stage">
+            ${headerHtml}
+            <div class="board-stage-middle" data-zone="stage-transparent-area" data-spec="OBS Gameplay Composite">
+              <div class="stage-hint">
+                透明エリア（OBS 側で 2〜4 人のゲーム映像・配信背景を合成）
+              </div>
+            </div>
+            <div class="${colsClass}" data-zone="board-bottom-4p" data-spec="Track LIVE | Total PT separated">
+              ${cardsHtml}
+            </div>
+          </div>
+        `;
+      } else {
+        // HOST_EVENT (up to 20P): NO COL HEADER, NO STATUS PILLS
+        const sorted = hasTrackMetric
+          ? [...snap.players].sort((a, b) => a.trackRank - b.trackRank)
+          : [...snap.players].sort((a, b) => a.totalRank - b.totalRank);
+
+        const leftPlayers = sorted.slice(0, 10);
+        const rightPlayers = sorted.slice(10, 20);
+
+        const renderCol = (list, label) => `
+          <div class="board-20p-col" data-zone="${hasTrackMetric ? "wide-bar-col" : "overall-pt-col"}" data-spec="${label}">
+            ${list
+              .map((p) => {
+                if (hasTrackMetric) {
+                  const barPct = Math.round((p.trackProgressRatio || 0) * 100);
+                  return `
+                    <div class="board-20p-card">
+                      <div class="board-20p-card-top">
+                        <div class="rank-badge mono ${rankClass(p.trackRank)}">#${p.trackRank}</div>
+                        <div class="board-20p-player truncate">${p.name}</div>
+                        <div class="board-20p-metric mono">${p.trackMetricValue.toLocaleString()}</div>
+                        <div class="board-20p-diff mono ${diffClass(p.trackMetricDiff, snap.rule)}">
+                          ${formatDiff(p.trackMetricDiff)}
+                        </div>
+                        <span class="pt-chip mono">TOT ${p.totalPoints}pt</span>
+                      </div>
+                      <div class="board-wide-bar-track">
+                        <div class="board-wide-bar-fill" style="width:${barPct}%; background:${getBarGradient(p.trackRank, p.isSelf)};"></div>
+                      </div>
+                    </div>
+                  `;
+                } else {
+                  return `
+                    <div class="board-20p-pt-row">
+                      <div class="rank-badge mono ${rankClass(p.totalRank)}" style="font-size:16px; padding:5px 0;">
+                        #${p.totalRank}
+                      </div>
+                      <div class="board-20p-player truncate">${p.name}</div>
+                      <div class="board-20p-pt-value mono">${p.totalPoints} pt</div>
+                    </div>
+                  `;
+                }
+              })
+              .join("")}
+          </div>
+        `;
+
+        return `
+          <div class="board-shell" data-zone="board-root" data-spec="${hasTrackMetric ? "1920x1080 2-Row Wide LIVE Bars" : "1920x1080 Overall PT (No Bars)"}">
+            ${headerHtml}
+            <div class="board-20p-grid" data-zone="leaderboard-2col" data-spec="10x2 Grid (No Col Header / No Status)">
+              ${renderCol(leftPlayers, "Rank 1-10")}
+              ${renderCol(rightPlayers, "Rank 11-20")}
+            </div>
+          </div>
+        `;
+      }
+    }
+
+    // =========================================================================
+    // MAIN RENDER & SCALING
+    // =========================================================================
+    function updateCanvasScale() {
+      const canvas = document.getElementById("canvas");
+      if (state.obsMode && state.layout === "panel") {
+        canvas.style.transform = "none";
+        return;
+      }
+      const padTop = state.obsMode ? 0 : 52;
+      const availW = window.innerWidth;
+      const availH = window.innerHeight - padTop;
+      const scale = Math.min(availW / 1920, availH / 1080);
+      canvas.style.transform = `scale(${scale})`;
+    }
+
+    function render() {
+      document.body.className = [
+        state.bg,
+        state.obsMode ? "obs-mode" : "",
+        state.showGuides ? "show-guides" : "",
+        `layout-${state.layout}`,
+      ]
+        .filter(Boolean)
+        .join(" ");
+
+      const mockLane = document.getElementById("mockLane");
+      mockLane.style.display =
+        state.layout === "panel" && state.bg === "bg-game" && !state.obsMode ? "flex" : "none";
+
+      document.querySelectorAll("[data-set-layout]").forEach((b) =>
+        b.classList.toggle("active", b.dataset.setLayout === state.layout)
+      );
+      document.querySelectorAll("[data-set-mode]").forEach((b) =>
+        b.classList.toggle("active", b.dataset.setMode === state.mode)
+      );
+      document.querySelectorAll("[data-set-rule]").forEach((b) =>
+        b.classList.toggle("active", b.dataset.setRule === state.rule)
+      );
+      document.querySelectorAll("[data-set-phase]").forEach((b) =>
+        b.classList.toggle("active", b.dataset.setPhase === state.phase)
+      );
+      document.querySelectorAll("[data-set-bg]").forEach((b) =>
+        b.classList.toggle("active", b.dataset.setBg === state.bg)
+      );
+
+      document.getElementById("toggleGuides").textContent = `設計ガイド: ${state.showGuides ? "ON" : "OFF"}`;
+      document.getElementById("toggleGuides").classList.toggle("active", state.showGuides);
+      document.getElementById("toggleSim").textContent = `LIVE擬似更新: ${state.simRunning ? "ON" : "OFF"}`;
+      document.getElementById("toggleSim").classList.toggle("active", state.simRunning);
+
+      const snap = buildMockSnapshot();
+      const root = document.getElementById("overlayRoot");
+
+      if (!snap.active) {
+        root.innerHTML = "";
+      } else if (state.layout === "panel") {
+        root.innerHTML = renderPanel(snap);
+      } else {
+        root.innerHTML = renderBoard(snap);
+      }
+
+      updateCanvasScale();
+    }
+
+    document.querySelectorAll("[data-set-layout]").forEach((btn) =>
+      btn.addEventListener("click", () => {
+        state.layout = btn.dataset.setLayout;
+        render();
+      })
+    );
+    document.querySelectorAll("[data-set-mode]").forEach((btn) =>
+      btn.addEventListener("click", () => {
+        state.mode = btn.dataset.setMode;
+        render();
+      })
+    );
+    document.querySelectorAll("[data-set-rule]").forEach((btn) =>
+      btn.addEventListener("click", () => {
+        state.rule = btn.dataset.setRule;
+        render();
+      })
+    );
+    document.querySelectorAll("[data-set-phase]").forEach((btn) =>
+      btn.addEventListener("click", () => {
+        state.phase = btn.dataset.setPhase;
+        render();
+      })
+    );
+    document.querySelectorAll("[data-set-bg]").forEach((btn) =>
+      btn.addEventListener("click", () => {
+        state.bg = btn.dataset.setBg;
+        render();
+      })
+    );
+
+    document.getElementById("toggleGuides").addEventListener("click", () => {
+      state.showGuides = !state.showGuides;
+      render();
+    });
+
+    let simTimer = null;
+    document.getElementById("toggleSim").addEventListener("click", () => {
+      state.simRunning = !state.simRunning;
+      if (state.simRunning) {
+        simTimer = setInterval(() => {
+          state.tick += 1;
+          if (state.tick % 6 === 0) state.hostPage = 1 - state.hostPage;
+          render();
+        }, 750);
+      } else if (simTimer) {
+        clearInterval(simTimer);
+        simTimer = null;
+      }
+      render();
+    });
+
+    document.getElementById("toggleObs").addEventListener("click", () => {
+      state.obsMode = true;
+      state.bg = "bg-transparent";
+      render();
+    });
+
+    window.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && state.obsMode) {
+        state.obsMode = false;
+        state.bg = "bg-game";
+        render();
+      }
+    });
+
+    window.addEventListener("resize", updateCanvasScale);
+    render();
+  </script>
+</body>
+</html>
