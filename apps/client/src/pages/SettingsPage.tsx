@@ -643,7 +643,7 @@ export function SettingsPage({ roomJoined, focusSongUnlocks = false, focusObsOve
 
             <GamepadSettings settings={draft} onChange={update => {
               settingsStore.updateGamepad(update);
-              queueAutosave();
+              performAutosave();
             }} />
             <OverlaySettings
               enabled={draft.obsOverlayEnabled === true}

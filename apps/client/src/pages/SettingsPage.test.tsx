@@ -182,8 +182,11 @@ test("ゲームパッドは初期状態で見出しだけを表示し、ブラ�
   await act(async () => { toggle.click(); });
   assert.match(card.textContent ?? "", /デスクトップアプリの設定でコントローラを選んでください/);
   assert.equal(card.querySelector("select")?.disabled, true);
-  await act(async () => { t.mock.timers.tick(500); });
   page.assertSaved({ gamepadEnabled: true });
+  assert.match(page.container.querySelector('[aria-live="polite"]')?.textContent ?? "", /保存しました/);
+  await act(async () => { toggle.click(); });
+  page.assertSaved({ gamepadEnabled: false });
+  assert.equal(toggle.getAttribute("aria-checked"), "false");
 });
 
 test("設定画面で指定パッドの入力をテストし、十字キーを拒否し、重複する割り当てを保存する", async t => {
@@ -233,7 +236,6 @@ test("設定画面で指定パッドの入力をテストし、十字キーを�
   assert.match(card.querySelector('[role="alert"]')?.textContent ?? "", /十字キーは移動専用です/);
   await raw(xbox.id, { code: "east", label: "B ボタン", direction: null });
   assert.doesNotMatch(card.textContent ?? "", /入力待機中|十字キーは移動専用です/);
-  await act(async () => { t.mock.timers.tick(500); });
   page.assertSaved({
     gamepadEnabled: true,
     gamepadBindings: {
@@ -242,7 +244,7 @@ test("設定画面で指定パッドの入力をテストし、十字キーを�
       cancel: DEFAULT_GAMEPAD_BINDINGS.confirm,
     },
   });
-  await act(async () => { page.button("初期値に戻す").click(); t.mock.timers.tick(500); });
+  await act(async () => { page.button("初期値に戻す").click(); });
   page.assertSaved({ gamepadBindings: DEFAULT_GAMEPAD_BINDINGS });
 
   listed = { ...connected, revision: 2, devices: [dedicated], selectedDeviceId: null };
@@ -259,7 +261,6 @@ test("設定画面で指定パッドの入力をテストし、十字キーを�
   await act(async () => {
     select.value = dedicated.id;
     select.dispatchEvent(new page.browser.Event("change", { bubbles: true }) as unknown as Event);
-    t.mock.timers.tick(500);
   });
   page.assertSaved({ gamepadDeviceId: dedicated.id, gamepadDeviceName: dedicated.name });
 });
