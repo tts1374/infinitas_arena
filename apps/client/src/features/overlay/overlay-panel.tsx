@@ -1,12 +1,13 @@
 import { useEffect, useState, type ReactNode } from "react";
+import { Board } from "./overlay-board";
 import {
   eventRows, hostPageCount, modeLabels, roundLabel, ruleLabels,
-  sortOverall, sortTrack, trackDifference, trackProgressRatio,
+  sortOverall, sortTrack, trackProgressRatio,
 } from "./overlay-panel-model";
+import { Difference, Rank, Score } from "./overlay-track-display";
 import type { OverlayPlayer, OverlayRule, OverlaySnapshot } from "./overlay-snapshot";
 
 const HOST_PAGE_MS = 5_000;
-const numberFormat = new Intl.NumberFormat("en-US");
 
 function Caption({ title, tag, overall = false }: { title: string; tag: string; overall?: boolean }) {
   return <h2 className="section-caption">
@@ -15,27 +16,12 @@ function Caption({ title, tag, overall = false }: { title: string; tag: string; 
   </h2>;
 }
 
-function Rank({ rank }: { rank: number | null }) {
-  return <span className="rank-badge mono" data-rank={rank}>{rank === null ? "—" : `#${rank}`}</span>;
-}
-
 function Standing({ player, event = false }: { player: OverlayPlayer; event?: boolean }) {
   return <div className={event ? "event-pt-row" : "standing-row"} data-self={player.isSelf}>
     <Rank rank={player.totalRank} />
     <span className="player-name truncate">{player.name}</span>
     <span className="pts-text mono">{player.totalPoints} pt</span>
   </div>;
-}
-
-function Score({ player }: { player: OverlayPlayer }) {
-  return <span className="track-score mono">
-    {player.trackMetricValue === null ? "—" : numberFormat.format(player.trackMetricValue)}
-  </span>;
-}
-
-function Difference({ player, rule }: { player: OverlayPlayer; rule: OverlayRule }) {
-  const { label, tone } = trackDifference(player, rule);
-  return <span className="track-diff mono" data-tone={tone}>{label}</span>;
 }
 
 function ScoreBar({ player, max, rule, horizontal = false }: {
@@ -166,6 +152,6 @@ export function OverlayView({ snapshot, options }: { snapshot: OverlaySnapshot |
   if (!snapshot?.active || snapshot.phase === "IDLE") {
     return options.get("debug") === "1" ? <p className="overlay-note">対戦の開始を待っています</p> : null;
   }
-  if (options.get("layout") === "board") return <p className="overlay-note">大会ボードは準備中です</p>;
+  if (options.get("layout") === "board") return <Board snapshot={snapshot} />;
   return <Panel snapshot={snapshot} />;
 }

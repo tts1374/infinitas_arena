@@ -155,7 +155,7 @@ test("pre-start protection and pending round counts hide values without displayi
   assert.equal(roundLabel({ ...event, round: { current: 0, total: 0 } }), null);
 });
 
-test("only display fields enter the DOM and the board is a safe fallback", () => {
+test("only display fields enter the panel DOM", () => {
   const snapshot = {
     ...arena, joinCode: "secret-code", inviteUrl: "https://example.invalid/invite",
     passcode: "secret-pass", error: "raw-internal-error",
@@ -164,9 +164,6 @@ test("only display fields enter the DOM and the board is a safe fallback", () =>
   const markup = render(snapshot);
   assert.match(markup, /&lt;script&gt;ordinary DJ name&lt;\/script&gt;/);
   assert.doesNotMatch(markup, /<script|<button|<input|secret-|example\.invalid|raw-internal-error|internal-id|internal-picker|internal-reference/);
-  const board = render(snapshot, "?layout=board");
-  assert.match(board, /大会ボードは準備中です/);
-  assert.doesNotMatch(board, /DJ |score-bar|secret-/);
 });
 
 test("SSE loss and inactive snapshots render nothing outside debug mode", () => {
