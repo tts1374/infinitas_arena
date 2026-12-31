@@ -6,9 +6,9 @@ import { createChartSearch, type ChartSearchState } from "../room/chart-search";
 const chart = (key: string): ChartSearchEntry => ({ chart_key: key, play_style: "SP", difficulty: "ANOTHER", level: 12, title: key, title_qualifier: "", artist: "artist", genre: "genre", title_search_key: key });
 const query: ChartSearchQuery = { play_style: "SP", level_filter: "ANY", keyword: "" };
 function fixture() {
-  const requests: { room: string; query: ChartSearchQuery; resolve: (response: ChartSearchResponse) => void; reject: () => void }[] = [];
+  const requests: { room: string; query: ChartSearchQuery; signal: AbortSignal | undefined; resolve: (response: ChartSearchResponse) => void; reject: () => void }[] = [];
   let latest: ChartSearchState = { charts: [], nextCursor: null, loading: false, error: false };
-  const reader = createChartSearch((room, query) => new Promise((resolve, reject) => requests.push({ room, query, resolve, reject: () => reject(new Error("unavailable")) })), next => { latest = next; });
+  const reader = createChartSearch((room, query, signal) => new Promise((resolve, reject) => requests.push({ room, query, signal, resolve, reject: () => reject(new Error("unavailable")) })), next => { latest = next; });
   return { reader, requests, get latest() { return latest; } };
 }
 
@@ -78,4 +78,24 @@ test("first-page failure retries without a cursor and clears the error on succes
   f.requests[1]!.resolve({ charts: [], next_cursor: null, total_count: 0 }); await retry;
   assert.equal(f.latest.error, false);
   assert.equal(f.latest.totalCount, 0);
+});
+
+test("reset and dispose abort the in-flight AbortSignal before starting a new request", async () => {
+  const f = fixture();
+  const first = f.reader.reset("room-1", { ...query, keyword: "a" });
+  assert.equal(f.requests[0]!.signal?.aborted, false);
+
+  const second = f.reader.reset("room-1", { ...query, keyword: "ab" });
+  assert.equal(f.requests[0]!.signal?.aborted, true);
+  assert.equal(f.requests[1]!.signal?.aborted, false);
+
+  f.requests[0]!.reject();
+  await first;
+  assert.equal(f.latest.error, false);
+
+  f.reader.dispose();
+  assert.equal(f.requests[1]!.signal?.aborted, true);
+  f.requests[1]!.reject();
+  await second;
+  assert.equal(f.latest.error, false);
 });

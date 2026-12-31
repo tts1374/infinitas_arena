@@ -290,7 +290,7 @@ export async function listCharts(baseUrl: string, query: ChartSearchQuery): Prom
   return requestJson<ChartSearchResponse>(url, { method: "GET" });
 }
 
-export async function listRoomCharts(baseUrl: string, roomId: string, query: ChartSearchQuery): Promise<ChartSearchResponse> {
+export async function listRoomCharts(baseUrl: string, roomId: string, query: ChartSearchQuery, signal?: AbortSignal): Promise<ChartSearchResponse> {
   const normalizedBaseUrl = normalizeBaseUrl(baseUrl);
   const searchParams = new URLSearchParams();
 
@@ -308,7 +308,7 @@ export async function listRoomCharts(baseUrl: string, roomId: string, query: Cha
   }
 
   const url = `${normalizedBaseUrl}/api/rooms/${encodeURIComponent(roomId)}/charts?${searchParams}`;
-  return requestJson<ChartSearchResponse>(url, { method: "GET" });
+  return requestJson<ChartSearchResponse>(url, { method: "GET", ...(signal ? { signal } : {}) });
 }
 
 export async function listSongPacks(baseUrl: string): Promise<SongPackListResponse> {
