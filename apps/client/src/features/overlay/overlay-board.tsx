@@ -1,8 +1,7 @@
+import { BoardGrid, BoardPointsRow, BoardWideBar } from "../event/EventBoard";
 import { modeLabels, roundLabel, ruleLabels, sortOverall, sortTrack } from "./overlay-panel-model";
 import type { OverlayPlayer, OverlayRule, OverlaySnapshot } from "./overlay-snapshot";
 import { Difference, Rank, Score } from "./overlay-track-display";
-
-const PLAYERS_PER_COLUMN = 10;
 
 function BoardHeader({ snapshot, trackPhase }: { snapshot: OverlaySnapshot; trackPhase: boolean }) {
   const { roomMode, phase, rule, track, live } = snapshot;
@@ -42,12 +41,9 @@ function EventTrackCard({ player, rule, visible }: { player: OverlayPlayer; rule
       <span className="board-event-name truncate">{player.name}</span>
       <Score player={player} visible={visible} />
       <Difference player={player} rule={rule} visible={visible} />
-      <span className="pt-chip mono">TOT {player.totalPoints}pt</span>
+      <span className="pt-chip board-point-chip mono">TOT {player.totalPoints}pt</span>
     </div>
-    {visible && <div className="board-wide-bar" aria-hidden="true">
-      {player.trackMetricValue !== null && <div className="board-wide-bar-fill"
-        style={{ width: `${player.trackProgressRatio * 100}%` }} />}
-    </div>}
+    {visible && <BoardWideBar fill={player.trackMetricValue === null ? null : player.trackProgressRatio} />}
   </div>;
 }
 
@@ -57,17 +53,9 @@ function EventBoard({ players, rule, trackPhase, trackVisible }: {
   trackPhase: boolean;
   trackVisible: boolean;
 }) {
-  const columns = [players.slice(0, PLAYERS_PER_COLUMN), players.slice(PLAYERS_PER_COLUMN, 2 * PLAYERS_PER_COLUMN)];
-  return <div className="board-event-grid">
-    {columns.map((column, index) => <div className="board-event-column" key={index}>
-      {column.map(player => trackPhase ? <EventTrackCard key={player.id} player={player} rule={rule} visible={trackVisible} />
-        : <div className="board-event-pt-row" key={player.id}>
-          <Rank rank={player.totalRank} />
-          <span className="board-event-name truncate">{player.name}</span>
-          <span className="board-event-points mono">{player.totalPoints} pt</span>
-        </div>)}
-    </div>)}
-  </div>;
+  return <BoardGrid entries={players} renderRow={player => trackPhase
+    ? <EventTrackCard key={player.id} player={player} rule={rule} visible={trackVisible} />
+    : <BoardPointsRow key={player.id} rank={player.totalRank} name={player.name} points={player.totalPoints} />} />;
 }
 
 function StageCard({ player, rule, trackVisible, slot }: {

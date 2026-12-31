@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import { subscribeToOverlay } from "./overlay-feed";
 import { OverlayView } from "./overlay-panel";
 import type { OverlaySnapshot } from "./overlay-snapshot";
+import "../event/event-board.css";
 import "./overlay-panel.css";
 import "./overlay-board.css";
 

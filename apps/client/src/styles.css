@@ -1,6 +1,7 @@
 @import "tailwindcss";
 @import "./tailwind-compat.css";
 @import "./components/room-live-score.css";
+@import "./features/event/event-board.css";
 @import "./components/event-live-score.css";
 
 @layer base {
@@ -45,7 +46,7 @@
 }
 
 .event-room-shell {
-  background: radial-gradient(900px 360px at 20% 0%, #06b6d414, transparent 60%), #111317;
+  background: radial-gradient(900px 360px at 20% 0%, #1d4ed816, transparent 60%), #0d111a;
   font-family: "Segoe UI", "Yu Gothic UI", Meiryo, system-ui, sans-serif;
 }
 
@@ -71,6 +72,14 @@
   --hero-border: #fbbf244d;
   --hero-stripe: linear-gradient(#fde047, #f59e0b);
   --hero-stripe-glow: #f59e0b;
+}
+
+.event-hero[data-accent="purple"] {
+  --hero-glow: #a855f72e;
+  --hero-surface: #201a34;
+  --hero-border: #a78bfa69;
+  --hero-stripe: linear-gradient(#c084fc, #7c3aed);
+  --hero-stripe-glow: #a855f7;
 }
 
 .event-hero::before,

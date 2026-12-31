@@ -1,0 +1,78 @@
+.board-event-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  font-variant-numeric: tabular-nums;
+}
+
+.board-event-column {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+}
+
+.rank-badge {
+  display: block;
+  border-radius: 5px;
+  background: rgba(148, 163, 184, 0.16);
+  text-align: center;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.rank-badge[data-rank="1"] { background: rgba(250, 204, 21, 0.24); color: #facc15; }
+.rank-badge[data-rank="2"] { background: rgba(203, 213, 225, 0.22); color: #cbd5e1; }
+.rank-badge[data-rank="3"] { background: rgba(251, 146, 60, 0.22); color: #fb923c; }
+
+.board-wide-bar {
+  position: relative;
+  overflow: hidden;
+  border: 1px solid var(--board-line, rgba(148, 163, 184, 0.24));
+  background: rgba(9, 13, 23, 0.92);
+}
+
+.board-wide-bar::after {
+  position: absolute;
+  inset: 0;
+  background: repeating-linear-gradient(90deg, transparent 0 calc(20% - 1px), rgba(148, 163, 184, 0.2) calc(20% - 1px) 20%);
+  content: "";
+}
+
+.board-wide-bar-fill {
+  height: 100%;
+  border-radius: var(--board-fill-radius, inherit);
+  background: var(--board-fill, linear-gradient(90deg, #1d4ed8, #3b82f6, #60a5fa));
+  transition: width 0.4s ease;
+}
+
+.board-event-card[data-rank="1"] { --board-fill: linear-gradient(90deg, #ca8a04, #facc15, #fef08a); }
+.board-event-card[data-rank="2"] { --board-fill: linear-gradient(90deg, #64748b, #cbd5e1, #f1f5f9); }
+.board-event-card[data-rank="3"] { --board-fill: linear-gradient(90deg, #c2410c, #fb923c, #fdba74); }
+.board-event-card[data-self="true"] { --board-fill: linear-gradient(90deg, #0284c7, #38bdf8, #7dd3fc); }
+
+.board-event-pt-row {
+  display: grid;
+  min-width: 0;
+  align-items: center;
+  border: 1px solid rgba(192, 132, 252, 0.28);
+  background: rgba(24, 20, 42, 0.84);
+}
+
+.board-event-points {
+  color: #f3e8ff;
+  text-align: right;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.board-point-chip {
+  border: 1px solid rgba(192, 132, 252, 0.42);
+  border-radius: 5px;
+  background: rgba(192, 132, 252, 0.14);
+  color: #e9d5ff;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .board-wide-bar-fill { transition: none; }
+}

@@ -5,7 +5,7 @@ import { EVENT_LIVE_SCORE_EXPIRY_MS, type EventLiveScoreSnapshotPayload, type Ev
 import { getEventVisualScenario } from "../dev/event-visual-scenarios";
 import { EventRoundsReview } from "../features/event/EventFinalReview";
 import { EventConfirmDialog } from "../features/event/EventConfirmDialog";
-import { buildEventLiveScoreStage } from "../features/event/event-live-score-stage";
+import { buildEventLiveScoreStage, eventLiveGap, eventLiveTime } from "../features/event/event-live-score-stage";
 import { applyEventLiveScores } from "../services/event-live-score";
 import { EventRoomPage } from "./EventRoomPage";
 import { eventRoomStore, type EventRoomStoreState } from "../stores/event-room-store";
@@ -71,7 +71,7 @@ function render(snapshot: EventRoomSnapshot, state: Partial<EventRoomStoreState>
     errorMessage: null,
     ...state,
   });
-  return renderToStaticMarkup(<EventRoomPage onReturnToEntry={() => undefined} />);
+  return renderToStaticMarkup(<EventRoomPage onReturnToEntry={() => undefined} onOpenObsSettings={() => undefined} />);
 }
 
 test("participant waits for Host without Ready or unready exclusion", () => {
@@ -124,14 +124,15 @@ test("20-player ACTIVE view preserves responsive layout and source failure skip 
   assert.match(markup, /この曲をスキップする/);
   assert.match(markup, /role="progressbar"[^>]*aria-valuemax="20"[^>]*aria-valuenow="19"/);
   assert.doesNotMatch(markup, /結果取得元/);
-  assert.match(markup, /event-player-grid/);
+  assert.equal((markup.match(/class="board-event-card"/g) ?? []).length, 20);
+  assert.equal((markup.match(/class="board-event-column"/g) ?? []).length, 2);
   assert.match(markup, /event-main-action/);
 });
 
-test("Plan A renders a sorted 16-player tournament and a 20-player BP Host view with Kick", () => {
+test("the shared board renders a sorted 16-player tournament and a 20-player BP Host view with Kick", () => {
   const tournament = getEventVisualScenario("event-live-tournament-ex")!.state;
   const tournamentMarkup = render(tournament.snapshot!, tournament);
-  for (const text of ["LIVE・2秒更新", "あなたの提出状況", "1,842", "-26", "確定待ち", "✓ 確定", "取得停止", "切断中", "----", "SKIP"]) {
+  for (const text of ["LIVE・2秒更新", "あなたの提出状況", "1,842", "-26", "確定待ち", "✓ 確定", "取得停止", "切断中", "data-missing=\"true\">—", "SKIP"]) {
     assert.ok(tournamentMarkup.includes(text), text);
   }
   assert.match(tournamentMarkup, /KAZU[\s\S]+RYO-TA[\s\S]+NAOKI[\s\S]+SORA/);
@@ -181,6 +182,35 @@ test("live comparison uses the shorter elapsed time and preserves received sampl
   ]);
 });
 
+test("dedicated Host sorts a single raw score board, using judged notes and elapsed time for BP ties", () => {
+  const participants = Array.from({ length: 6 }, (_, index) => participant(index + 1, { round_status: index === 4 ? "SUBMITTED" : "PENDING" }));
+  const ids = participants.map(player => player.player_id);
+  const snapshot = { ...baseSnapshot, phase: "PLAYING", round_phase: "ACTIVE", participants, current_eligible_player_ids: ids, current_playing_player_ids: ids } satisfies EventRoomSnapshot;
+  const entries = [
+    { bp: 0, ex_score: 2430, notes_judged: 500, elapsed_ms: 90_000 },
+    { bp: 0, ex_score: 3434, notes_judged: 501, elapsed_ms: 89_000 },
+    { bp: 0, ex_score: 3434, notes_judged: 501, elapsed_ms: 91_000 },
+    { bp: 0, ex_score: 0, notes_judged: 0, elapsed_ms: 0 },
+    { bp: 2, ex_score: 1000, notes_judged: 1850, elapsed_ms: 125_000, confirmed: true },
+    { bp: 1, ex_score: 0, notes_judged: 1, elapsed_ms: 0 },
+  ].map((entry, index) => ({ ...entry, player_id: ids[index]!, updated_at_ms: 100, notes: 1850 }));
+  const scores = applyEventLiveScores(snapshot, new Map(), { round_id: "round-1", generation: 1, server_time_ms: 100, entries }, 100);
+  const bp = buildEventLiveScoreStage(participants, scores, null, "MISSCOUNT", 100);
+  assert.deepEqual(bp.map(({ player, live }) => [player.player_id, live.score, live.rank]), [
+    ["player-3", 0, 1], ["player-2", 0, 2], ["player-1", 0, 3], ["player-6", 1, 4], ["player-5", 2, 5], ["player-4", null, null],
+  ]);
+  assert.equal(bp[5]?.live.state, "waiting");
+  assert.equal(bp[4]?.live.scoreConfirmed, true);
+  assert.equal(bp[0]?.live.elapsedMs, 91_000);
+  assert.equal(eventLiveTime(91_000), "1:31");
+  assert.equal(eventLiveGap(0, bp[0]?.live.rank ?? undefined), "1ST");
+  assert.equal(eventLiveGap(0, bp[1]?.live.rank ?? undefined), "±0");
+  const ex = buildEventLiveScoreStage(participants, scores, null, "SCORE", 100);
+  assert.deepEqual(ex.map(({ live }) => [live.score, live.rank]), [[3434, 1], [3434, 2], [2430, 3], [1000, 4], [0, 5], [null, null]]);
+  assert.equal(ex[0]?.live.fill, 3434 / 3700);
+  assert.equal(eventLiveGap(ex[2]?.live.gap ?? 0), "-1,004");
+});
+
 function eventLiveComparisonFixture() {
   const participants = [participant(1, { round_status: "PENDING" }), participant(2, { round_status: "PENDING" }),
     participant(3, { round_status: "PENDING" }), participant(4, { round_status: "SUBMITTED" }),
@@ -226,17 +256,19 @@ test("start wait conceals scores, tracks, gaps and ranks in seat order for a pla
   assert.deepEqual(cards.map(({ player }) => player.player_id), participants.map(player => player.player_id));
   assert.deepEqual(cards.map(({ live }) => live.state), ["waiting", "live", "finished-pending", "confirmed", "live", "confirmed", "live"]);
   for (const { live } of cards) {
-    assert.deepEqual([live.score, live.rank, live.gap, live.fill], [null, null, null, null]);
+    assert.deepEqual([live.score, live.rank, live.gap, live.fill, live.elapsedMs, live.scoreConfirmed], [null, null, null, null, null, false]);
   }
   for (const sessionRole of ["PLAYER", "HOST"] as const) {
     const snapshot = sessionRole === "HOST" ? {
       ...active, host: { ...active.host, player_id: "player-1", plays: true }, settings: { ...active.settings, host_plays: true },
     } : active;
     const markup = render(snapshot, { sessionRole, liveScores: waiting });
-    assert.deepEqual([...markup.matchAll(/<h3 title="(PLAYER_\d+)"/g)].map(match => match[1]), participants.map(player => player.display_name));
-    assert.equal((markup.match(/event-live-missing font-mono">----/g) ?? []).length, 7);
+    assert.deepEqual([...markup.matchAll(/<h3 class="board-event-name"><span[^>]*title="(PLAYER_\d+)"/g)].map(match => match[1]), participants.map(player => player.display_name));
+    assert.equal((markup.match(/event-board-value mono" data-missing="true">—/g) ?? []).length, 7);
     assert.match(markup, /あなたの提出状況[\s\S]*?開始待ち/);
-    assert.doesNotMatch(markup, /event-live-track|data-rank=|event-live-gap|暫定 <strong/);
+    assert.doesNotMatch(markup, /board-wide-bar-fill|data-rank=|data-confirmed="true"|暫定 <strong/);
+    assert.match(markup, /プレーを始めると暫定順位とスコアを表示します/);
+    if (sessionRole === "HOST") assert.match(markup, /disabled="" aria-label="PLAYER_01の管理"/);
     for (const badge of ["LIVE", "確定待ち", "✓ 確定"]) assert.ok(markup.includes(">" + badge + "</span>"));
   }
 });
@@ -245,19 +277,21 @@ test("while playing, each interpolated score drives track, rank and leader gap, 
   t.mock.method(performance, "now", () => 4_100);
   const { active, participants, playing } = eventLiveComparisonFixture();
   const cards = buildEventLiveScoreStage(participants, playing, "player-1", "SCORE", 4_100);
-  assert.deepEqual(cards.map(({ player, live }) => [player.player_id, live.score, live.rank, live.gap, live.fill]), [
-    ["player-6", 155, 1, 0, 155 / 200],
-    ["player-3", 126, 2, -29, 126 / 200],
-    ["player-2", 120, 3, -35, 120 / 200],
-    ["player-4", 110, 4, -45, 110 / 200],
-    ["player-1", 100, 5, -55, 100 / 200],
-    ["player-5", 15, 6, -140, 15 / 200],
-    ["player-7", null, null, null, null],
+  assert.deepEqual(cards.map(({ player, live }) => [player.player_id, live.score, live.rank, live.gap, live.fill, live.elapsedMs, live.scoreConfirmed]), [
+    ["player-6", 155, 1, 0, 155 / 200, null, true],
+    ["player-3", 126, 2, -29, 126 / 200, 20_000, false],
+    ["player-2", 120, 3, -35, 120 / 200, 20_000, false],
+    ["player-4", 110, 4, -45, 110 / 200, 20_000, false],
+    ["player-1", 100, 5, -55, 100 / 200, 20_000, false],
+    ["player-5", 15, 6, -140, 15 / 200, 2_000, false],
+    ["player-7", null, null, null, null, null, false],
   ]);
   const markup = render(active, { liveScores: playing });
   assert.match(markup, /あなたの提出状況[\s\S]*?暫定 <strong[^>]*>5TH<\/strong>[\s\S]*?EX SCORE <strong[^>]*>100<\/strong>[\s\S]*?1位差 <strong>-55<\/strong>/);
-  assert.match(markup, /PLAYER_02<\/h3>[\s\S]*?EX SCORE<\/span> 120[\s\S]*?>-35<\/span>[\s\S]*?width:60%/);
-  assert.match(markup, /PLAYER_07<\/h3>[\s\S]*?event-live-missing font-mono">----<\/span>/);
+  assert.match(markup, /直前の PLAYER_04 との差 <strong>-10<\/strong>/);
+  assert.match(markup, /PLAYER_02<\/span><\/h3>[\s\S]*?data-missing="false">120<\/span>[\s\S]*?>-35<\/span>[\s\S]*?width:60%/);
+  assert.match(markup, /PLAYER_04<\/span><\/h3>[^]*?✓ 確定[^]*?class="event-board-time mono" data-confirmed="false">0:20/);
+  assert.match(markup, /PLAYER_07<\/span><\/h3>[\s\S]*?data-missing="true">—<\/span>/);
 });
 
 test("interpolated BP ranks ascending and uses the same values for gaps and tracks", () => {
@@ -276,14 +310,14 @@ test("after play or outside the song roster, current and confirmed scores drive 
     const { room, scores } = finish(submitted);
     const cards = buildEventLiveScoreStage(room.participants, scores, "player-1", "SCORE", 5_100);
     assert.deepEqual(cards.map(({ live }) => live.score), [190, 185, 180, 171, 155, 105, 15]);
-    assert.deepEqual(cards[5]?.live, { state: submitted ? "confirmed" : "finished-pending", score: 105, rank: 6, gap: -85, fill: 105 / 200 });
+    assert.deepEqual(cards[5]?.live, { state: submitted ? "confirmed" : "finished-pending", score: 105, rank: 6, gap: -85, fill: 105 / 200, elapsedMs: 20_000, scoreConfirmed: submitted });
   }
   const host = buildEventLiveScoreStage(participants, playing, "host", "SCORE", 4_100);
   assert.deepEqual(host.map(({ live }) => live.score), [190, 185, 180, 171, 155, 100, 15]);
-  assert.deepEqual(host[2]?.live, { state: "live", score: 180, rank: 3, gap: -10, fill: 180 / 200 });
+  assert.deepEqual(host[2]?.live, { state: "live", score: 180, rank: 3, gap: -10, fill: 180 / 200, elapsedMs: 30_000, scoreConfirmed: false });
   const outside = { ...active, current_playing_player_ids: active.current_playing_player_ids.slice(1) } satisfies EventRoomSnapshot;
   const observerMarkup = render(outside, { liveScores: waiting });
-  assert.match(observerMarkup, /PLAYER_04<\/h3>[\s\S]*?EX SCORE<\/span> 190[\s\S]*?PLAYER_07<\/h3>[\s\S]*?EX SCORE<\/span> 185/);
+  assert.match(observerMarkup, /PLAYER_04<\/span><\/h3>[\s\S]*?data-missing="false">190<\/span>[\s\S]*?PLAYER_07<\/span><\/h3>[\s\S]*?data-missing="false">185<\/span>/);
   const hostMarkup = render(active, { playerId: "host", sessionRole: "HOST", liveScores: playing });
   assert.doesNotMatch(hostMarkup, /あなたの提出状況/);
 });
@@ -338,8 +372,8 @@ test("disconnected Host and tournament result expose wait, tie, absence, and end
   const playingMarkup = render({ ...baseSnapshot, settings: { ...baseSnapshot.settings, event_type: "TOURNAMENT", host_plays: true }, phase: "PLAYING", round_phase: "RESULT", host: { ...baseSnapshot.host, connected: false, plays: true }, participants: [participant(1), participant(2), participant(3)], fixed_roster_player_ids: ["player-1", "player-2", "player-3"], scoring_size_n: 3, latest_result: round, host_disconnect_deadline: new Date(Date.now() + 60_000).toISOString() }, { resultRounds: [round] });
   assert.match(playingMarkup, /Host再接続待ち/);
   assert.match(playingMarkup, /進行・スキップは一時停止中です/);
-  assert.equal((playingMarkup.match(/1位/g) ?? []).length, 4);
-  assert.match(playingMarkup, /欠場/);
+  assert.equal((playingMarkup.match(/aria-label="1位"/g) ?? []).length, 2);
+  assert.match(playingMarkup, /data-status="absent" title="締切まで未提出">未提出/);
   for (const absence_reason of ["DEADLINE", "NOT_PRESENT"] as const) {
     const absentRound = { ...round, results: [{ ...results[2]!, absence_reason }] } satisfies EventRoundResult;
     const roomMarkup = render({ ...baseSnapshot, phase: "PLAYING", round_phase: "RESULT", latest_result: absentRound }, { resultRounds: [absentRound] });
@@ -372,6 +406,37 @@ test("completed zero-song tournament retains the empty message while incomplete 
   assert.match(render(snapshot), />確定した曲はありません。優勝者はありません。</);
   assert.doesNotMatch(render(snapshot, { resultsSyncComplete: false }), /優勝者はありません/);
   assert.match(render(snapshot, { resultsSyncComplete: false }), /結果を読み込み中です/);
+});
+
+test("OBS stays accessible through live, selection and results while standings follow the event phase", () => {
+  for (const id of ["event-board-ex", "event-board-selecting", "event-board-result", "event-board-final"]) {
+    const { state } = getEventVisualScenario(id)!;
+    const markup = render(state.snapshot!, state);
+    assert.match(markup, /<header[^>]*>[^]*aria-label="OBS の設定を開く"[^]*<\/header>/);
+    assert.doesNotMatch(markup, /PICKING|MISSCOUNT|HOST_EVENT/);
+    if (id === "event-board-selecting") {
+      assert.match(markup, /SELECTING.*総合順位/);
+      assert.match(markup, /この譜面を確定/);
+      assert.equal((markup.match(/class="board-event-pt-row"/g) ?? []).length, 20);
+      assert.doesNotMatch(markup, /board-wide-bar/);
+      for (const event_type of ["TOURNAMENT", "CASUAL"] as const) {
+        const snapshot = { ...state.snapshot!, settings: { ...state.snapshot!.settings, event_type }, ...(event_type === "TOURNAMENT" ? { latest_result: null } : {}) };
+        const firstOrCasual = render(snapshot, { ...state, snapshot, resultRounds: event_type === "TOURNAMENT" ? [] : state.resultRounds });
+        assert.match(firstOrCasual, /この曲の参加対象/);
+        assert.doesNotMatch(firstOrCasual, /board-event-pt-row/);
+      }
+    } else if (id === "event-board-result") {
+      assert.equal((markup.match(/class="board-event-card"/g) ?? []).length, 20);
+      assert.equal((markup.match(/class="board-wide-bar"/g) ?? []).length, 20);
+      assert.equal((markup.match(/TOT \d+pt/g) ?? []).length, 20);
+      assert.match(markup, /aria-pressed="true"[^>]*>曲別<\/button>/);
+    } else if (id === "event-board-final") {
+      assert.match(markup, /上位の総合順位/);
+      assert.equal((markup.match(/class="board-event-pt-row"/g) ?? []).length, 23);
+      assert.doesNotMatch(markup, /board-wide-bar|event-board-kick/);
+      assert.match(markup, /aria-pressed="true"[^>]*>総合<\/button>/);
+    }
+  }
 });
 
 test("final review keeps invalidated song details and only tournaments show the no-winner message", () => {
