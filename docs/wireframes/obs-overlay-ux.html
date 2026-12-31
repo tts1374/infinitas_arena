@@ -1,0 +1,1163 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>INFINITAS Arena — OBS オーバーレイ設定 UI・ロビー導線 ワイヤーフレーム</title>
+  <style>
+    :root {
+      --bg-app: #090d16;
+      --bg-window: #0d1322;
+      --bg-surface: #0f172a;
+      --bg-card: #131b2e;
+      --bg-card-active: #121c33;
+      --bg-input: #020617;
+      --border: rgba(148, 163, 184, 0.22);
+      --border-strong: rgba(148, 163, 184, 0.36);
+      --text-primary: #f8fafc;
+      --text-secondary: #94a3b8;
+      --text-muted: #64748b;
+      --sky: #38bdf8;
+      --sky-dark: #0284c7;
+      --green: #4ade80;
+      --amber: #fbbf24;
+      --rose: #fb7185;
+      --purple: #c084fc;
+      --font-sans: "Inter", "Segoe UI", "Hiragino Kaku Gothic ProN", "Meiryo", system-ui, sans-serif;
+      --font-mono: "Cascadia Code", "Consolas", "Roboto Mono", monospace;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      background: var(--bg-app);
+      color: var(--text-primary);
+      font-family: var(--font-sans);
+      line-height: 1.5;
+    }
+
+    button { font-family: inherit; cursor: pointer; color: inherit; }
+    button:disabled { cursor: not-allowed; }
+    code, .mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+    .truncate { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+    /* Wireframe annotation guides */
+    body.show-guides [data-zone] {
+      outline: 2px dashed rgba(250, 204, 21, 0.85) !important;
+      outline-offset: 2px;
+      position: relative;
+    }
+
+    body.show-guides [data-zone]::after {
+      content: attr(data-zone) " — " attr(data-spec);
+      position: absolute;
+      top: -12px;
+      right: 8px;
+      background: rgba(250, 204, 21, 0.95);
+      color: #090d16;
+      font-family: var(--font-mono);
+      font-size: 10px;
+      font-weight: 700;
+      padding: 2px 7px;
+      border-radius: 4px;
+      z-index: 40;
+      pointer-events: none;
+      white-space: nowrap;
+      max-width: calc(100% - 16px);
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    @keyframes flashHighlight {
+      0% { box-shadow: 0 0 0 0 rgba(56, 189, 248, 0.85); border-color: #38bdf8; }
+      50% { box-shadow: 0 0 0 8px rgba(56, 189, 248, 0.18); border-color: #7dd3fc; }
+      100% { box-shadow: 0 0 0 0 rgba(56, 189, 248, 0); }
+    }
+    .flash-focus { animation: flashHighlight 1.4s ease-out; }
+
+    /* Top Control Bar */
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 50;
+      background: rgba(2, 6, 23, 0.95);
+      backdrop-filter: blur(8px);
+      border-bottom: 1px solid #1e293b;
+      padding: 10px 16px;
+    }
+    .topbar-inner {
+      max-width: 1120px;
+      margin: 0 auto;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .ctrl-group { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+    .ctrl-label {
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--text-secondary);
+      margin-right: 4px;
+    }
+    .ctrl-label.sky { color: var(--sky); }
+    .ctrl-sep { width: 1px; height: 16px; background: #334155; margin: 0 4px; }
+
+    .btn {
+      padding: 5px 10px;
+      border-radius: 7px;
+      font-size: 12px;
+      font-weight: 600;
+      border: 1px solid #334155;
+      background: #0f172a;
+      color: #cbd5e1;
+      transition: background 0.15s, border-color 0.15s;
+    }
+    .btn:hover { background: #1e293b; }
+    .btn.active-sky { background: rgba(56, 189, 248, 0.2); border-color: var(--sky); color: #bae6fd; }
+    .btn.active-green { background: rgba(74, 222, 128, 0.18); border-color: var(--green); color: #bbf7d0; }
+    .btn.active-amber { background: rgba(251, 191, 36, 0.2); border-color: var(--amber); color: #fde68a; }
+
+    /* Main Container */
+    .main {
+      flex: 1;
+      width: 100%;
+      max-width: 1120px;
+      margin: 0 auto;
+      padding: 24px 16px;
+    }
+    .app-window {
+      border-radius: 16px;
+      border: 1px solid #1e293b;
+      background: var(--bg-window);
+      box-shadow: 0 24px 48px rgba(0, 0, 0, 0.5);
+      overflow: hidden;
+    }
+    .app-nav {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 12px 20px;
+      background: rgba(2, 6, 23, 0.9);
+      border-bottom: 1px solid rgba(30, 41, 59, 0.85);
+    }
+    .brand { display: flex; align-items: center; gap: 10px; }
+    .brand-icon {
+      width: 28px;
+      height: 28px;
+      border-radius: 8px;
+      background: linear-gradient(135deg, #38bdf8, #6366f1);
+      color: #020617;
+      font-weight: 900;
+      font-size: 12px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .brand-title { font-size: 14px; font-weight: 700; }
+    .brand-ver { font-size: 11px; color: var(--text-secondary); margin-left: 6px; font-weight: 400; }
+    .nav-pills { display: flex; gap: 6px; }
+    .nav-pill {
+      padding: 5px 10px;
+      border-radius: 6px;
+      border: none;
+      background: transparent;
+      color: var(--text-secondary);
+      font-size: 12px;
+      font-weight: 600;
+    }
+    .nav-pill:hover { color: #f8fafc; }
+    .nav-pill.active { background: #1e293b; color: #7dd3fc; }
+    .screen-root { padding: 24px; }
+
+    /* Settings Page */
+    .settings-wrap { max-width: 780px; margin: 0 auto; display: flex; flex-direction: column; gap: 16px; }
+    .page-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding-bottom: 10px;
+      border-bottom: 1px solid #1e293b;
+    }
+    .page-head h1 { font-size: 18px; font-weight: 700; }
+    .page-head p { font-size: 12px; color: var(--text-secondary); margin-top: 2px; }
+
+    .save-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      border-radius: 6px;
+      font-size: 12px;
+      font-weight: 600;
+      background: rgba(30, 41, 59, 0.8);
+      border: 1px solid #334155;
+      color: #cbd5e1;
+    }
+    .save-pill.saving { background: rgba(56, 189, 248, 0.15); border-color: rgba(56, 189, 248, 0.35); color: #7dd3fc; }
+    .dot { width: 7px; height: 7px; border-radius: 9999px; display: inline-block; flex-shrink: 0; }
+    .dot-green { background: var(--green); }
+    .dot-sky { background: var(--sky); }
+    .dot-amber { background: var(--amber); }
+    .dot-rose { background: var(--rose); }
+    .dot-slate { background: #64748b; }
+
+    .accordion {
+      border-radius: 12px;
+      border: 1px solid #1e293b;
+      background: rgba(15, 23, 42, 0.55);
+      overflow: hidden;
+    }
+    .acc-btn {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 12px 16px;
+      border: none;
+      background: transparent;
+      text-align: left;
+    }
+    .acc-btn:hover { background: rgba(30, 41, 59, 0.45); }
+    .acc-title { font-size: 14px; font-weight: 700; display: flex; align-items: center; gap: 8px; }
+    .acc-tag { font-size: 11px; padding: 2px 7px; border-radius: 4px; background: #1e293b; color: var(--text-secondary); }
+    .acc-body {
+      padding: 14px 16px 16px;
+      border-top: 1px solid rgba(30, 41, 59, 0.85);
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .existing-card {
+      border-radius: 9px;
+      border: 1px solid #1e293b;
+      background: rgba(19, 27, 46, 0.8);
+      padding: 12px 16px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      opacity: 0.78;
+    }
+    .existing-title { font-size: 12px; font-weight: 700; color: #cbd5e1; }
+    .existing-sub { font-size: 12px; color: var(--text-muted); margin-top: 2px; }
+    .existing-tag { font-size: 11px; color: var(--text-muted); }
+
+    /* OBS Card */
+    .obs-card {
+      border-radius: 12px;
+      border: 1px solid #334155;
+      background: var(--bg-card);
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+    .obs-card.enabled { border-color: rgba(56, 189, 248, 0.45); background: var(--bg-card-active); }
+    .obs-card.error { border-color: rgba(251, 113, 133, 0.5); background: rgba(76, 5, 25, 0.25); }
+
+    .obs-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
+    .obs-title-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 4px; }
+    .obs-title-row h2 { font-size: 14px; font-weight: 700; }
+    .obs-desc { font-size: 12px; color: var(--text-secondary); }
+
+    .status-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 2px 9px;
+      border-radius: 9999px;
+      font-size: 11px;
+      font-weight: 700;
+      border: 1px solid transparent;
+    }
+    .status-off { background: #1e293b; color: var(--text-secondary); border-color: #334155; }
+    .status-running { background: rgba(74, 222, 128, 0.15); color: #86efac; border-color: rgba(74, 222, 128, 0.4); }
+    .status-fallback { background: rgba(251, 191, 36, 0.15); color: #fde68a; border-color: rgba(251, 191, 36, 0.4); }
+    .status-error { background: rgba(251, 113, 133, 0.15); color: #fecdd3; border-color: rgba(251, 113, 133, 0.4); }
+
+    .toggle-track {
+      width: 46px;
+      height: 26px;
+      border-radius: 9999px;
+      background: #334155;
+      border: none;
+      position: relative;
+      transition: background 0.2s ease;
+      flex-shrink: 0;
+    }
+    .toggle-track.on { background: var(--sky-dark); }
+    .toggle-thumb {
+      width: 20px;
+      height: 20px;
+      border-radius: 9999px;
+      background: #f8fafc;
+      position: absolute;
+      top: 3px;
+      left: 3px;
+      transition: transform 0.2s ease;
+      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.45);
+    }
+    .toggle-track.on .toggle-thumb { transform: translateX(20px); }
+
+    .error-banner {
+      border-radius: 8px;
+      border: 1px solid rgba(251, 113, 133, 0.4);
+      background: rgba(251, 113, 133, 0.1);
+      padding: 10px 14px;
+      font-size: 12px;
+      color: #fecdd3;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .section-label { font-size: 12px; font-weight: 700; color: #cbd5e1; margin-bottom: 8px; }
+    .layout-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
+    @media (max-width: 640px) { .layout-grid { grid-template-columns: 1fr; } }
+
+    .layout-opt {
+      text-align: left;
+      border-radius: 9px;
+      border: 1px solid #334155;
+      background: rgba(15, 23, 42, 0.65);
+      padding: 12px;
+      transition: border-color 0.15s, background 0.15s;
+    }
+    .layout-opt.selected { border-color: var(--sky); background: rgba(56, 189, 248, 0.15); }
+    .layout-opt-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 4px; }
+    .layout-opt-name { font-size: 12px; font-weight: 700; }
+    .layout-opt-res { font-size: 11px; padding: 2px 6px; border-radius: 4px; background: #1e293b; color: var(--text-secondary); }
+    .layout-opt.selected .layout-opt-res { background: rgba(56, 189, 248, 0.25); color: #bae6fd; }
+    .layout-opt-desc { font-size: 11px; color: var(--text-secondary); }
+    .dimmed { opacity: 0.5; }
+
+    .url-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 6px; padding-top: 4px; }
+    .url-row { display: flex; gap: 8px; }
+    @media (max-width: 640px) { .url-row { flex-direction: column; } }
+    .url-box {
+      flex: 1;
+      padding: 8px 12px;
+      border-radius: 8px;
+      border: 1px solid #334155;
+      background: rgba(2, 6, 23, 0.85);
+      font-size: 12px;
+      color: #e2e8f0;
+      display: flex;
+      align-items: center;
+      min-width: 0;
+    }
+    .url-box.muted { color: var(--text-muted); }
+    .btn-primary {
+      padding: 8px 16px;
+      border-radius: 8px;
+      border: none;
+      background: var(--sky);
+      color: #020617;
+      font-size: 12px;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+    .btn-primary:hover { background: #7dd3fc; }
+    .btn-primary:disabled { background: #1e293b; color: var(--text-muted); }
+
+    .links-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 16px;
+      padding-top: 8px;
+      border-top: 1px solid rgba(30, 41, 59, 0.9);
+      font-size: 12px;
+    }
+    .link-btn { border: none; background: transparent; font-size: 12px; font-weight: 600; color: #7dd3fc; }
+    .link-btn.muted { color: var(--text-secondary); }
+    .drawer {
+      border-radius: 8px;
+      background: rgba(2, 6, 23, 0.78);
+      border: 1px solid #1e293b;
+      padding: 12px;
+      font-size: 12px;
+      color: #cbd5e1;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .drawer.mono-drawer { font-size: 11px; color: var(--text-secondary); }
+
+    /* Lobby Screens */
+    .lobby-wrap { display: flex; flex-direction: column; gap: 20px; }
+    .lobby-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding-bottom: 14px;
+      border-bottom: 1px solid #1e293b;
+    }
+    .badge-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+    .pill {
+      padding: 4px 10px;
+      border-radius: 6px;
+      font-size: 12px;
+      font-weight: 800;
+      border: 1px solid transparent;
+    }
+    .pill-sky { background: rgba(56, 189, 248, 0.18); color: #bae6fd; border-color: rgba(56, 189, 248, 0.4); }
+    .pill-purple { background: rgba(192, 132, 252, 0.18); color: #e9d5ff; border-color: rgba(192, 132, 252, 0.45); }
+    .pill-amber { background: rgba(251, 191, 36, 0.15); color: #fde68a; border-color: rgba(251, 191, 36, 0.35); }
+    .pill-slate { background: #1e293b; color: #cbd5e1; }
+
+    .lobby-actions { display: flex; align-items: center; gap: 8px; }
+    .shortcut-wrap { position: relative; }
+    .shortcut-group {
+      display: inline-flex;
+      align-items: stretch;
+      border-radius: 8px;
+      border: 1px solid #334155;
+      background: rgba(30, 41, 59, 0.75);
+      overflow: hidden;
+    }
+    .shortcut-group.running { border-color: rgba(74, 222, 128, 0.45); background: rgba(74, 222, 128, 0.12); }
+    .shortcut-group.error { border-color: rgba(251, 113, 133, 0.45); background: rgba(251, 113, 133, 0.12); }
+    .shortcut-main {
+      border: none;
+      background: transparent;
+      padding: 6px 12px;
+      font-size: 12px;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      gap: 7px;
+    }
+    .shortcut-main:hover { background: rgba(255, 255, 255, 0.06); }
+    .shortcut-caret {
+      border: none;
+      border-left: 1px solid rgba(74, 222, 128, 0.3);
+      background: transparent;
+      padding: 0 9px;
+      font-size: 12px;
+    }
+    .shortcut-caret:hover { background: rgba(74, 222, 128, 0.18); }
+
+    .popover {
+      position: absolute;
+      right: 0;
+      margin-top: 8px;
+      width: 280px;
+      border-radius: 12px;
+      border: 1px solid #334155;
+      background: #0f172a;
+      box-shadow: 0 20px 40px rgba(0, 0, 0, 0.6);
+      padding: 12px;
+      z-index: 40;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .popover-head {
+      display: flex;
+      justify-content: space-between;
+      font-size: 11px;
+      padding-bottom: 6px;
+      border-bottom: 1px solid #1e293b;
+    }
+    .popover-item {
+      width: 100%;
+      text-align: left;
+      border: none;
+      background: transparent;
+      padding: 8px 10px;
+      border-radius: 8px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .popover-item:hover { background: #1e293b; }
+
+    .lobby-grid { display: grid; grid-template-columns: 2fr 1fr; gap: 16px; }
+    @media (max-width: 820px) { .lobby-grid { grid-template-columns: 1fr; } }
+
+    .player-row {
+      border-radius: 10px;
+      border: 1px solid #1e293b;
+      background: var(--bg-card);
+      padding: 12px 16px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .player-row.self { border-color: rgba(56, 189, 248, 0.45); background: rgba(56, 189, 248, 0.1); }
+    .player-row.empty { border-style: dashed; background: rgba(15, 23, 42, 0.35); color: var(--text-muted); }
+
+    .event-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+    @media (max-width: 640px) { .event-grid { grid-template-columns: repeat(2, 1fr); } }
+    .event-cell {
+      border-radius: 8px;
+      border: 1px solid #1e293b;
+      background: var(--bg-card);
+      padding: 8px 12px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12px;
+    }
+
+    .join-card {
+      border-radius: 12px;
+      border: 1px solid #1e293b;
+      background: rgba(15, 23, 42, 0.72);
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .join-code-box {
+      text-align: center;
+      font-size: 18px;
+      font-weight: 800;
+      letter-spacing: 0.14em;
+      padding: 10px;
+      border-radius: 8px;
+      background: var(--bg-input);
+      border: 1px solid #1e293b;
+    }
+    .btn-block {
+      width: 100%;
+      padding: 9px 12px;
+      border-radius: 9px;
+      border: none;
+      font-size: 13px;
+      font-weight: 700;
+    }
+    .btn-slate { background: #1e293b; color: #e2e8f0; font-size: 12px; }
+    .btn-slate:hover { background: #334155; }
+    .btn-purple { background: var(--purple); color: #020617; }
+    .btn-purple:hover { background: #d8b4fe; }
+
+    /* Footer Summary */
+    .summary-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-top: 20px; }
+    @media (max-width: 768px) { .summary-grid { grid-template-columns: 1fr; } }
+    .summary-card {
+      border-radius: 12px;
+      border: 1px solid #1e293b;
+      background: rgba(15, 23, 42, 0.6);
+      padding: 14px;
+      font-size: 12px;
+    }
+    .summary-card h3 { font-size: 12px; font-weight: 700; margin-bottom: 4px; }
+    .summary-card p { color: var(--text-secondary); }
+
+    /* Toast */
+    .toast {
+      position: fixed;
+      bottom: 20px;
+      right: 20px;
+      z-index: 60;
+      pointer-events: none;
+      opacity: 0;
+      transform: translateY(8px);
+      transition: opacity 0.2s, transform 0.2s;
+    }
+    .toast.show { opacity: 1; transform: translateY(0); }
+    .toast-inner {
+      padding: 10px 16px;
+      border-radius: 10px;
+      background: #0f172a;
+      border: 1px solid rgba(56, 189, 248, 0.5);
+      color: #e0f2fe;
+      font-size: 12px;
+      font-weight: 600;
+      box-shadow: 0 12px 28px rgba(0, 0, 0, 0.5);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="ctrl-group">
+        <span class="ctrl-label sky">画面</span>
+        <button type="button" data-view="settings" class="btn view-btn">SettingsPage.tsx</button>
+        <button type="button" data-view="lobby-arena" class="btn view-btn">ARENA / BPL ロビー</button>
+        <button type="button" data-view="lobby-event" class="btn view-btn">HOST_EVENT ロビー (20人)</button>
+      </div>
+      <div class="ctrl-group">
+        <span class="ctrl-label">OBS状態</span>
+        <button type="button" data-status="off" class="btn status-btn">OFF</button>
+        <button type="button" data-status="running" class="btn status-btn">稼働中 (18181)</button>
+        <button type="button" data-status="fallback" class="btn status-btn">競合回避 (18182)</button>
+        <button type="button" data-status="error" class="btn status-btn">起動エラー</button>
+        <span class="ctrl-sep"></span>
+        <button type="button" id="toggleGuidesBtn" class="btn">設計ガイド: ON</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="main">
+    <div class="app-window">
+      <div class="app-nav">
+        <div class="brand">
+          <div class="brand-icon">IA</div>
+          <div class="brand-title">INFINITAS Arena <span class="brand-ver">v2.0.2</span></div>
+        </div>
+        <div class="nav-pills">
+          <button type="button" data-nav="lobby-arena" class="nav-pill">ロビー</button>
+          <button type="button" data-nav="lobby-event" class="nav-pill">大会</button>
+          <button type="button" data-nav="settings" class="nav-pill">設定</button>
+        </div>
+      </div>
+      <div id="screenRoot" class="screen-root"></div>
+    </div>
+
+    <section class="summary-grid">
+      <div class="summary-card">
+        <h3 style="color:#7dd3fc;">1. 設定画面の配置（basic / 連携ツール直下）</h3>
+        <p>打鍵カウンタv3 を設定する流れで自然に見つかるよう、<code>SettingsPage.tsx</code> の <code>basic</code> セクション内に配置。<code>127.0.0.1</code> や <code>SSE</code> 等の内部用語は「詳細」折りたたみ内へ分離します。</p>
+      </div>
+      <div class="summary-card">
+        <h3 style="color:#86efac;">2. ロビーの軽量導線（JOIN CODE 分離）</h3>
+        <p>通常ルーム・<code>HOST_EVENT</code> ともにヘッダー右の操作エリアへ 1 ボタンのみ配置。未設定なら設定画面へジャンプ、有効済みならワンクリックで URL コピー（またはレイアウト切替）できます。</p>
+      </div>
+      <div class="summary-card">
+        <h3 style="color:#d8b4fe;">3. 配信事故防止（デフォルト OFF / 秘匿境界）</h3>
+        <p>初期状態は OFF で不要なポート占有を回避。ロビー導線も <code>JOIN CODE</code> 欄と物理的に離し、オーバーレイ URL コピー時に招待コードと取り違えない構造にします。</p>
+      </div>
+    </section>
+  </main>
+
+  <div id="toast" class="toast">
+    <div class="toast-inner">
+      <span class="dot dot-sky"></span>
+      <span id="toastText">コピーしました</span>
+    </div>
+  </div>
+
+  <script>
+    const state = {
+      view: "settings",
+      obsStatus: "running",
+      layout: "panel",
+      showGuides: true,
+      accordions: { basic: true, advanced: false, other: false },
+      obsGuideOpen: false,
+      obsAdvancedOpen: false,
+      saveIndicator: "保存済み",
+      lobbyPopoverOpen: false,
+      joinCodeVisible: false,
+      flashObsCard: false,
+    };
+
+    const LAYOUT_META = {
+      panel: {
+        name: "本人視点パネル",
+        res: "520 × 960",
+        desc: "1P右側 / 2P左側の余白向け。4人縦棒LIVE＋総合pt、20人時は上位5名＋自分を自動ピン留め。",
+      },
+      board: {
+        name: "大会主催者ボード (16:9)",
+        res: "1920 × 1080",
+        desc: "配信卓向けフルHD透過。20人時は10×2の2段横長LIVEバー、4人時は中央透過ステージ枠。",
+      },
+    };
+
+    function getActivePort() { return state.obsStatus === "fallback" ? 18182 : 18181; }
+    function getOverlayUrl(layoutKey = state.layout) {
+      return `http://127.0.0.1:${getActivePort()}/overlay?layout=${layoutKey}`;
+    }
+    function isObsEnabled() { return state.obsStatus !== "off"; }
+
+    let toastTimer = null;
+    function showToast(message) {
+      const toast = document.getElementById("toast");
+      document.getElementById("toastText").textContent = message;
+      toast.classList.add("show");
+      if (toastTimer) clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => toast.classList.remove("show"), 2400);
+    }
+
+    function copyText(text, label) {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(
+          () => showToast(`${label}: ${text}`),
+          () => fallbackCopy(text, label)
+        );
+      } else {
+        fallbackCopy(text, label);
+      }
+    }
+
+    function fallbackCopy(text, label) {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.select();
+      try {
+        document.execCommand("copy");
+        showToast(`${label}: ${text}`);
+      } catch (e) {
+        showToast(`コピー対象: ${text}`);
+      }
+      document.body.removeChild(ta);
+    }
+
+    let saveTimer = null;
+    function triggerAutoSave() {
+      state.saveIndicator = "保存中...";
+      render();
+      if (saveTimer) clearTimeout(saveTimer);
+      saveTimer = setTimeout(() => { state.saveIndicator = "保存済み"; render(); }, 450);
+    }
+
+    function jumpToObsSettings() {
+      state.lobbyPopoverOpen = false;
+      state.view = "settings";
+      state.accordions.basic = true;
+      state.flashObsCard = true;
+      render();
+      setTimeout(() => {
+        const el = document.getElementById("obsSettingsSection");
+        if (el) el.scrollIntoView({ behavior: "smooth", block: "center" });
+        state.flashObsCard = false;
+      }, 60);
+    }
+
+    function renderObsStatusBadge() {
+      if (state.obsStatus === "off") return `<span class="status-badge status-off"><span class="dot dot-slate"></span>オフ</span>`;
+      if (state.obsStatus === "running") return `<span class="status-badge status-running"><span class="dot dot-green"></span>配信準備完了</span>`;
+      if (state.obsStatus === "fallback") return `<span class="status-badge status-fallback"><span class="dot dot-amber"></span>稼働中（自動ポート切替）</span>`;
+      return `<span class="status-badge status-error"><span class="dot dot-rose"></span>起動に失敗しました</span>`;
+    }
+
+    function renderSettingsView() {
+      const enabled = isObsEnabled();
+      const canCopy = state.obsStatus === "running" || state.obsStatus === "fallback";
+      const currentMeta = LAYOUT_META[state.layout];
+      const currentUrl = getOverlayUrl(state.layout);
+      const cardClass = state.obsStatus === "error" ? "obs-card error" : enabled ? "obs-card enabled" : "obs-card";
+
+      return `
+        <div class="settings-wrap">
+          <div class="page-head">
+            <div>
+              <h1>設定</h1>
+              <p>SettingsPage.tsx — 既存の basic / advanced / other アコーディオン構成に統合</p>
+            </div>
+            <span class="save-pill ${state.saveIndicator === "保存中..." ? "saving" : ""}">
+              <span class="dot ${state.saveIndicator === "保存中..." ? "dot-sky" : "dot-green"}"></span>
+              ${state.saveIndicator}
+            </span>
+          </div>
+
+          <div class="accordion">
+            <button type="button" data-acc="basic" class="acc-btn acc-toggle">
+              <span class="acc-title">基本設定 <span class="acc-tag mono">basic</span></span>
+              <span style="font-size:12px;color:#94a3b8;">${state.accordions.basic ? "▲ 閉じる" : "▼ 開く"}</span>
+            </button>
+            ${state.accordions.basic ? `
+              <div class="acc-body">
+                <div class="existing-card">
+                  <div>
+                    <div class="existing-title">プレイヤー情報</div>
+                    <div class="existing-sub">表示名: <span style="color:#cbd5e1;font-weight:600;">PLAYER 01</span></div>
+                  </div>
+                  <span class="existing-tag">既存項目</span>
+                </div>
+
+                <div class="existing-card">
+                  <div>
+                    <div class="existing-title">連携ツール（打鍵カウンタv3）</div>
+                    <div class="existing-sub">ローカル API ポート: <span class="mono" style="color:#cbd5e1;">8769</span> ・ 接続中</div>
+                  </div>
+                  <span class="existing-tag">既存項目</span>
+                </div>
+
+                <div id="obsSettingsSection" data-zone="SettingsPage: basic" data-spec="連携ツール直下に配置・最小セクション" class="${cardClass} ${state.flashObsCard ? "flash-focus" : ""}">
+                  <div class="obs-head">
+                    <div>
+                      <div class="obs-title-row">
+                        <h2>OBS オーバーレイ連携</h2>
+                        ${renderObsStatusBadge()}
+                      </div>
+                      <p class="obs-desc">OBS のブラウザソースで戦況・LIVE スコアを背景透過表示できます（ルーム未参加時は自動透過・<span style="color:#cbd5e1;">JOIN CODE 非表示</span>）。</p>
+                    </div>
+                    <button type="button" id="obsEnableToggle" role="switch" aria-checked="${enabled}" aria-label="OBS オーバーレイ連携を有効化" class="toggle-track ${enabled ? "on" : ""}">
+                      <span class="toggle-thumb"></span>
+                    </button>
+                  </div>
+
+                  ${state.obsStatus === "error" ? `
+                    <div class="error-banner">
+                      <span>オーバーレイ用ローカル配信を開始できませんでした。セキュリティソフトやポート状況を確認してください。</span>
+                      <button type="button" id="retryObsBtn" class="btn" style="border-color:rgba(251,113,133,0.45);background:rgba(251,113,133,0.2);color:#ffe4e6;">再試行</button>
+                    </div>
+                  ` : ""}
+
+                  <div data-zone="Layout Selector" data-spec="本人視点 / 大会主催者 (推奨解像度ガイド付き)" class="${enabled ? "" : "dimmed"}">
+                    <div class="section-label">表示レイアウト</div>
+                    <div class="layout-grid">
+                      ${["panel", "board"].map((key) => {
+                        const m = LAYOUT_META[key];
+                        const selected = state.layout === key;
+                        return `
+                          <button type="button" data-layout-opt="${key}" ${enabled ? "" : "disabled"} class="layout-opt layout-opt-btn ${selected ? "selected" : ""}">
+                            <div class="layout-opt-head">
+                              <span class="layout-opt-name" style="color:${selected ? "#bae6fd" : "#e2e8f0"};">${m.name}</span>
+                              <span class="layout-opt-res mono">${m.res}</span>
+                            </div>
+                            <p class="layout-opt-desc">${m.desc}</p>
+                          </button>
+                        `;
+                      }).join("")}
+                    </div>
+                  </div>
+
+                  <div data-zone="URL Copy Action" data-spec="内部用語を出さず実ポート反映済みURLをコピー">
+                    <div class="url-head">
+                      <span class="section-label" style="margin:0;">OBS ブラウザソース用 URL</span>
+                      <span style="font-size:11px;color:#94a3b8;">（推奨サイズ: <span class="mono" style="color:#7dd3fc;font-weight:700;">${currentMeta.res}</span>）</span>
+                    </div>
+                    <div class="url-row">
+                      <div class="url-box mono truncate ${canCopy ? "" : "muted"}">
+                        ${canCopy ? currentUrl : state.obsStatus === "off" ? "オンにすると OBS 用の URL が発行されます" : "配信停止中のため URL を発行できません"}
+                      </div>
+                      <button type="button" id="copySettingsUrlBtn" ${canCopy ? "" : "disabled"} class="btn-primary">URL をコピー</button>
+                    </div>
+                  </div>
+
+                  <div class="links-row">
+                    <button type="button" id="toggleObsGuideBtn" class="link-btn">
+                      ${state.obsGuideOpen ? "▾ OBS への追加手順を閉じる" : "▸ OBS への追加手順（3ステップ）"}
+                    </button>
+                    <button type="button" id="toggleObsAdvBtn" class="link-btn muted">
+                      ${state.obsAdvancedOpen ? "▾ 詳細 / トラブルシューティングを閉じる" : "▸ 詳細 / トラブルシューティング"}
+                    </button>
+                  </div>
+
+                  ${state.obsGuideOpen ? `
+                    <div class="drawer">
+                      <div><strong style="color:#7dd3fc;">1.</strong> OBS の「ソース」→「＋」→「ブラウザ」を追加</div>
+                      <div><strong style="color:#7dd3fc;">2.</strong> URL 欄にコピーした URL を貼り付け</div>
+                      <div><strong style="color:#7dd3fc;">3.</strong> 幅・高さを <span class="mono" style="color:#bae6fd;">${currentMeta.res}</span> に設定（カスタム CSS 不要・背景は自動透過）</div>
+                      <div style="font-size:11px;color:#94a3b8;margin-top:2px;">※ OBS を先に起動して後からアプリを開いても自動で再接続されます。</div>
+                    </div>
+                  ` : ""}
+
+                  ${state.obsAdvancedOpen ? `
+                    <div data-zone="Details Drawer" data-spec="127.0.0.1 / SSE / ポート等の内部用語を隔離" class="drawer mono-drawer mono">
+                      <div>バインド先: 127.0.0.1（ローカル PC 専用・外部公開なし）</div>
+                      <div>実ポート: ${canCopy ? getActivePort() : "---"}（既定 18181 / 競合時は空きポートへ自動フォールバック）</div>
+                      <div>配信方式: ローカル HTTP + SSE (/overlay, /events, /health)</div>
+                      ${state.obsStatus === "fallback" ? `<div style="color:#fde68a;">注記: ポート 18181 が使用中だったため 18182 で自動起動しました。</div>` : ""}
+                      ${state.obsStatus === "error" ? `<div style="color:#fda4af;">エラー詳細: Failed to bind 127.0.0.1 (os error 10013: PermissionDenied)</div>` : ""}
+                    </div>
+                  ` : ""}
+                </div>
+
+                <div class="existing-card">
+                  <div>
+                    <div class="existing-title">楽曲パック・解禁曲</div>
+                    <div class="existing-sub">所持パック設定 / BIT解禁 / DJP解禁 / Leggendaria</div>
+                  </div>
+                  <span class="existing-tag">既存項目</span>
+                </div>
+
+                <div class="existing-card">
+                  <div>
+                    <div class="existing-title">音声通知</div>
+                    <div class="existing-sub">音量 80% ・ 演出 SE 有効</div>
+                  </div>
+                  <span class="existing-tag">既存項目</span>
+                </div>
+              </div>
+            ` : ""}
+          </div>
+
+          <div class="accordion">
+            <button type="button" data-acc="advanced" class="acc-btn acc-toggle">
+              <span class="acc-title" style="color:#cbd5e1;">詳細設定 <span class="acc-tag mono">advanced</span></span>
+              <span style="font-size:12px;color:#64748b;">${state.accordions.advanced ? "▲ 閉じる" : "▼ 開く"}</span>
+            </button>
+            ${state.accordions.advanced ? `<div class="acc-body" style="font-size:12px;color:#94a3b8;">API ベース URL 等の開発・上級者向け設定（既存項目）</div>` : ""}
+          </div>
+
+          <div class="accordion">
+            <button type="button" data-acc="other" class="acc-btn acc-toggle">
+              <span class="acc-title" style="color:#cbd5e1;">その他 <span class="acc-tag mono">other</span></span>
+              <span style="font-size:12px;color:#64748b;">${state.accordions.other ? "▲ 閉じる" : "▼ 開く"}</span>
+            </button>
+            ${state.accordions.other ? `<div class="acc-body" style="font-size:12px;color:#94a3b8;">試合履歴リセット・フィードバック送信（既存項目）</div>` : ""}
+          </div>
+        </div>
+      `;
+    }
+
+    function renderLobbyObsShortcut(defaultLayout) {
+      const canCopy = state.obsStatus === "running" || state.obsStatus === "fallback";
+      const isError = state.obsStatus === "error";
+      const targetLabel = defaultLayout === "board" ? "16:9 ボード" : "本人パネル";
+      const grpCls = canCopy ? "shortcut-group running" : isError ? "shortcut-group error" : "shortcut-group";
+      const txtColor = canCopy ? "#bbf7d0" : isError ? "#fecdd3" : "#e2e8f0";
+
+      return `
+        <div class="shortcut-wrap" data-zone="Lobby OBS Shortcut" data-spec="${canCopy ? "有効時: 1クリックURLコピー + 小メニュー" : "未有効時: 設定画面のOBS欄へ直接誘導"}">
+          <div class="${grpCls}">
+            <button type="button" id="lobbyObsPrimaryBtn" data-default-layout="${defaultLayout}" class="shortcut-main" style="color:${txtColor};">
+              <span class="dot ${canCopy ? "dot-green" : isError ? "dot-rose" : "dot-slate"}"></span>
+              ${canCopy ? `<span>OBS URLコピー <span style="font-size:10px;opacity:0.75;">(${targetLabel})</span></span>` : isError ? `<span>OBS 要確認</span>` : `<span>OBS 連携設定</span>`}
+            </button>
+            ${canCopy ? `<button type="button" id="lobbyObsMenuBtn" aria-label="OBS オプションを開く" class="shortcut-caret" style="color:#bbf7d0;">▾</button>` : ""}
+          </div>
+
+          ${state.lobbyPopoverOpen && canCopy ? `
+            <div class="popover">
+              <div class="popover-head">
+                <strong style="color:#e2e8f0;">OBS オーバーレイ URL</strong>
+                <span style="color:#86efac;font-weight:700;">稼働中</span>
+              </div>
+              <button type="button" data-quick-copy="panel" class="popover-item quick-copy-btn">
+                <div>
+                  <div style="font-size:12px;font-weight:600;color:#f1f5f9;">本人視点パネルをコピー</div>
+                  <div class="mono" style="font-size:10px;color:#94a3b8;">520 × 960 (?layout=panel)</div>
+                </div>
+                <span style="font-size:11px;color:#7dd3fc;font-weight:700;">コピー</span>
+              </button>
+              <button type="button" data-quick-copy="board" class="popover-item quick-copy-btn">
+                <div>
+                  <div style="font-size:12px;font-weight:600;color:#f1f5f9;">大会主催者ボードをコピー</div>
+                  <div class="mono" style="font-size:10px;color:#94a3b8;">1920 × 1080 (?layout=board)</div>
+                </div>
+                <span style="font-size:11px;color:#7dd3fc;font-weight:700;">コピー</span>
+              </button>
+              <div style="padding-top:6px;border-top:1px solid #1e293b;">
+                <button type="button" id="popoverGoSettingsBtn" class="popover-item" style="justify-content:center;font-size:12px;color:#cbd5e1;">設定画面で詳細を開く →</button>
+              </div>
+            </div>
+          ` : ""}
+        </div>
+      `;
+    }
+
+    function renderArenaLobbyView() {
+      const players = [
+        { name: "YOU (PLAYER 01)", ready: true, self: true, host: true },
+        { name: "PLAYER 02", ready: true, self: false, host: false },
+        { name: "PLAYER 03", ready: false, self: false, host: false },
+        { name: "空きスロット", ready: null, self: false, host: false },
+      ];
+      return `
+        <div class="lobby-wrap">
+          <div class="lobby-head">
+            <div class="badge-row">
+              <span class="pill pill-sky">ARENA</span>
+              <span class="pill pill-amber">EX SCORE</span>
+              <span class="pill pill-slate mono">SP / LV12</span>
+              <span style="font-size:12px;color:#94a3b8;">ロビー待機中</span>
+            </div>
+            <div class="lobby-actions">
+              ${renderLobbyObsShortcut("panel")}
+              <button type="button" id="mockLeaveBtn" class="btn">退出</button>
+            </div>
+          </div>
+
+          <div class="lobby-grid">
+            <div style="display:flex;flex-direction:column;gap:10px;">
+              <div style="font-size:11px;font-weight:700;color:#94a3b8;text-transform:uppercase;letter-spacing:0.06em;">参加者 (3 / 4)</div>
+              ${players.map((p) => `
+                <div class="player-row ${p.self ? "self" : p.ready === null ? "empty" : ""}">
+                  <div style="display:flex;align-items:center;gap:8px;">
+                    <span style="font-size:14px;font-weight:700;">${p.name}</span>
+                    ${p.host ? `<span style="font-size:10px;padding:2px 6px;border-radius:4px;background:rgba(251,191,36,0.2);color:#fde68a;font-weight:700;">HOST</span>` : ""}
+                  </div>
+                  <div style="font-size:12px;font-weight:700;color:${p.ready === true ? "#86efac" : p.ready === false ? "#94a3b8" : "#475569"};">
+                    ${p.ready === true ? "READY" : p.ready === false ? "待機中" : "---"}
+                  </div>
+                </div>
+              `).join("")}
+            </div>
+
+            <div style="display:flex;flex-direction:column;gap:12px;">
+              <div data-zone="JOIN CODE 領域" data-spec="OBS導線から物理分離・オーバーレイには絶対に流さない" class="join-card">
+                <div style="display:flex;justify-content:space-between;align-items:center;">
+                  <span style="font-size:12px;font-weight:700;color:#cbd5e1;">JOIN CODE</span>
+                  <button type="button" id="toggleJoinCodeBtn" class="link-btn muted" style="font-size:11px;">${state.joinCodeVisible ? "隠す" : "表示"}</button>
+                </div>
+                <div class="join-code-box mono">${state.joinCodeVisible ? "A7K9-M2P4" : "••••-••••"}</div>
+                <button type="button" id="copyJoinCodeBtn" class="btn-block btn-slate">招待コードをコピー</button>
+              </div>
+              <button type="button" id="mockStartBtn" class="btn-block btn-primary">試合を開始する</button>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderEventLobbyView() {
+      const entries = Array.from({ length: 14 }, (_, i) => ({
+        name: `PLAYER ${String(i + 1).padStart(2, "0")}`,
+        ready: i < 12,
+      }));
+      return `
+        <div class="lobby-wrap">
+          <div class="lobby-head">
+            <div class="badge-row">
+              <span class="pill pill-purple">HOST EVENT</span>
+              <span class="pill pill-amber">EX SCORE</span>
+              <span class="pill pill-slate mono">14 / 20 名</span>
+              <span style="font-size:12px;color:#94a3b8;">主催者ビュー</span>
+            </div>
+            <div class="lobby-actions">
+              ${renderLobbyObsShortcut("board")}
+              <button type="button" id="mockLeaveBtn" class="btn">イベント終了</button>
+            </div>
+          </div>
+
+          <div class="lobby-grid">
+            <div style="display:flex;flex-direction:column;gap:10px;">
+              <div style="display:flex;justify-content:space-between;align-items:center;">
+                <span style="font-size:11px;font-weight:700;color:#94a3b8;text-transform:uppercase;letter-spacing:0.06em;">参加エントリー (14 / 20)</span>
+                <span style="font-size:11px;color:#d8b4fe;">※ OBS ボード (?layout=board) で 20人一望</span>
+              </div>
+              <div class="event-grid">
+                ${entries.map((p) => `
+                  <div class="event-cell">
+                    <span class="truncate" style="font-weight:600;color:#e2e8f0;">${p.name}</span>
+                    <span class="dot ${p.ready ? "dot-green" : "dot-slate"}"></span>
+                  </div>
+                `).join("")}
+              </div>
+            </div>
+
+            <div style="display:flex;flex-direction:column;gap:12px;">
+              <div data-zone="JOIN CODE 領域" data-spec="主催者画面でも OBS ボタンと物理分離" class="join-card">
+                <div style="display:flex;justify-content:space-between;align-items:center;">
+                  <span style="font-size:12px;font-weight:700;color:#cbd5e1;">イベント招待コード</span>
+                  <button type="button" id="toggleJoinCodeBtn" class="link-btn muted" style="font-size:11px;">${state.joinCodeVisible ? "隠す" : "表示"}</button>
+                </div>
+                <div class="join-code-box mono">${state.joinCodeVisible ? "EV20-9X4B" : "••••-••••"}</div>
+                <button type="button" id="copyJoinCodeBtn" class="btn-block btn-slate">招待コードをコピー</button>
+              </div>
+              <button type="button" id="mockStartBtn" class="btn-block btn-purple">イベントを開始する (START_EVENT)</button>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function render() {
+      document.body.classList.toggle("show-guides", state.showGuides);
+
+      document.querySelectorAll(".view-btn").forEach((btn) => {
+        btn.className = `btn view-btn ${btn.dataset.view === state.view ? "active-sky" : ""}`;
+      });
+      document.querySelectorAll(".status-btn").forEach((btn) => {
+        btn.className = `btn status-btn ${btn.dataset.status === state.obsStatus ? "active-green" : ""}`;
+      });
+      document.querySelectorAll(".nav-pill").forEach((btn) => {
+        btn.className = `nav-pill ${btn.dataset.nav === state.view ? "active" : ""}`;
+      });
+
+      const guideBtn = document.getElementById("toggleGuidesBtn");
+      guideBtn.textContent = `設計ガイド: ${state.showGuides ? "ON" : "OFF"}`;
+      guideBtn.className = `btn ${state.showGuides ? "active-amber" : ""}`;
+
+      const root = document.getElementById("screenRoot");
+      if (state.view === "settings") root.innerHTML = renderSettingsView();
+      else if (state.view === "lobby-arena") root.innerHTML = renderArenaLobbyView();
+      else root.innerHTML = renderEventLobbyView();
+
+      bindScreenEvents();
+    }
+
+    function bindScreenEvents() {
+      document.querySelectorAll(".acc-toggle").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          state.accordions[btn.dataset.acc] = !state.accordions[btn.dataset.acc];
+          render();
+        });
+      });
+
+      const toggle = document.getElementById("obsEnableToggle");
+      if (toggle) toggle.addEventListener("click", () => { state.obsStatus = isObsEnabled() ? "off" : "running"; triggerAutoSave(); });
+
+      const retryBtn = document.getElementById("retryObsBtn");
+      if (retryBtn) retryBtn.addEventListener("click", () => { state.obsStatus = "running"; showToast("オーバーレイ配信を再起動しました（Port 18181）"); render(); });
+
+      document.querySelectorAll(".layout-opt-btn").forEach((btn) => {
+        btn.addEventListener("click", () => { if (!isObsEnabled()) return; state.layout = btn.dataset.layoutOpt; triggerAutoSave(); });
+      });
+
+      const copySettingsBtn = document.getElementById("copySettingsUrlBtn");
+      if (copySettingsBtn) copySettingsBtn.addEventListener("click", () => copyText(getOverlayUrl(state.layout), "OBS URL をコピーしました"));
+
+      const guideToggle = document.getElementById("toggleObsGuideBtn");
+      if (guideToggle) guideToggle.addEventListener("click", () => { state.obsGuideOpen = !state.obsGuideOpen; render(); });
+
+      const advToggle = document.getElementById("toggleObsAdvBtn");
+      if (advToggle) advToggle.addEventListener("click", () => { state.obsAdvancedOpen = !state.obsAdvancedOpen; render(); });
+
+      const lobbyPrimary = document.getElementById("lobbyObsPrimaryBtn");
+      if (lobbyPrimary) {
+        lobbyPrimary.addEventListener("click", () => {
+          const canCopy = state.obsStatus === "running" || state.obsStatus === "fallback";
+          if (!canCopy) jumpToObsSettings();
+          else copyText(getOverlayUrl(lobbyPrimary.dataset.defaultLayout || state.layout), "OBS URL をコピーしました");
+        });
+      }
+
+      const lobbyMenuBtn = document.getElementById("lobbyObsMenuBtn");
+      if (lobbyMenuBtn) lobbyMenuBtn.addEventListener("click", (e) => { e.stopPropagation(); state.lobbyPopoverOpen = !state.lobbyPopoverOpen; render(); });
+
+      document.querySelectorAll(".quick-copy-btn").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const lKey = btn.dataset.quickCopy;
+          state.lobbyPopoverOpen = false;
+          copyText(getOverlayUrl(lKey), `${LAYOUT_META[lKey].name} URL をコピー`);
+          render();
+        });
+      });
+
+      const popoverGoSettings = document.getElementById("popoverGoSettingsBtn");
+      if (popoverGoSettings) popoverGoSettings.addEventListener("click", jumpToObsSettings);
+
+      const toggleJoinBtn = document.getElementById("toggleJoinCodeBtn");
+      if (toggleJoinBtn) toggleJoinBtn.addEventListener("click", () => { state.joinCodeVisible = !state.joinCodeVisible; render(); });
+
+      const copyJoinBtn = document.getElementById("copyJoinCodeBtn");
+      if (copyJoinBtn) copyJoinBtn.addEventListener("click", () => copyText(state.view === "lobby-event" ? "EV20-9X4B" : "A7K9-M2P4", "招待コードをコピーしました"));
+
+      const mockStart = document.getElementById("mockStartBtn");
+      if (mockStart) mockStart.addEventListener("click", () => showToast("（ワイヤーフレーム確認用）試合開始アクション"));
+
+      const mockLeave = document.getElementById("mockLeaveBtn");
+      if (mockLeave) mockLeave.addEventListener("click", () => showToast("（ワイヤーフレーム確認用）退出時は OBS オーバーレイが完全透過になります"));
+    }
+
+    document.querySelectorAll(".view-btn").forEach((btn) => btn.addEventListener("click", () => { state.lobbyPopoverOpen = false; state.view = btn.dataset.view; render(); }));
+    document.querySelectorAll(".nav-pill").forEach((btn) => btn.addEventListener("click", () => { state.lobbyPopoverOpen = false; state.view = btn.dataset.nav; render(); }));
+    document.querySelectorAll(".status-btn").forEach((btn) => btn.addEventListener("click", () => { state.obsStatus = btn.dataset.status; render(); }));
+    document.getElementById("toggleGuidesBtn").addEventListener("click", () => { state.showGuides = !state.showGuides; render(); });
+    document.addEventListener("click", (e) => { if (state.lobbyPopoverOpen && !e.target.closest("[data-zone='Lobby OBS Shortcut']")) { state.lobbyPopoverOpen = false; render(); } });
+
+    render();
+  </script>
+</body>
+</html>
