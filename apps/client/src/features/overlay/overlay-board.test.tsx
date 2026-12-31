@@ -53,6 +53,7 @@ test("HOST EVENT shows ten score cards per column without headings or row status
   assert.match(left, /3,000.*1ST.*TOT 1pt.*width:75%/);
   assert.match(left, /data-tone="behind">-100/);
   assert.doesNotMatch(left + right, /READY|PLAYING|FINISHED|<th[ >]|class="badge|>RANK<|>PLAYER</);
+  assert.doesNotMatch(markup, /event-board-status|event-board-kick|event-board-time|event-board-column-heading/);
   assert.match(markup, /HOST EVENT.*TRACK 2.*SPA Lv.12.*EX SCORE.*LIVE.*2秒更新/);
 
   const confirmed = event.players.map(player => ({ ...player, totalPoints: 21, totalRank: 1 }));
@@ -170,5 +171,7 @@ test("board renders only display fields, stays transparent when inactive, and le
   assert.equal(render({ ...arena, phase: "IDLE" }), "");
   assert.match(render(null, "board", true), /対戦の開始を待っています/);
   assert.match(render(arena, "panel"), /panel-shell.*score-bar-fill/);
+  assert.match(render(event, "panel"), /panel-shell.*rank-badge mono.*pt-chip/);
+  assert.doesNotMatch(render(event, "panel"), /board-event-column|board-wide-bar/);
   assert.doesNotMatch(render(arena, "panel"), /board-shell/);
 });

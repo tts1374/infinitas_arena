@@ -2,7 +2,10 @@ import type { EventLiveScoreEntry, EventParticipantState, EventRoomSnapshot, Eve
 import { appendLiveScore } from "../services/live-score-timeline";
 import type { EventRoomStoreState } from "../stores/event-room-store";
 
-export type EventVisualScenarioId = "event-full-ranks-host" | "event-full-ranks-host-disconnected" | "event-lobby-host-casual" | "event-lobby-host-tournament" | "event-active-host-tournament" | "event-previous-host-tournament" | "event-unselected-host" | "event-save-failure" | "event-host-casual" | "event-host-tournament" | "event-playing-host-casual" | "event-playing-host-tournament" | "event-player-casual" | "event-player-tournament" | "event-many-ranks" | "event-all-invalid" | "event-zero-host" | "event-twenty-source" | "event-disconnected-round-result" | "event-tie-absence-final" | "event-casual-final-mobile" | "event-live-tournament-ex" | "event-live-casual-bp";
+const boardScenarioIds = ["event-board-ex", "event-board-bp", "event-board-wait", "event-board-player", "event-board-selecting", "event-board-result", "event-board-final"] as const;
+type BoardScenarioId = typeof boardScenarioIds[number];
+
+export type EventVisualScenarioId = "event-full-ranks-host" | "event-full-ranks-host-disconnected" | "event-lobby-host-casual" | "event-lobby-host-tournament" | "event-active-host-tournament" | "event-previous-host-tournament" | "event-unselected-host" | "event-save-failure" | "event-host-casual" | "event-host-tournament" | "event-playing-host-casual" | "event-playing-host-tournament" | "event-player-casual" | "event-player-tournament" | "event-many-ranks" | "event-all-invalid" | "event-zero-host" | "event-twenty-source" | "event-disconnected-round-result" | "event-tie-absence-final" | "event-casual-final-mobile" | "event-live-tournament-ex" | "event-live-casual-bp" | BoardScenarioId;
 
 export interface EventVisualScenario {
   id: EventVisualScenarioId;
@@ -45,6 +48,59 @@ function state(roomSnapshot: EventRoomSnapshot, overrides: Partial<EventRoomStor
     resultsNextCursor: null, resultsSyncComplete: false, pendingMutationRequestIds: [], leavePending: false,
     sourceUnavailableMessage: null, errorMessage: null, ...overrides,
   };
+}
+
+function boardScenario(id: BoardScenarioId): EventVisualScenario {
+  const bp = id === "event-board-bp";
+  const waiting = id === "event-board-wait";
+  const guest = id === "event-board-player";
+  const selecting = id === "event-board-selecting";
+  const result = id === "event-board-result";
+  const final = id === "event-board-final";
+  const names = ["MIZUKI-77", "HARUKA", "SHUN-1048", "KAZU_RANDOM", "CHIAKI", "TAKUMA_IIDX", "DJ KENTO", "RYO_MIRROR", "AOKI_BLUE", "FUMIYA", "RYOTA_SP", "REINA_SP12", "NANA_33", "YUKI_INF", "SORA_LIGHT", "MAKO_START", "TOMO_WAIT", "HINA_SKIP", "DAISUKE_DC", "KENJI_OUT"];
+  const ex = [3434, 3389, 3315, 3234, 3049, 2991, 2806, 2721, 2522, 2430, 2368, 2323, 2014, 1933, 1560, 808];
+  const misses = [2, 4, 6, 11, 18, 4, 0, 14, 9, 21, 7, 6, 14, 9, 18, 0];
+  const elapsed = [124, 120, 123, 125, 122, 105, 94, 101, 91, 93, 84, 82, 75, 69, 59, 28];
+  const submitted = new Set([0, 2, 3, 4]);
+  const participants = names.map((display_name, index) => participant(index + 1, {
+    display_name: ((waiting && index === 16) || (guest && index === 10)) ? "YOU_DJ" : display_name,
+    connection_state: index === 18 ? "DISCONNECTED" : index === 19 ? "KICKED" : "CONNECTED",
+    round_status: index === 17 ? "SKIPPED" : submitted.has(index) ? "SUBMITTED" : "PENDING",
+  }));
+  const playerId = waiting ? participants[16]!.player_id : guest ? participants[10]!.player_id : "visual-host";
+  const now = performance.now();
+  const liveScores = new Map(ex.map((ex_score, index) => {
+    const entry: EventLiveScoreEntry = {
+      player_id: participants[index]!.player_id, elapsed_ms: elapsed[index]! * 1000, ex_score, bp: misses[index]!,
+      notes: 1850, notes_judged: Math.min(1850, elapsed[index]! * 15), active: index !== 1 && !submitted.has(index),
+      valid: true, confirmed: submitted.has(index), updated_at_ms: Date.now(),
+    };
+    const start = appendLiveScore(undefined, { ...entry, active: true, ex_score: 0, bp: 0, elapsed_ms: 0, notes_judged: 0 }, now);
+    return [entry.player_id, { entry, timeline: appendLiveScore(start, entry, now) }] as const;
+  }));
+  const selectedChart = { ...chart, display: { ...chart.display, title: "NEON OVERDRIVE -EXTENDED CYBERNETIC EDITION-" } };
+  const results = participants.map((player, index): EventRoundResult["results"][number] => ({
+    player_id: player.player_id, display_name: player.display_name, status: index < 16 ? "SUBMITTED" : "ABSENT",
+    metric_value: ex[index] ?? 0, rank: index < 16 ? index + 1 : null, tournament_points: index < 16 ? 20 - index : 0,
+    absence_reason: index < 16 ? null : index === 17 ? "SKIP" : index === 19 ? "KICKED" : "DEADLINE",
+    confirmed_at: "2026-09-14T00:04:00.000Z",
+  }));
+  const previous = { ...round("visual-round-1", results), chart: { ...chart, display: { ...chart.display, title: "Verflucht" } } };
+  const latest = { ...round("visual-round-2", results), chart: selectedChart };
+  const resultRounds = selecting || result || final ? [previous, latest] : [previous];
+  const ids = participants.filter(player => player.connection_state !== "KICKED").map(player => player.player_id);
+  const room = snapshot({
+    settings: { ...snapshot().settings, event_name: "第12回 INFINITAS 紅白交流杯（SP★12）", event_type: "TOURNAMENT", host_plays: waiting, win_metric: bp ? "MISSCOUNT" : "SCORE" },
+    host: { player_id: waiting ? playerId : "visual-host", display_name: waiting ? "YOU_DJ" : "VISUAL HOST", connected: true, plays: waiting },
+    phase: selecting ? "PICKING" : final ? "RESULT" : "PLAYING", round_phase: selecting || final ? null : result ? "RESULT" : "ACTIVE",
+    participants, fixed_roster_player_ids: participants.map(player => player.player_id), scoring_size_n: 20,
+    selected_chart: selecting || final ? null : selectedChart, current_round_id: selecting || final ? null : latest.round_id,
+    current_eligible_player_ids: ids, current_playing_player_ids: selecting || final ? [] : ids,
+    latest_result: resultRounds.at(-1) ?? null,
+    overall_results: participants.map((player, index) => ({ player_id: player.player_id, display_name: player.display_name, total_points: 40 - 2 * index, rank: index + 1 })),
+    ended_at: final ? "2026-09-14T00:05:00.000Z" : null, end_reason: final ? "HOST_ENDED" : null,
+  });
+  return { id, label: "20人の順位ボード", state: state(room, { playerId, sessionRole: guest ? "PLAYER" : "HOST", liveScores, resultRounds, resultsSyncComplete: true }) };
 }
 
 function liveScoreScenario(id: "event-live-tournament-ex" | "event-live-casual-bp"): EventVisualScenario {
@@ -100,6 +156,8 @@ function liveScoreScenario(id: "event-live-tournament-ex" | "event-live-casual-b
 }
 
 export function getEventVisualScenario(id: string): EventVisualScenario | null {
+  const boardId = boardScenarioIds.find(candidate => candidate === id);
+  if (boardId) return boardScenario(boardId);
   if (id === "event-live-tournament-ex" || id === "event-live-casual-bp") return liveScoreScenario(id);
   if (id === "event-full-ranks-host" || id === "event-full-ranks-host-disconnected") {
     const original = getEventVisualScenario("event-many-ranks")!;
