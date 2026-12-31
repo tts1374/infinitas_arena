@@ -8,6 +8,10 @@ export default defineConfig({
   plugins: [react(), tailwindcss()],
   build: {
     rolldownOptions: {
+      input: {
+        index: "index.html",
+        overlay: "overlay.html",
+      },
       output: {
         codeSplitting: {
           groups: [

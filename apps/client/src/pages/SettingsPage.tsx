@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { OverlaySettings } from "../features/overlay/OverlayControls";
 import {
   AlertTriangle,
   ChevronDown,
@@ -37,6 +38,7 @@ import clientPackageJson from "../../package.json";
 interface SettingsPageProps {
   roomJoined: boolean;
   focusSongUnlocks?: boolean;
+  focusObsOverlay?: boolean;
   onNavigateToLobby: () => void;
 }
 
@@ -219,7 +221,7 @@ function CollapsibleSettingsSection({
   );
 }
 
-export function SettingsPage({ roomJoined, focusSongUnlocks = false, onNavigateToLobby }: SettingsPageProps) {
+export function SettingsPage({ roomJoined, focusSongUnlocks = false, focusObsOverlay = false, onNavigateToLobby }: SettingsPageProps) {
   const draft = useSettingsStore((state) => state.draft);
   const saved = useSettingsStore((state) => state.saved);
   const savedConnectionState = useSourceStore((state) => state.connectionStatus);
@@ -310,6 +312,10 @@ export function SettingsPage({ roomJoined, focusSongUnlocks = false, onNavigateT
       songUnlockHeadingRef.current?.focus({ preventScroll: true });
     }
   }, [focusSongUnlocks]);
+
+  useEffect(() => {
+    if (focusObsOverlay) setOpenSections(current => current.basic ? current : { ...current, basic: true });
+  }, [focusObsOverlay]);
 
   useEffect(() => {
     return () => {
@@ -634,6 +640,19 @@ export function SettingsPage({ roomJoined, focusSongUnlocks = false, onNavigateT
             </details>
           </div>
 
+            <OverlaySettings
+              enabled={draft.obsOverlayEnabled === true}
+              layout={draft.obsOverlayLayout ?? "panel"}
+              focus={focusObsOverlay}
+              onEnabled={enabled => {
+                settingsStore.update("obsOverlayEnabled", enabled);
+                performAutosave();
+              }}
+              onLayout={layout => {
+                settingsStore.update("obsOverlayLayout", layout);
+                performAutosave();
+              }}
+            />
             </section>
           </div>
         </CollapsibleSettingsSection>

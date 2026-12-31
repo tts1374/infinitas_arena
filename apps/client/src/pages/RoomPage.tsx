@@ -1,3 +1,4 @@
+import { OverlayLobbyShortcut } from "../features/overlay/OverlayControls";
 import {
   AUTO_REMATCH_RESULT_SECONDS,
   BPL4_ROUNDS,
@@ -718,7 +719,7 @@ function DebugSection(props: { title: string; children: ReactNode; defaultOpen?:
   );
 }
 
-export function RoomPage() {
+export function RoomPage({ onOpenObsSettings }: { onOpenObsSettings?: () => void } = {}) {
   const snapshot = useRoomStore((state) => state.snapshot);
   const resultReady = useRoomStore((state) => state.resultReady);
   const serverTimeOffsetMs = useRoomStore((state) => state.serverTimeOffsetMs);
@@ -2490,6 +2491,8 @@ export function RoomPage() {
     { label: "Visibility", value: snapshot.settings.visibility },
   ];
 
+  const lobbyActions = snapshot.room_state === "LOBBY" && onOpenObsSettings
+    ? <OverlayLobbyShortcut layout="panel" onOpenSettings={onOpenObsSettings} /> : null;
   const roomSurface = (() => {
     if (snapshot.room_state === "CLOSED") {
       if (snapshot.settings.auto_match === true) {
@@ -2659,7 +2662,7 @@ export function RoomPage() {
         roundPickerNames: bplRoundPickerNames,
       });
 
-      return <RoomBPLPresentational {...controlledProps} unlockSummary={roomUnlockSummary} playingContent={playingContent} playingMatchInfo={arenaMatchInfoItems} />;
+      return <RoomBPLPresentational {...controlledProps} unlockSummary={roomUnlockSummary} playingContent={playingContent} playingMatchInfo={arenaMatchInfoItems} lobbyActions={lobbyActions} />;
     }
 
     const arenaRoomStatus: RoomArenaControlledState["roomStatus"] =
@@ -2751,7 +2754,7 @@ export function RoomPage() {
       onToggleReady: onPrimaryRoomAction,
     });
 
-    return <RoomArenaPresentational {...controlledProps} unlockSummary={roomUnlockSummary} playingContent={playingContent} />;
+    return <RoomArenaPresentational {...controlledProps} unlockSummary={roomUnlockSummary} playingContent={playingContent} lobbyActions={lobbyActions} />;
   })();
 
   return (

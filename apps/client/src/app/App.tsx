@@ -1,5 +1,6 @@
 import { LOBBY_POLL_INTERVAL_MS, PING_INTERVAL_SECONDS, type EventRoomSettings } from "@infinitas/shared";
 import { startTransition, useEffect, useRef, useState } from "react";
+import { startOverlayPublisher } from "../features/overlay/overlay-publisher";
 import { AppSidebar, type AppView } from "../components/AppSidebar";
 import { captureElementAsPng } from "../dev/visual-capture";
 import { getVisualScenario } from "../dev/visual-scenarios";
@@ -86,6 +87,7 @@ export function App() {
   const e2eEventViewOpenedRef = useRef(false);
   const [activeView, setActiveView] = useState<AppView>("lobby");
   const [focusSongUnlocks, setFocusSongUnlocks] = useState(false);
+  const [focusObsOverlay, setFocusObsOverlay] = useState(false);
   const activeViewRef = useRef<AppView>(activeView);
   const roomSnapshotRef = useRef(roomSnapshot);
   const roomConnectionStatusRef = useRef(roomConnectionStatus);
@@ -120,6 +122,8 @@ export function App() {
 
   const mockScenarioRequested = runtimeConfig.mockScenarioId !== null;
 
+  useEffect(startOverlayPublisher, []);
+
   useEffect(() => {
     activeViewRef.current = activeView;
   }, [activeView]);
@@ -130,12 +134,13 @@ export function App() {
   }, [roomConnectionStatus, roomSnapshot]);
 
   useEffect(() => {
-    if (roomSnapshot !== null && activeView !== "room") {
+    const preparingObs = activeView === "settings" && focusObsOverlay && roomSnapshot?.room_state === "LOBBY";
+    if (roomSnapshot !== null && activeView !== "room" && !preparingObs) {
       startTransition(() => {
         setActiveView("room");
       });
     }
-  }, [activeView, roomSnapshot]);
+  }, [activeView, focusObsOverlay, roomSnapshot]);
 
   useEffect(() => {
     if (eventRoomId !== null) {
@@ -496,11 +501,16 @@ export function App() {
     return () => { disposed = true; stop?.(); };
   }, []);
 
-  function navigate(view: AppView, focusUnlocks = false): void {
+  function navigate(view: AppView, focusUnlocks = false, focusOverlay = false): void {
     startTransition(() => {
       setFocusSongUnlocks(focusUnlocks);
+      setFocusObsOverlay(focusOverlay);
       setActiveView(resolveParticipationView(view, getActiveParticipationMode()));
     });
+  }
+
+  function openObsSettings(): void {
+    navigate("settings", false, true);
   }
 
   function connectToHostEvent({ roomId, joinCode }: EventJoinDraft): boolean {
@@ -702,17 +712,18 @@ export function App() {
         {activeView === "settings" ? (
           <SettingsPage
             focusSongUnlocks={focusSongUnlocks}
+            focusObsOverlay={focusObsOverlay}
             roomJoined={roomSnapshot !== null || eventSnapshot !== null}
             onNavigateToLobby={() => {
               navigate("lobby");
             }}
           />
         ) : null}
-        {activeView === "room" ? <RoomPage /> : null}
+        {activeView === "room" ? <RoomPage onOpenObsSettings={openObsSettings} /> : null}
         {activeView === "event-entry" ? <EventEntryPage available={hostEventsAvailable} creationAvailable={hostEventCreationAvailable} hasEvent={eventSnapshot !== null || eventConnectionStatus === "CONNECTING" || eventConnectionStatus === "JOINING"} normalActive={roomConnectionStatus !== "DISCONNECTED"} onJoin={() => navigate("event-join")} onCreate={() => navigate("event-create")} onReturn={() => navigate("event-room")} onHistory={() => navigate("event-history")} /> : null}
         {activeView === "event-create" ? <EventCreatePage draft={eventCreateDraft} onChange={setEventCreateDraft} busy={creatingEvent} error={eventCreateError} identityReady={savedSettings.playerId.length > 0 && savedSettings.displayName.length > 0} sourceReady={isRoomEntryReady(savedSettings)} onBack={() => navigate("event-entry")} onSubmit={() => { void createHostEvent(); }} /> : null}
         {showingEventJoin ? <EventJoinPage draft={eventJoinDraft} onChange={setEventJoinDraft} available={hostEventsAvailable} identityReady={savedSettings.playerId.length > 0 && savedSettings.displayName.length > 0} busy={joiningEvent} error={eventJoinError} onBack={returnFromEventJoin} onJoin={joinHostEvent} /> : null}
-        {activeView === "event-room" && !joiningEvent ? <EventRoomPage onReturnToEntry={() => navigate("event-entry")} /> : null}
+        {activeView === "event-room" && !joiningEvent ? <EventRoomPage onReturnToEntry={() => navigate("event-entry")} onOpenObsSettings={openObsSettings} /> : null}
         {activeView === "event-history" ? <EventHistoryPage onNavigateToEntry={() => navigate("event-entry")} /> : null}
         {activeView === "automatch" ? (
           <AutoMatchPage
