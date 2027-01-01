@@ -209,10 +209,25 @@
   position: relative;
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 6px;
 }
 
-.gp-skip-label kbd { padding: 0 3px; }
+.gp-skip-label kbd {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.5em;
+  padding: 2px 7px;
+  font-style: normal;
+  letter-spacing: 0;
+  line-height: 1.2;
+}
+
+.room-live-actions .gp-skip-label kbd {
+  min-width: 1.35em;
+  padding: 1px 5px;
+  line-height: 1.15;
+}
 
 .room-live-actions .gp-skip-button {
   flex: 1;
