@@ -412,13 +412,14 @@ function createResolvedMasterChart(chart: WorkerChartMasterChart, chartKey: stri
 }
 
 function createChartSearchEntry(chart: WorkerChartMasterChart, chartKey: string): ChartSearchEntry {
+  const notes = chart.notes;
   return {
     chart_key: chartKey,
     chart_id: chart.chart_id,
     play_style: chart.play_style,
     difficulty: chart.difficulty,
     level: chart.level,
-    ...(chart.notes == null ? {} : { notes: chart.notes }),
+    ...(typeof notes === "number" && Number.isInteger(notes) && notes > 0 ? { notes } : {}),
     title: chart.title,
     title_qualifier: chart.title_qualifier,
     artist: chart.artist,

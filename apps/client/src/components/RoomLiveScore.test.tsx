@@ -13,17 +13,53 @@ const [me, rival, lost, stale] = players;
 const sample = (ex_score: number, bp: number, extra: Partial<LiveScoreObservation> = {}): LiveScoreObservation =>
   ({ elapsed_ms: 1000, ex_score, bp, ...extra });
 
+const djLevelRulers = [
+  [0, "MAX"], [1 / 9 * 100, "AAA"], [2 / 9 * 100, "AA"], [3 / 9 * 100, "A"], [100, ""],
+];
+
 function renderedRulers(html: string) {
   return Array.from(html.matchAll(/class="room-live-ruler" style="top:([\d.]+)%"><span>([^<]*)<\/span>/g),
     ([, top, label]) => [Number(top), label]);
 }
 
-test("EX SCORE with known notes marks DJ levels at their exact fractions of MAX", () => {
-  const stage = buildLiveScoreStage(players, [], new Map(), me!.player_id, "SCORE", 1801, 100);
-  const html = renderToStaticMarkup(<RoomLiveScoreGraph stage={stage} isBpl={false} onSkip={() => {}} />);
-  assert.deepEqual(renderedRulers(html), [
-    [0, "MAX"], [1 / 9 * 100, "AAA"], [2 / 9 * 100, "AA"], [3 / 9 * 100, "A"], [100, ""],
-  ]);
+test("RoomLiveScore displays the chart's DJ level rulers before play begins", (t) => {
+  const original = roomStore.getState();
+  t.after(() => roomStore.setState(original));
+  const snapshot = getVisualScenario("arena-playing")!.room.snapshot;
+  roomStore.setState({ ...original, connectionStatus: "CONNECTED",
+    snapshot: { ...snapshot, current_round: { ...snapshot.current_round!, confirmed: [] } },
+    roundConfirmations: {}, liveScoreTimelines: new Map(),
+  });
+
+  const html = renderToStaticMarkup(<RoomLiveScore players={players} selfId={me!.player_id} isBpl={false}
+    chartNotes={1801} onSkip={() => {}} />);
+  assert.deepEqual(renderedRulers(html), djLevelRulers);
+  assert.equal((html.match(/>開始待ち</g) ?? []).length, players.length);
+});
+
+test("RoomLiveScore keeps chart-based DJ levels alongside pending and confirmed scores without live notes", (t) => {
+  const original = roomStore.getState();
+  t.after(() => roomStore.setState(original));
+  const snapshot = getVisualScenario("arena-playing")!.room.snapshot;
+  const round = snapshot.current_round!;
+  const mine = appendLiveScore(undefined, sample(2450, 15, { active: false, valid: true }), 100);
+  roomStore.setState({ ...original, connectionStatus: "CONNECTED",
+    snapshot: { ...snapshot, current_round: { ...round,
+      confirmed: round.confirmed.filter(({ player_id }) => player_id === rival!.player_id),
+    } },
+    roundConfirmations: {}, liveScoreTimelines: new Map([[me!.player_id, mine]]),
+  });
+
+  const renderScore = (chartNotes: number | null) => renderToStaticMarkup(
+    <RoomLiveScore players={players} selfId={me!.player_id} isBpl={false} chartNotes={chartNotes} onSkip={() => {}} />,
+  );
+  const html = renderScore(1801);
+  assert.deepEqual(renderedRulers(html), djLevelRulers);
+  assert.match(html, /2,450/);
+  assert.match(html, /3,102/);
+  assert.match(html, />確定待ち</);
+  assert.match(html, />✓ 確定</);
+  assert.deepEqual(renderedRulers(renderScore(null)).map(([, label]) => label), ["EX SCORE", "2,379", "1,189", ""]);
 });
 
 test("EX SCORE without known notes keeps the numeric thirds of the dynamic ceiling", () => {
