@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { RoomStateSnapshot } from "@infinitas/shared";
+import { i18n, translate } from "../../i18n";
 import {
   QUICK_CHAT_CATEGORIES,
   canAppendQuickChatPhrase,
+  formatQuickChatMessage,
   getVisibleQuickChatBubbles,
   joinQuickChatPhrases,
   readQuickChatMessages,
@@ -79,9 +81,46 @@ test("quick chat snapshot reader returns bounded authoritative messages and visi
   const messages = readQuickChatMessages(snapshot);
   assert.deepEqual(messages.map((message) => message.displayName), ["HOST", "GUEST"]);
   assert.deepEqual(messages.map((message) => message.message), ["ありがとう", "よろしく"]);
+  assert.deepEqual(messages.map((message) => message.phraseIds), [["a-002"], ["ya-001"]]);
   assert.deepEqual(getVisibleQuickChatBubbles(messages, now), {
     p1: messages[0],
     p2: messages[1],
   });
   assert.deepEqual(getVisibleQuickChatBubbles(messages, now + 6_000), {});
+});
+
+test("quick chat displays received phrase IDs in the selected language", async (t) => {
+  const original = "ありがとうBP！";
+  const [entry] = readQuickChatMessages({
+    players: [],
+    quick_chat_messages: [{
+      player_id: "sender",
+      phrase_ids: ["a-002", "symbol-002", "symbol-037"],
+      message: original,
+    }],
+  });
+  assert.ok(entry);
+  t.after(async () => { await i18n.changeLanguage("ja"); });
+
+  for (const [locale, expected] of [["ja", original], ["en", "Thanks BP！"], ["ko", "고마워요 BP！"]]) {
+    await i18n.changeLanguage(locale);
+    assert.equal(formatQuickChatMessage(entry, translate), expected, locale);
+  }
+  assert.equal(entry.message, original);
+});
+
+test("quick chat preserves the original text for missing, empty, malformed, or unknown phrase IDs", async (t) => {
+  t.after(async () => { await i18n.changeLanguage("ja"); });
+  await i18n.changeLanguage("en");
+  const entries = readQuickChatMessages({
+    players: [],
+    quick_chat_messages: [
+      { player_id: "sender", text: "旧形式の原文" },
+      { player_id: "sender", message: "空の原文", phrase_ids: [] },
+      { player_id: "sender", message: "不正な形式の原文", phrase_ids: ["a-002", 3] },
+      { player_id: "sender", message: "未知のIDを含む原文", phrase_ids: ["a-002", "future-001"] },
+    ],
+  });
+  assert.deepEqual(entries.map((entry) => formatQuickChatMessage(entry, translate)),
+    ["旧形式の原文", "空の原文", "不正な形式の原文", "未知のIDを含む原文"]);
 });

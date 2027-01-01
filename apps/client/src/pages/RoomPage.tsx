@@ -61,9 +61,9 @@ import { useChartSearch, useDebouncedSearchKeyword } from "../features/room/char
 import { useDakenCursorPicker } from "../features/room/use-daken-cursor-picker";
 import { DakenCursorCard } from "../components/DakenCursorCard";
 import {
+  formatQuickChatMessage,
   getVisibleQuickChatBubbles,
   readQuickChatMessages,
-  type QuickChatMessage,
 } from "../features/room/quick-chat";
 import {
   resolveSongVersionDbValue,
@@ -1960,7 +1960,7 @@ export function RoomPage({ onOpenObsSettings }: { onOpenObsSettings?: () => void
     actualToMockId.set(player.player_id, mockId);
     mockIdToActualId.set(mockId, player.player_id);
   });
-  const quickChatMessages: QuickChatMessage[] = readQuickChatMessages(snapshot);
+  const quickChatMessages = readQuickChatMessages(snapshot);
   const visibleQuickChatBubbles = getVisibleQuickChatBubbles(quickChatMessages, correctedClockNowMs);
   const quickChatBubblesByPresentationId = Object.entries(visibleQuickChatBubbles).reduce<Record<string, string>>(
     (bubbles, [actualPlayerId, message]) => {
@@ -1969,7 +1969,7 @@ export function RoomPage({ onOpenObsSettings }: { onOpenObsSettings?: () => void
         return bubbles;
       }
 
-      bubbles[presentationPlayerId] = message.message;
+      bubbles[presentationPlayerId] = formatQuickChatMessage(message, t);
       return bubbles;
     },
     {},
@@ -1984,7 +1984,7 @@ export function RoomPage({ onOpenObsSettings }: { onOpenObsSettings?: () => void
         : t("match.chatAvailable");
   const quickChatLogEntries: RoomArenaLogEntry[] = quickChatMessages.map((message) => ({
     id: `quick-chat-${message.id}`,
-    text: `${message.displayName}: ${message.message}`,
+    text: `${message.displayName}: ${formatQuickChatMessage(message, t)}`,
   }));
   const quickChat = quickChatVisible ? (
     <QuickChat

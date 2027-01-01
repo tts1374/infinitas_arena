@@ -1,4 +1,4 @@
-import { translate } from "../../i18n";
+import { currentLocale, isMessageKey, translate } from "../../i18n";
 import {
   QUICK_CHAT_CATEGORIES,
   QUICK_CHAT_HISTORY_LIMIT,
@@ -20,6 +20,7 @@ export type QuickChatMessage = {
   playerId: string;
   displayName: string;
   message: string;
+  phraseIds?: readonly string[];
   sentAt: string;
 };
 
@@ -27,6 +28,28 @@ const quickChatPhraseById = new Map<string, QuickChatPhrase>(QUICK_CHAT_PHRASES.
 
 export function getQuickChatPhrase(phraseId: string): QuickChatPhrase | null {
   return quickChatPhraseById.get(phraseId) ?? null;
+}
+
+export function getQuickChatPresetLabel(id: string, original: string, t: typeof translate): string {
+  const key = `chatPreset.${id}`;
+  return isMessageKey(key) ? t(key) : original;
+}
+
+export function formatQuickChatMessage({ phraseIds, message }: QuickChatMessage, t: typeof translate): string {
+  if (!phraseIds?.length) {
+    return message;
+  }
+
+  const labels: string[] = [];
+  for (const phraseId of phraseIds) {
+    const phrase = getQuickChatPhrase(phraseId);
+    if (!phrase) {
+      return message;
+    }
+    labels.push(getQuickChatPresetLabel(phraseId, phrase.text, t));
+  }
+
+  return currentLocale() === "ja" ? labels.join("") : labels.join(" ").replace(/ (?=[!?！？…])/g, "");
 }
 
 export function joinQuickChatPhrases(phraseIds: string[]): string {
@@ -63,7 +86,7 @@ export function validateQuickChatPhraseIds(phraseIds: string[]): { ok: true; mes
   return { ok: true, message };
 }
 
-type SnapshotWithQuickChat = RoomStateSnapshot & {
+type SnapshotWithQuickChat = Pick<RoomStateSnapshot, "players"> & {
   quick_chat_messages?: unknown;
 };
 
@@ -72,6 +95,7 @@ type QuickChatMessageRecord = {
   message_id?: unknown;
   player_id?: unknown;
   display_name?: unknown;
+  phrase_ids?: unknown;
   message?: unknown;
   text?: unknown;
   sent_at?: unknown;
@@ -83,8 +107,8 @@ function getPlayerDisplayName(players: RoomPlayerSnapshot[], playerId: string): 
   return players.find((player) => player.player_id === playerId)?.display_name ?? playerId;
 }
 
-export function readQuickChatMessages(snapshot: RoomStateSnapshot): QuickChatMessage[] {
-  const rawMessages = (snapshot as SnapshotWithQuickChat).quick_chat_messages;
+export function readQuickChatMessages(snapshot: SnapshotWithQuickChat): QuickChatMessage[] {
+  const rawMessages = snapshot.quick_chat_messages;
   if (!Array.isArray(rawMessages)) {
     return [];
   }
@@ -104,6 +128,9 @@ export function readQuickChatMessages(snapshot: RoomStateSnapshot): QuickChatMes
       if (message === null || message.trim().length === 0) {
         return null;
       }
+      const phraseIds = Array.isArray(record.phrase_ids) && record.phrase_ids.every((id) => typeof id === "string")
+        ? record.phrase_ids
+        : undefined;
 
       const sentAt =
         typeof record.sent_at === "string"
@@ -128,6 +155,7 @@ export function readQuickChatMessages(snapshot: RoomStateSnapshot): QuickChatMes
         playerId: record.player_id,
         displayName,
         message,
+        ...(phraseIds === undefined ? {} : { phraseIds }),
         sentAt,
       };
     })

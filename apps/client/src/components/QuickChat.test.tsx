@@ -9,6 +9,7 @@ import type { GamepadInput, GamepadSnapshot } from "../features/gamepad/gamepad-
 import { DEFAULT_GAMEPAD_BINDINGS, type GamepadDirection } from "../features/gamepad/gamepad-settings-model";
 import { RoomGamepad } from "../features/room/RoomGamepad";
 import type { PadFeedback } from "../features/room/room-gamepad-model";
+import { i18n } from "../i18n";
 import { QuickChat, type QuickChatPad, type QuickChatProps } from "./QuickChat";
 
 test("クイックチャットを開くボタンに日本語のツールチップとアクセシブルな名前がある", () => {
@@ -55,8 +56,8 @@ async function mountChat(t: TestContext, withPad = true) {
   const padRef = createRef<QuickChatPad>();
   const onSubmit = t.mock.fn((_input: Parameters<QuickChatProps["onSubmit"]>[0]) => true);
   let feedback: PadFeedback | void;
-  async function render(available = true) {
-    const chat = <QuickChat available={available} messages={[]} onSubmit={onSubmit} padRef={padRef} />;
+  async function render(available = true, messages: QuickChatProps["messages"] = []) {
+    const chat = <QuickChat available={available} messages={messages} onSubmit={onSubmit} padRef={padRef} />;
     await act(async () => root.render(withPad ? (
       <RoomGamepad bindings={DEFAULT_GAMEPAD_BINDINGS} requestedDeviceId={null} roomScope="room"
         playing={false} phase="lobby" dialog={false} blocked={false} canRematch={false}
@@ -90,6 +91,25 @@ async function mountChat(t: TestContext, withPad = true) {
   await render();
   return { container, render, button, click, focused, guide, press, move, onSubmit };
 }
+
+test("開いたクイックチャットの受信履歴は表示言語の切り替えに追従する", async (t) => {
+  const { container, click, render } = await mountChat(t, false);
+  t.after(async () => { await i18n.changeLanguage("ja"); });
+  await render(true, [{
+    id: "received",
+    playerId: "sender",
+    displayName: "SENDER",
+    phraseIds: ["a-002", "ya-001"],
+    message: "ありがとうよろしく",
+    sentAt: "2026-05-05T00:00:00.000Z",
+  }]);
+  await click("クイックチャットを開く");
+
+  for (const [locale, expected] of [["ja", "ありがとうよろしく"], ["en", "Thanks Good luck"], ["ko", "고마워요 잘 부탁해"]]) {
+    await act(async () => { await i18n.changeLanguage(locale); });
+    assert.equal(container.querySelector(".rounded-tl-sm")?.textContent, expected, locale);
+  }
+});
 
 test("チャットの3ゾーンでガイドが切り替わり、Aで追加し操作バーから送信できる", async t => {
   const { container, focused, guide, move, press, onSubmit } = await mountChat(t);

@@ -1,4 +1,4 @@
-import { isMessageKey, useText } from "../i18n";
+import { useText } from "../i18n";
 import { MessageSquare, Send, X } from "lucide-react";
 import { useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type Ref } from "react";
 import type { GamepadInput } from "../features/gamepad/gamepad-bridge";
@@ -9,8 +9,10 @@ import {
   QUICK_CHAT_CATEGORIES,
   QUICK_CHAT_MAX_MESSAGE_LENGTH,
   canAppendQuickChatPhrase,
+  formatQuickChatMessage,
   getQuickChatMessageLength,
   getQuickChatPhrase,
+  getQuickChatPresetLabel,
   joinQuickChatPhrases,
   removeLastQuickChatPhrase,
   validateQuickChatPhraseIds,
@@ -32,10 +34,6 @@ export interface QuickChatPad {
 
 export function QuickChat({ available, disabledReason, inlineTriggerOnNarrowScreen, messages, onSubmit, padRef }: QuickChatProps) {
   const t = useText();
-  function presetLabel(id: string, original: string) {
-    const key = `chatPreset.${id}`;
-    return isMessageKey(key) ? t(key) : original;
-  }
   const pad = useRoomPad();
   const [mouseOpen, setMouseOpen] = useState(false);
   const isOpen = pad?.chatOpen ?? mouseOpen;
@@ -234,7 +232,7 @@ export function QuickChat({ available, disabledReason, inlineTriggerOnNarrowScre
             <div key={entry.id} className="flex flex-col items-start">
               <span className="mb-0.5 px-1 text-[10px] font-bold text-gray-500">{entry.displayName}</span>
               <div className="rounded-2xl rounded-tl-sm border border-white/10 bg-[#252526] px-3 py-2 text-sm text-white">
-                {entry.message}
+                {formatQuickChatMessage(entry, t)}
               </div>
             </div>
           ))
@@ -256,7 +254,7 @@ export function QuickChat({ available, disabledReason, inlineTriggerOnNarrowScre
                       key={`${phraseId}-${index}`}
                       className="whitespace-nowrap rounded-sm bg-cyan-500/20 px-1.5 py-0.5 text-[11px] text-cyan-400"
                     >
-                      {presetLabel(phrase.id, phrase.text)}
+                      {getQuickChatPresetLabel(phrase.id, phrase.text, t)}
                     </span>
                   ) : null;
                 })
@@ -307,7 +305,7 @@ export function QuickChat({ available, disabledReason, inlineTriggerOnNarrowScre
                     : "border-transparent text-gray-400 hover:bg-white/5"
                 } ${chatFocused && zone === "categories" && category.id === activeCategory.id ? "gp-focused" : ""}`}
               >
-                {presetLabel(category.id, category.label)}
+                {getQuickChatPresetLabel(category.id, category.label, t)}
               </button>
             ))}
           </div>
@@ -324,7 +322,7 @@ export function QuickChat({ available, disabledReason, inlineTriggerOnNarrowScre
                     disabled={disabled}
                     className={`rounded-lg border border-white/5 bg-[#252526] px-2.5 py-1.5 text-[11px] font-bold text-white transition-colors hover:border-cyan-500/50 hover:bg-cyan-500/20 disabled:cursor-not-allowed disabled:opacity-30 ${chatFocused && zone === "phrases" && index === focusedPhrase ? "gp-focused" : ""}`}
                   >
-                    {presetLabel(phrase.id, phrase.text)}
+                    {getQuickChatPresetLabel(phrase.id, phrase.text, t)}
                   </button>
                 );
               })}
