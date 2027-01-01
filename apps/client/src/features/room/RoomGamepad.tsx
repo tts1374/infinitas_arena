@@ -7,8 +7,9 @@ import { playRoomPadFeedback } from "../../services/voice-announcer";
 import { roomStore } from "../../stores/room-store";
 import { sourceStore, useSourceStore } from "../../stores/source-store";
 import type { DakenCursorCardState } from "./daken-cursor-pick";
+import { INITIAL_CHAT_PAD_GUIDE, type ChatPadGuideState } from "./quick-chat-pad";
 import {
-  advanceSkipHold, getPickerPadGuide, isRoomPadLocked, moveRoomPadTarget, roomPadTargets,
+  advanceSkipHold, getChatPadGuide, getPickerPadGuide, isRoomPadLocked, moveRoomPadTarget, roomPadTargets,
   type PadFeedback, type RoomPadGuideCopy, type RoomPadPhase, type RoomPadTarget, type SkipHold,
 } from "./room-gamepad-model";
 
@@ -18,6 +19,7 @@ export interface RoomPadView {
   chatFocused: boolean;
   chatOpen: boolean;
   setChatOpen: (open: boolean) => void;
+  setChatGuide: (guide: ChatPadGuideState | null) => void;
   inlineChat: boolean;
   bindings: GamepadBindings;
   skipPercent: number;
@@ -86,6 +88,7 @@ export function RoomGamepad({
   const navScope = JSON.stringify([roomScope, phase]);
   const initialNav = { scope: navScope, target: null as RoomPadTarget | null, chatOpen: phase === "submitted" };
   const [nav, setNav] = useState(initialNav);
+  const [chatGuide, setChatGuide] = useState<ChatPadGuideState | null>(null);
   const [dialogTarget, setDialogTarget] = useState<RoomPadTarget>("stay");
   if (nav.scope !== navScope) setNav(initialNav);
   if (!dialog && dialogTarget !== "stay") setDialogTarget("stay");
@@ -141,12 +144,7 @@ export function RoomGamepad({
     } else if (phase === "picker") {
       feedback = onPickInput(input);
     } else if (chatOpen) {
-      if (input.kind === "press" && input.action === "cancel") {
-        setChatOpen(false);
-        feedback = "cancel";
-      } else {
-        feedback = onChatInput(input);
-      }
+      feedback = onChatInput(input);
     } else if (input.kind === "move") {
       setNav({ ...currentNav, target: moveRoomPadTarget(targets, target, input.direction) });
     } else if (input.action === "confirm" && target !== null) {
@@ -196,7 +194,7 @@ export function RoomGamepad({
   const visibleHold = skipScope !== null && hold?.scope === skipScope ? hold : null;
   const view: RoomPadView = {
     target: focusedTarget, pickerFocused: phase === "picker" && !dialog && !blocked && !locked,
-    chatFocused, chatOpen, setChatOpen, inlineChat: phase === "lobby", bindings,
+    chatFocused, chatOpen, setChatOpen, setChatGuide, inlineChat: phase === "lobby", bindings,
     skipPercent: visibleHold?.percent ?? 0, skipComplete: visibleHold?.complete ?? false,
   };
 
@@ -205,7 +203,7 @@ export function RoomGamepad({
       <div className="gp-room-surface">{children}</div>
       <RoomPadGuide bindings={bindings} locked={locked} skipAvailable={skipScope !== null}
         deviceName={selectedPad?.name} counterConnected={counterConnected} phase={phase}
-        target={target} dialog={dialog} blocked={blocked} chatOpen={chatOpen}
+        target={target} dialog={dialog} blocked={blocked} chat={chatOpen ? chatGuide ?? INITIAL_CHAT_PAD_GUIDE : null}
         isHost={isHost} primaryDisabled={primaryDisabled} canRematch={canRematch} picker={picker} />
     </RoomPadContext.Provider>
   );
@@ -221,7 +219,7 @@ interface RoomPadGuideProps {
   target: RoomPadTarget | null;
   dialog: boolean;
   blocked: boolean;
-  chatOpen: boolean;
+  chat: ChatPadGuideState | null;
   isHost: boolean;
   primaryDisabled: boolean;
   canRematch: boolean;
@@ -229,10 +227,10 @@ interface RoomPadGuideProps {
 }
 
 function guideCopy(props: RoomPadGuideProps): RoomPadGuideCopy {
-  const { phase, target, dialog, blocked, chatOpen, isHost, primaryDisabled, canRematch, picker } = props;
+  const { phase, target, dialog, blocked, chat, isHost, primaryDisabled, canRematch, picker } = props;
   if (blocked) return { phase: "ルーム", hint: "画面の案内を確認してください" };
   if (dialog) return { phase: "退出確認", move: "選択", moveKey: "← →", confirm: target === "confirm-leave" ? "退出する" : "キャンセル", cancel: "閉じる" };
-  if (chatOpen) return { phase: phase === "submitted" ? "提出済み待機" : "クイックチャット", move: "フレーズ移動", confirm: "クイックチャット送信", cancel: "チャットを閉じる" };
+  if (chat) return getChatPadGuide(chat, phase);
   if (phase === "picker") {
     const copy = getPickerPadGuide(picker.card, picker.selectedCandidate);
     return { ...copy, moveKey: "↑ ↓", confirm: picker.canSubmit ? copy.confirm : undefined, refresh: picker.refreshing ? undefined : copy.refresh };
@@ -249,8 +247,8 @@ function guideCopy(props: RoomPadGuideProps): RoomPadGuideCopy {
 export function RoomPadGuide(props: RoomPadGuideProps) {
   const { locked, skipAvailable, bindings, deviceName, counterConnected } = props;
   const copy = guideCopy(props);
-  const key = (action: keyof GamepadBindings, label: string | undefined) => label && (
-    <span className="gp-guide-action"><kbd>{padButtonLabel(bindings[action])}</kbd>{label}</span>
+  const key = (action: keyof GamepadBindings, label: string | undefined, suffix = "") => label && (
+    <span className="gp-guide-action"><kbd>{padButtonLabel(bindings[action])}{suffix}</kbd>{label}</span>
   );
   return (
     <aside className={`gp-guide-bar${locked ? " gp-guide-locked" : ""}`} aria-label="ゲームパッド操作ガイド">
@@ -263,7 +261,7 @@ export function RoomPadGuide(props: RoomPadGuideProps) {
             : <span>SKIP は現在使えません</span>}
         </> : <>
           {copy.move && <span className="gp-guide-action"><kbd>{copy.moveKey ?? "十字"}</kbd>{copy.move}</span>}
-          {key("confirm", copy.confirm)}
+          {key("confirm", copy.confirm, copy.confirmKeySuffix)}
           {key("cancel", copy.cancel)}
           {copy.hint && <span>{copy.hint}</span>}
           {key("refresh", copy.refresh)}

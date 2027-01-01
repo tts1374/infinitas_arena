@@ -1,6 +1,7 @@
 import type { GamepadInput } from "../gamepad/gamepad-bridge";
 import type { GamepadDirection } from "../gamepad/gamepad-settings-model";
 import type { DakenCursorCardState } from "./daken-cursor-pick";
+import type { ChatPadGuideState } from "./quick-chat-pad";
 
 export type RoomPadPhase = "lobby" | "picker" | "submitted" | "closed" | "idle";
 export type RoomPadTarget = "primary" | "chat" | "leave" | "stay" | "confirm-leave" | "to-lobby" | "rematch";
@@ -46,9 +47,23 @@ export interface RoomPadGuideCopy {
   move?: string | undefined;
   moveKey?: string | undefined;
   confirm?: string | undefined;
+  confirmKeySuffix?: string;
   cancel?: string | undefined;
   refresh?: string | undefined;
   hint?: string | undefined;
+}
+
+export function getChatPadGuide({ zone, action, hasDraft }: ChatPadGuideState, phase: RoomPadPhase): RoomPadGuideCopy {
+  const shared = {
+    phase: phase === "submitted" ? "提出済み待機" : "クイックチャット",
+    cancel: hasDraft ? "1つ戻す" : "チャットを閉じる",
+    refresh: hasDraft ? "送信" : undefined,
+  };
+  switch (zone) {
+    case "categories": return { ...shared, moveKey: "↑ ↓", move: "行切替", confirm: "コメント欄へ", confirmKeySuffix: "・→" };
+    case "phrases": return { ...shared, move: "移動", confirm: "追加" };
+    case "actions": return { ...shared, moveKey: "← →", move: "切替", confirm: action === "send" ? "送信" : "1つ戻す", hint: "↓ コメント欄へ" };
+  }
 }
 
 export function getPickerPadGuide(card: DakenCursorCardState, selected: number): RoomPadGuideCopy {
