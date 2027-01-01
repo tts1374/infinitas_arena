@@ -41,14 +41,14 @@ const toStatus = (value: string | undefined): RecruitmentStatus => {
 };
 
 const buildExpiredSummary = (): JoinRoomSummary => ({
-  roomName: "期限切れまたは無効な招待URL",
+  roomName: "",
   status: "expired",
   isShareable: false,
   downloadUrl: WEB_LINKS.download,
 });
 
 const buildUnavailableSummary = (): JoinRoomSummary => ({
-  roomName: "ルーム情報を取得できませんでした",
+  roomName: "",
   status: "unavailable",
   isShareable: false,
   downloadUrl: WEB_LINKS.download,
@@ -65,7 +65,7 @@ const resolveEndpoint = (roomRef: string): string | null => {
 };
 
 const parseApiSummary = (payload: JoinRoomApiResponse): JoinRoomSummary => {
-  const roomName = payload.room_name?.trim() || payload.roomName?.trim() || "INFINITAS ARENA Room";
+  const roomName = payload.room_name?.trim() || payload.roomName?.trim() || "";
   const status = toStatus(payload.recruitment_status || payload.status);
   const downloadUrl = payload.download_url?.trim() || payload.downloadUrl?.trim() || WEB_LINKS.download;
   const updatedAtIso = payload.updated_at?.trim() || payload.updatedAt?.trim();
