@@ -693,7 +693,7 @@ export function App() {
         />
       ) : null}
 
-      <section className={activeView === "room" || (activeView === "event-room" && !showingEventJoin) || activeView === "automatch" ? "relative min-w-0 flex-1 overflow-hidden" : "custom-scrollbar relative min-w-0 flex-1 overflow-y-auto p-3 sm:p-8"}>
+      <section className={activeView === "room" || (activeView === "event-room" && !showingEventJoin) || activeView === "automatch" || activeView === "settings" ? "relative min-w-0 flex-1 overflow-hidden" : "custom-scrollbar relative min-w-0 flex-1 overflow-y-auto p-3 sm:p-8"}>
         {activeView === "lobby" ? (
           <LobbyPage
             onOpenSettings={() => navigate("settings")}
