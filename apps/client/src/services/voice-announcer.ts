@@ -13,6 +13,46 @@ import {
 import { createExternalStore, useExternalStore } from "../stores/create-store";
 import { roomStore, type RoomAudioEvent } from "../stores/room-store";
 import { getVoicePlaybackVolume, isVoicePlaybackEnabled, settingsStore } from "../stores/settings-store";
+import type { PadFeedback } from "../features/room/room-gamepad-model";
+
+const ROOM_PAD_TONES = {
+  stage: { from: 530, to: 740, duration: 0.09, wave: "sine" },
+  confirm: { from: 700, to: 1050, duration: 0.13, wave: "triangle" },
+  cancel: { from: 540, to: 320, duration: 0.12, wave: "sine" },
+  error: { from: 260, to: 155, duration: 0.18, wave: "triangle" },
+} as const;
+
+export async function playRoomPadFeedback(kind: PadFeedback): Promise<void> {
+  if (!isVoicePlaybackEnabled(settingsStore.getState().saved) || getEffectiveVolume(0.18) <= 0) return;
+  try {
+    const context = getSharedAudioContext();
+    if (!context) return;
+    if (context.state === "suspended") await context.resume();
+    if (!isVoicePlaybackEnabled(settingsStore.getState().saved)) return;
+    const volume = getEffectiveVolume(0.18);
+    if (volume <= 0) return;
+    const { from, to, duration, wave } = ROOM_PAD_TONES[kind];
+    const start = context.currentTime;
+    const tone = context.createOscillator();
+    const envelope = context.createGain();
+    tone.type = wave;
+    tone.frequency.setValueAtTime(from, start);
+    tone.frequency.exponentialRampToValueAtTime(to, start + duration);
+    envelope.gain.setValueAtTime(0, start);
+    envelope.gain.linearRampToValueAtTime(volume, start + 0.012);
+    envelope.gain.linearRampToValueAtTime(0, start + duration);
+    tone.connect(envelope);
+    envelope.connect(context.destination);
+    tone.onended = () => {
+      tone.disconnect();
+      envelope.disconnect();
+    };
+    tone.start(start);
+    tone.stop(start + duration);
+  } catch (error) {
+    console.debug("[voice-announcer] Failed to play gamepad feedback.", { kind, error });
+  }
+}
 
 const RECENT_CUE_GRACE_MS = 3_000;
 const LOBBY_NOTIFICATION_SOUND_KEYS = ["room_join", "all_ready"] as const;

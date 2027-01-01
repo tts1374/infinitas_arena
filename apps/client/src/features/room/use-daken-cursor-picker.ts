@@ -1,7 +1,8 @@
-import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { ChartSearchEntry } from "@infinitas/shared";
 import { sourceStore, useSourceStore } from "../../stores/source-store";
-import { listenToGamepadInput, type GamepadInput } from "../gamepad/gamepad-bridge";
+import type { GamepadInput } from "../gamepad/gamepad-bridge";
+import type { PadFeedback } from "./room-gamepad-model";
 import {
   createDakenCursorLookup, getDakenCursorCardState, resolveDakenCursor, stageDakenCursorPick,
   type DakenCursorConfirmation, type DakenCursorMatch, type DakenCursorRules,
@@ -15,7 +16,6 @@ interface DakenCursorPickerOptions {
   scope: string;
   rules: DakenCursorRules;
   usedKeys: ReadonlySet<string>;
-  gamepadEnabled: boolean;
   canSubmit: boolean;
   submitPick: (chart: ChartSearchEntry) => boolean;
 }
@@ -23,7 +23,7 @@ interface DakenCursorPickerOptions {
 export function useDakenCursorPicker(options: DakenCursorPickerOptions) {
   const {
     apiBaseUrl, roomId, roomGeneration, unlockFilterKey, scope, rules: { playStyle, levelFilter },
-    usedKeys, gamepadEnabled, canSubmit, submitPick,
+    usedKeys, canSubmit, submitPick,
   } = options;
   const status = useSourceStore(state => state.connectionStatus);
   const select = useSourceStore(state => state.dakenSelect);
@@ -82,42 +82,47 @@ export function useDakenCursorPicker(options: DakenCursorPickerOptions) {
     return true;
   }
 
-  function decide(index = selectedCandidate) {
-    if (roomId === null || !canSubmit || submittedScope.current === scope) return;
+  function decide(index = selectedCandidate): PadFeedback {
+    if (roomId === null || !canSubmit || submittedScope.current === scope) return "error";
     if (card.kind === "CONFIRM_PENDING") {
-      if (sendPick(card.chart)) setConfirmation({ scope, chart: card.chart, submitting: true });
-      return;
+      if (!sendPick(card.chart)) return "error";
+      setConfirmation({ scope, chart: card.chart, submitting: true });
+      return "confirm";
     }
     const staged = stageDakenCursorPick(card, scope, index);
     if (staged) {
       setConfirmation(staged);
       setCandidate(null);
       setSubmitFailed(false);
+      return "stage";
     }
+    return "error";
   }
 
-  function cancel() {
+  function cancel(): PadFeedback | void {
     if (card.kind !== "CONFIRM_PENDING" || submittedScope.current === scope) return;
     setConfirmation(null);
     setSubmitFailed(false);
+    return "cancel";
   }
 
   async function refetch() {
-    if (roomId === null || card.kind === "CONFIRM_PENDING" || refreshRunning.current) return;
+    if (roomId === null || card.kind === "CONFIRM_PENDING" || refreshRunning.current) return false;
     refreshRunning.current = true;
     setRefresh("fetching");
     const ok = await sourceStore.refreshDakenApiState();
     setRefresh(ok ? "idle" : "failed");
     setLookupVersion(version => version + 1);
     refreshRunning.current = false;
+    return ok;
   }
 
-  const onGamepad = useEffectEvent((input: GamepadInput) => {
-    if (roomId === null || !gamepadEnabled) return;
+  function onGamepad(input: GamepadInput): PadFeedback | void {
+    if (roomId === null) return;
     if (input.kind === "press") {
-      if (input.action === "confirm") decide();
-      if (input.action === "cancel") cancel();
-      if (input.action === "refresh") void refetch();
+      if (input.action === "confirm") return decide();
+      if (input.action === "cancel") return cancel();
+      if (card.kind !== "CONFIRM_PENDING" && !refreshRunning.current) void refetch();
     }
     if (input.kind === "move" && card.kind === "UNMATCHED_MASTER" &&
       (input.direction === "up" || input.direction === "down") && card.candidates.length > 0) {
@@ -128,21 +133,7 @@ export function useDakenCursorPicker(options: DakenCursorPickerOptions) {
         index: ((current?.key === candidateKey ? current.index : 0) + delta + count) % count,
       }));
     }
-  });
-
-  useEffect(() => {
-    if (roomId === null || !gamepadEnabled) return;
-    let disposed = false;
-    let unlisten: (() => void) | undefined;
-    void listenToGamepadInput(input => { if (!disposed) onGamepad(input); }).then(stop => {
-      if (disposed) stop();
-      else unlisten = stop;
-    }).catch(error => console.warn("選曲画面のゲームパッド入力を受け取れませんでした。", error));
-    return () => {
-      disposed = true;
-      unlisten?.();
-    };
-  }, [roomId, gamepadEnabled]);
+  }
 
   return {
     card,
@@ -153,6 +144,7 @@ export function useDakenCursorPicker(options: DakenCursorPickerOptions) {
     decide,
     cancel,
     refetch,
+    onGamepad,
     submitManual(chart: ChartSearchEntry) {
       if (sendPick(chart)) setConfirmation(null);
     },

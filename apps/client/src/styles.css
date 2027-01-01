@@ -2,6 +2,7 @@
 @import "./tailwind-compat.css";
 @import "./components/room-live-score.css";
 @import "./components/daken-cursor-card.css";
+@import "./features/room/room-gamepad.css";
 @import "./features/event/event-board.css";
 @import "./components/event-live-score.css";
 

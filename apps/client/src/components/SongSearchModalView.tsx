@@ -293,10 +293,10 @@ export function SongSearchModalView({
     );
 
     return (
-        <div className="fixed inset-0 z-[200] flex items-center justify-center p-4">
+        <div className="gp-room-overlay fixed inset-0 z-[200] flex items-center justify-center p-4">
             <div className="absolute inset-0 bg-black/80 backdrop-blur-xs" />
 
-            <div ref={dialogRef} role={onClose ? "dialog" : undefined} aria-modal={onClose ? true : undefined} aria-label={onClose ? "曲選択" : undefined} className={`relative w-full max-w-2xl bg-[#1e1e1f] border border-white/10 rounded-3xl flex flex-col h-[90vh] shadow-2xl ${hasCursorCard ? "overflow-y-auto" : "overflow-hidden"}`}>
+            <div ref={dialogRef} role={onClose ? "dialog" : undefined} aria-modal={onClose ? true : undefined} aria-label={onClose ? "曲選択" : undefined} className={`gp-song-dialog relative w-full max-w-2xl bg-[#1e1e1f] border border-white/10 rounded-3xl flex flex-col h-[90vh] shadow-2xl ${hasCursorCard ? "overflow-y-auto" : "overflow-hidden"}`}>
                 <header className="p-4 sm:px-6 sm:py-4 border-b border-white/5 bg-linear-to-r/srgb from-cyan-500/20 to-transparent">
                     <div className={`flex justify-between items-center gap-2 ${hasCursorCard ? "" : "mb-4"}`}>
                         {onClose ? <button type="button" onClick={onClose} className="absolute right-4 top-2 text-sm text-gray-300" aria-label="曲選択を閉じる">閉じる</button> : null}
