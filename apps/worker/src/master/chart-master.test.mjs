@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { createRoomChartMaster } from "./chart-master.ts";
 import { handleGetCharts } from "../routes/charts.ts";
 
@@ -161,6 +162,47 @@ test("searchCharts totals all matching charts and paginates filtered results at 
   assert.deepEqual(master.searchCharts({ ...query, keyword: "no match" }), {
     charts: [], next_cursor: null, total_count: 0,
   });
+});
+
+test("chart search omits invalid and legacy note counts", () => {
+  const snapshot = createSnapshot();
+  const [valid, zero, fractional] = snapshot.charts;
+  valid.notes = 1200;
+  zero.notes = 0;
+  fractional.notes = 123.5;
+
+  const master = createRoomChartMaster(snapshot);
+  const searches = ["SP", "DP"].flatMap((play_style) =>
+    master.searchCharts({ play_style, level_filter: "ANY" }).charts);
+  assert.deepEqual(searches.filter((chart) => Object.hasOwn(chart, "notes"))
+    .map((chart) => [chart.chart_id, chart.notes]), [[valid.chart_id, 1200]]);
+});
+
+test("the bundled master and GET /api/charts expose valid note counts", async () => {
+  const { metadata, charts } = JSON.parse(readFileSync(new URL("./generated/iidx-song-master.json", import.meta.url), "utf8"));
+  const chartsWithNotes = charts.filter((chart) => Object.hasOwn(chart, "notes"));
+  assert.equal(charts.length, metadata.retained_chart_count);
+  assert.ok(chartsWithNotes.length > 0);
+  assert.ok(chartsWithNotes.every(({ notes }) => Number.isInteger(notes) && notes > 0));
+
+  async function findChart(chart) {
+    const params = new URLSearchParams({
+      play_style: chart.play_style, level_filter: "ANY", difficulty: chart.difficulty, keyword: chart.title_search_key,
+    });
+    const response = await handleGetCharts(new Request(`https://worker/api/charts?${params}`));
+    assert.equal(response.status, 200);
+    const body = await response.json();
+    const entry = body.charts.find(({ chart_id }) => chart_id === chart.chart_id);
+    assert.ok(entry, `Missing chart ${chart.chart_id} in search response`);
+    return entry;
+  }
+
+  const knownChart = charts.find(({ chart_id }) => chart_id === 6007); // One More Lovely SPA
+  assert.equal(knownChart.notes, 1452);
+  assert.equal((await findChart(knownChart)).notes, 1452);
+  const unknownChart = charts.find(({ chart_id }) => chart_id === 1127); // Chocolate Planet SPN
+  assert.equal(Object.hasOwn(unknownChart, "notes"), false);
+  assert.equal(Object.hasOwn(await findChart(unknownChart), "notes"), false);
 });
 
 test("GET /api/charts returns filter totals with a default and maximum page size of 50", async () => {
