@@ -49,7 +49,10 @@ export function OverlaySettings({ enabled, layout, focus, onEnabled, onLayout }:
     : "border-amber-400/40 bg-amber-400/10 text-amber-200";
 
   useEffect(() => {
-    if (!focus) return;
+    if (!focus) {
+      setHighlighted(false);
+      return;
+    }
     heading.current?.scrollIntoView({ block: "start" });
     heading.current?.focus({ preventScroll: true });
     setHighlighted(true);
@@ -58,7 +61,7 @@ export function OverlaySettings({ enabled, layout, focus, onEnabled, onLayout }:
   }, [focus]);
 
   return (
-    <section aria-labelledby="settings-obs-overlay" className={`max-w-2xl rounded-2xl border bg-slate-950/35 p-4 text-slate-100 transition-colors sm:p-5 ${highlighted ? "border-cyan-400 ring-2 ring-cyan-400/30" : "border-sky-400/30"}`}>
+    <section aria-labelledby="settings-obs-overlay" className={`rounded-2xl border bg-slate-950/35 p-4 text-slate-100 transition-colors sm:p-5 ${highlighted ? "border-cyan-400 ring-2 ring-cyan-400/30" : "border-sky-400/30"}`}>
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <div className="flex flex-wrap items-center gap-2">
@@ -102,7 +105,7 @@ export function OverlaySettings({ enabled, layout, focus, onEnabled, onLayout }:
           <input id="overlay-url" type="text" readOnly disabled={!url} value={url ?? ""}
             placeholder={enabled ? "配信準備ができると表示されます" : "連携を ON にすると表示されます"}
             onFocus={event => event.currentTarget.select()}
-            className="min-w-[13rem] flex-1 rounded-lg border border-white/10 bg-slate-950 px-3 py-2 font-mono text-xs text-sky-100 disabled:text-slate-400" />
+            className="min-w-0 flex-[1_1_13rem] rounded-lg border border-white/10 bg-slate-950 px-3 py-2 font-mono text-xs text-sky-100 disabled:text-slate-400" />
           <button type="button" disabled={!url} onClick={() => { if (url) void copy(url); }}
             className="inline-flex items-center gap-1.5 rounded-lg border border-cyan-400/40 bg-cyan-400/10 px-3 py-2 text-xs font-bold text-cyan-100 enabled:hover:bg-cyan-400/20 disabled:border-white/10 disabled:bg-white/5 disabled:text-slate-400">
             {feedback === "copied" ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />} URL をコピー

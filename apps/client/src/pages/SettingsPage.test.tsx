@@ -18,7 +18,7 @@ function renderSettings(roomJoined = false) {
   const fixture = { ...initial.saved, displayName: "DJTEST", dakenCounterV3Port: 9001 } satisfies ClientSettings;
   settingsStore.setState(() => ({ ...initial, saved: fixture, draft: fixture }));
   try {
-    return renderToStaticMarkup(<SettingsPage roomJoined={roomJoined} onNavigateToLobby={() => {}} />);
+    return renderToStaticMarkup(<SettingsPage roomJoined={roomJoined} focusObsOverlay onNavigateToLobby={() => {}} />);
   } finally {
     settingsStore.setState(() => initial);
   }
@@ -26,6 +26,7 @@ function renderSettings(roomJoined = false) {
 
 test("打鍵カウンタv3 の設定ポートと既定値は初期状態で閉じた接続先詳細に表示する", () => {
   const markup = renderSettings();
+  assert.match(markup, /id="settings-tab-tools" tabindex="0" aria-selected="true"/);
   const [, main, details] = markup.match(/^(.*?)<details class="[^"]*"><summary[^>]*>接続先の詳細<\/summary>(.*?)<\/details>/s) ?? [];
   assert.ok(main && details);
   assert.match(main, /打鍵カウンタv3/);
@@ -79,7 +80,12 @@ const songPacks = PACK_NAMES.map((packName, index) => ({
   updated_at: "2026-01-01T00:00:00.000Z",
 } satisfies SongPack));
 
-async function mountSettings(t: TestContext, overrides: Partial<ClientSettings> = {}, roomJoined = false) {
+async function mountSettings(
+  t: TestContext,
+  overrides: Partial<ClientSettings> = {},
+  roomJoined = false,
+  initialFocus: { focusSongUnlocks?: boolean; focusObsOverlay?: boolean } = {},
+) {
   const browser = new Window({ url: "http://localhost" });
   const globals = { window: browser, document: browser.document, IS_REACT_ACT_ENVIRONMENT: true };
   const originalGlobals = Object.getOwnPropertyDescriptors(globalThis);
@@ -130,9 +136,9 @@ async function mountSettings(t: TestContext, overrides: Partial<ClientSettings> 
     }
   });
 
-  const showSettings = () => root.render(
+  const showSettings = (focus = initialFocus) => root.render(
     <StrictMode>
-      <SettingsPage roomJoined={roomJoined} onNavigateToLobby={showLobby} />
+      <SettingsPage roomJoined={roomJoined} onNavigateToLobby={showLobby} {...focus} />
     </StrictMode>,
   );
   function showLobby() {
@@ -144,6 +150,15 @@ async function mountSettings(t: TestContext, overrides: Partial<ClientSettings> 
         candidate.querySelector("h2")?.textContent === text);
     assert.ok(element, `Button not found: ${text}`);
     return element;
+  }
+  function tab(category: string) {
+    const element = container.querySelector<HTMLButtonElement>(`#settings-tab-${category}`);
+    assert.ok(element, category);
+    return element;
+  }
+  async function select(category: string) {
+    await act(async () => tab(category).click());
+    assert.equal(tab(category).getAttribute("aria-selected"), "true");
   }
   function input(id: string) {
     const element = container.querySelector<HTMLInputElement>(`#${id}`);
@@ -168,11 +183,70 @@ async function mountSettings(t: TestContext, overrides: Partial<ClientSettings> 
   }
 
   await act(async () => showSettings());
-  return { assertSaved, browser, button, changeInput, container, fixture, input, showLobby, showSettings, unmount };
+  return { assertSaved, browser, button, changeInput, container, fixture, input, select, showLobby, showSettings, tab, unmount };
 }
+
+test("5 カテゴリを規定順に表示し、方向キー・Home・End で対応するパネルを選択する", async t => {
+  const page = await mountSettings(t);
+  const tablist = page.container.querySelector('[role="tablist"]');
+  assert.ok(tablist);
+  const tabs = [...tablist.querySelectorAll<HTMLButtonElement>('[role="tab"]')];
+  assert.deepEqual(tabs.map(tab => page.container.querySelector(`#${tab.getAttribute("aria-labelledby")}`)?.textContent),
+    ["基本設定", "楽曲パック・解禁曲", "連携ツール", "詳細設定", "その他"]);
+  assert.equal(page.tab("basic").tabIndex, 0);
+  function press(value: string) {
+    act(() => document.activeElement?.dispatchEvent(
+      new page.browser.KeyboardEvent("keydown", { key: value, bubbles: true }) as unknown as Event,
+    ));
+  }
+  page.tab("basic").focus();
+  press(tablist.getAttribute("aria-orientation") === "vertical" ? "ArrowDown" : "ArrowRight");
+  assert.equal(document.activeElement?.id, page.tab("songs").id);
+  assert.equal(page.tab("basic").tabIndex, -1);
+  assert.ok(page.button("BIT解禁曲"));
+  press("End");
+  assert.equal(document.activeElement?.id, page.tab("other").id);
+  assert.ok(page.button("フィードバックを送信"));
+  press("Home");
+  assert.equal(document.activeElement?.id, page.tab("basic").id);
+  assert.ok(page.input("settings-dj-name"));
+  await page.select("advanced");
+  assert.ok(page.button("試合履歴をリセット"));
+  assert.ok(page.input("settings-voice-volume"));
+  for (const tab of tabs) {
+    const panel = page.container.querySelector<HTMLElement>(`#${tab.getAttribute("aria-controls")}`);
+    assert.equal(panel?.getAttribute("aria-labelledby"), tab.id);
+    assert.equal(panel?.hidden, tab !== page.tab("advanced"));
+  }
+});
+
+test("楽曲パックの指定で初期表示から見出しにフォーカスし、後からの OBS 指定前に入力を保存する", async t => {
+  const page = await mountSettings(t, {}, false, { focusSongUnlocks: true });
+  assert.equal(page.tab("songs").getAttribute("aria-selected"), "true");
+  assert.equal(document.activeElement?.id, "settings-song-unlocks");
+  await page.select("basic");
+  act(() => page.changeInput("settings-dj-name", "DJNEW"));
+  page.assertSaved({ displayName: "DJTEST" });
+  const scroll = t.mock.method(page.browser.HTMLElement.prototype, "scrollIntoView");
+  await act(async () => page.showSettings({ focusObsOverlay: true }));
+  page.assertSaved({ displayName: "DJNEW" });
+  const obs = page.container.querySelector("#settings-obs-overlay");
+  assert.equal(document.activeElement?.id, obs?.id);
+  assert.ok(scroll.mock.calls.some(call => call.this === obs));
+  assert.ok(obs?.closest("section")?.classList.contains("border-cyan-400"));
+  act(() => t.mock.timers.tick(2_600));
+  assert.equal(obs?.closest("section")?.classList.contains("border-cyan-400"), false);
+  act(() => page.changeInput("settings-source-input", "9020"));
+  await act(async () => page.showSettings({ focusSongUnlocks: true }));
+  const songs = page.container.querySelector("#settings-song-unlocks");
+  assert.equal(document.activeElement?.id, songs?.id);
+  assert.ok(scroll.mock.calls.some(call => call.this === songs));
+  page.assertSaved({ dakenCounterV3Port: 9020 });
+});
 
 test("ゲームパッドは初期状態で見出しだけを表示し、ブラウザでは案内を表示する", async t => {
   const page = await mountSettings(t);
+  await page.select("tools");
   const toggle = page.container.querySelector<HTMLButtonElement>('[role="switch"][aria-label="ゲームパッド操作を有効化"]');
   assert.ok(toggle);
   const card = toggle.closest("section");
@@ -211,6 +285,7 @@ test("設定画面で指定パッドの入力をテストし、十字キーを�
     }
     return null;
   }, { shouldMockEvents: true });
+  await page.select("tools");
   const toggle = page.container.querySelector<HTMLButtonElement>('[role="switch"][aria-label="ゲームパッド操作を有効化"]');
   assert.ok(toggle);
   const card = toggle.closest("section");
@@ -277,6 +352,7 @@ test("各パック操作と解禁曲トグルはデバウンスを待たず保�
     { label: "LEGGENDARIA譜面", saved: { allowLeggendaria: true } },
   ];
   for (const { label, saved } of changes) {
+    await page.select("songs");
     act(() => page.button(label).click());
     page.assertSaved(saved);
     act(page.showLobby);
@@ -288,8 +364,10 @@ test("各パック操作と解禁曲トグルはデバウンスを待たず保�
 test("連続クリックと即時遷移で途中の状態に巻き戻らない", async (t) => {
   const page = await mountSettings(t);
   const write = t.mock.method(page.browser.localStorage, "setItem");
+  act(() => page.changeInput("settings-dj-name", "DJNEW"));
+  await page.select("songs");
+  page.assertSaved({ displayName: "DJNEW" });
   act(() => {
-    page.changeInput("settings-dj-name", "DJNEW");
     page.button("BIT解禁曲").click();
     page.button("BIT解禁曲").click();
     page.button(PACK_NAMES[0]).click();
@@ -307,10 +385,10 @@ test("連続クリックと即時遷移で途中の状態に巻き戻らない",
 for (const exit of ["戻る", "別画面への遷移", "アンマウント"] as const) {
   test(`${exit}でデバウンス待ちの最新の入力を保存する`, async (t) => {
     const page = await mountSettings(t);
-    act(() => page.changeInput("settings-dj-name", "DJOLD"));
+    await page.select("tools");
+    act(() => page.changeInput("settings-source-input", "9010"));
     page.assertSaved({ displayName: "DJTEST", dakenCounterV3Port: 9001 });
     act(() => {
-      page.changeInput("settings-dj-name", "DJNEW");
       page.changeInput("settings-source-input", "9020");
       if (exit === "戻る") {
         page.button(exit).click();
@@ -320,19 +398,24 @@ for (const exit of ["戻る", "別画面への遷移", "アンマウント"] as 
         page.unmount();
       }
     });
-    page.assertSaved({ displayName: "DJNEW", dakenCounterV3Port: 9020 });
+    page.assertSaved({ displayName: "DJTEST", dakenCounterV3Port: 9020 });
   });
 }
 
 test("不正な DJ NAME の入力とエラー表示を保ちながらポート番号・パック・解禁を保存する", async (t) => {
   const page = await mountSettings(t);
+  act(() => page.changeInput("settings-dj-name", INVALID_DJ_NAME));
+  await page.select("tools");
+  assert.match(page.tab("basic").textContent ?? "", /入力を確認/);
+  act(() => page.changeInput("settings-source-input", "9020"));
+  await page.select("songs");
+  page.assertSaved({ dakenCounterV3Port: 9020 });
   act(() => {
-    page.changeInput("settings-dj-name", INVALID_DJ_NAME);
-    page.changeInput("settings-source-input", "9020");
     page.button(PACK_NAMES[0]).click();
     page.button("BIT解禁曲").click();
   });
   page.assertSaved({ displayName: "DJTEST", dakenCounterV3Port: 9020, ownedPackIds: [1], bitUnlockEnabled: true });
+  await page.select("basic");
   assert.equal(page.input("settings-dj-name").value, INVALID_DJ_NAME);
   assert.match(page.container.textContent ?? "", /DJ NAME に使用できない文字が含まれています/);
   assert.match(page.container.textContent ?? "", /未保存（入力エラー）/);
@@ -345,13 +428,17 @@ test("不正な DJ NAME の入力とエラー表示を保ちながらポート�
 
 test("不正なポート番号の入力とエラー表示を保ちながら DJ NAME・パック・解禁を保存する", async (t) => {
   const page = await mountSettings(t);
+  act(() => page.changeInput("settings-dj-name", "DJNEW"));
+  await page.select("tools");
+  act(() => page.changeInput("settings-source-input", INVALID_PORT));
+  await page.select("songs");
+  assert.match(page.tab("tools").textContent ?? "", /入力を確認/);
   act(() => {
-    page.changeInput("settings-dj-name", "DJNEW");
-    page.changeInput("settings-source-input", INVALID_PORT);
     page.button("すべて選択").click();
     page.button("LEGGENDARIA譜面").click();
   });
   page.assertSaved({ displayName: "DJNEW", dakenCounterV3Port: 9001, ownedPackIds: [1, 2], allowLeggendaria: true });
+  await page.select("tools");
   assert.equal(page.input("settings-source-input").value, INVALID_PORT);
   assert.match(page.container.textContent ?? "", /ポート番号は 1〜65535 の整数で入力してください/);
   assert.match(page.container.textContent ?? "", /未保存（入力エラー）/);
@@ -360,23 +447,33 @@ test("不正なポート番号の入力とエラー表示を保ちながら DJ N
   page.assertSaved({ displayName: "DJNEW", dakenCounterV3Port: 9001, ownedPackIds: [1, 2], allowLeggendaria: true });
 });
 
-test("両入力が不正でもパックを保存し、入力エラーを両方表示する", async (t) => {
+test("両入力が不正でもパックを保存し、入力エラーを両カテゴリに表示する", async (t) => {
   const page = await mountSettings(t);
-  act(() => {
-    page.changeInput("settings-dj-name", INVALID_DJ_NAME);
-    page.changeInput("settings-source-input", INVALID_PORT);
-    page.button("すべて選択").click();
-  });
+  act(() => page.changeInput("settings-dj-name", INVALID_DJ_NAME));
+  await page.select("tools");
+  act(() => page.changeInput("settings-source-input", INVALID_PORT));
+  await page.select("songs");
+  act(() => page.button("すべて選択").click());
   page.assertSaved({ displayName: "DJTEST", dakenCounterV3Port: 9001, ownedPackIds: [1, 2] });
+  assert.match(page.tab("basic").textContent ?? "", /入力を確認/);
+  assert.match(page.tab("tools").textContent ?? "", /入力を確認/);
+  await page.select("basic");
   assert.equal(page.input("settings-dj-name").value, INVALID_DJ_NAME);
-  assert.equal(page.input("settings-source-input").value, INVALID_PORT);
   assert.equal(page.input("settings-dj-name").getAttribute("aria-invalid"), "true");
+  await page.select("tools");
+  assert.equal(page.input("settings-source-input").value, INVALID_PORT);
   assert.equal(page.input("settings-source-input").getAttribute("aria-invalid"), "true");
 });
 
 test("入室中はパック・解禁曲・ポート番号の操作をロックする", async (t) => {
   const page = await mountSettings(t, { ownedPackIds: [1] }, true);
+  assert.equal(page.input("settings-dj-name").disabled, false);
+  await page.select("tools");
   assert.ok(page.input("settings-source-input").disabled);
+  assert.equal(page.container.querySelector<HTMLButtonElement>('[role="switch"][aria-label="ゲームパッド操作を有効化"]')?.disabled, false);
+  assert.equal(page.container.querySelector<HTMLButtonElement>('[role="switch"][aria-label="OBS オーバーレイ連携を有効化"]')?.disabled, false);
+  assert.match(page.tab("songs").textContent ?? "", /ロック/);
+  await page.select("songs");
   act(() => {
     for (const label of [...PACK_NAMES, "すべて選択", "すべて解除", "BIT解禁曲", "DJP解禁曲", "LEGGENDARIA譜面"]) {
       const button = page.button(label);
@@ -391,6 +488,8 @@ test("入室中はパック・解禁曲・ポート番号の操作をロック�
 for (const failure of ["malformed", "error"] as const) {
   test(`即時保存の ${failure} を表示し、保存済みの値を保持する`, async (t) => {
     const page = await mountSettings(t);
+    act(() => page.changeInput("settings-dj-name", INVALID_DJ_NAME));
+    await page.select("songs");
     if (failure === "malformed") {
       page.browser.localStorage.setItem(SETTINGS_KEY, "{invalid");
     } else {
@@ -400,16 +499,13 @@ for (const failure of ["malformed", "error"] as const) {
     }
     const stored = page.browser.localStorage.getItem(SETTINGS_KEY);
 
-    act(() => {
-      page.changeInput("settings-dj-name", INVALID_DJ_NAME);
-      page.button("BIT解禁曲").click();
-    });
+    act(() => page.button("BIT解禁曲").click());
     const errorNotice = page.container.querySelector("footer [role=alert]");
     assert.ok(errorNotice);
     assert.match(errorNotice.textContent ?? "", failure === "malformed"
       ? /設定を読み込めず、変更を保存できませんでした/
       : /空き容量や保存先へのアクセス権を確認/);
-    assert.match(page.container.textContent ?? "", /DJ NAME に使用できない文字が含まれています/);
+    assert.match(page.tab("basic").textContent ?? "", /入力を確認/);
     assert.equal(settingsStore.getState().saved.bitUnlockEnabled, false);
     assert.equal(settingsStore.getState().draft.bitUnlockEnabled, true);
     assert.equal(page.browser.localStorage.getItem(SETTINGS_KEY), stored);
