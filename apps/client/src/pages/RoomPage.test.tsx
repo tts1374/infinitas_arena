@@ -4,12 +4,15 @@ import type { RoomStateSnapshot, SongUnlockSettings } from "@infinitas/shared";
 import { renderToStaticMarkup } from "react-dom/server";
 import { getVisualScenario } from "../dev/visual-scenarios";
 import { roomStore } from "../stores/room-store";
+import { sourceStore } from "../stores/source-store";
+import { settingsStore } from "../stores/settings-store";
 import { RoomPage } from "./RoomPage";
 
 function renderScenario(
   id: string,
   update: (snapshot: RoomStateSnapshot) => RoomStateSnapshot,
   withRoundResults = true,
+  guest = false,
 ): string {
   const previous = roomStore.getState();
   const scenario = getVisualScenario(id);
@@ -21,13 +24,65 @@ function renderScenario(
       ...scenario.room,
       snapshot,
       resultReady: withRoundResults ? scenario.room.resultReady : null,
-      connectionPlayerId: snapshot.host_player_id,
+      connectionPlayerId: guest ? snapshot.players.find(player => player.player_id !== snapshot.host_player_id)?.player_id ?? null : snapshot.host_player_id,
     });
     return renderToStaticMarkup(<RoomPage />);
   } finally {
     roomStore.setState(previous);
   }
 }
+
+test("ゲームパッドが有効なルームだけに初期フォーカス、インラインチャットと割り当てガイドを表示する", () => {
+  const previous = settingsStore.getState();
+  try {
+    settingsStore.setState({ ...previous, draft: { ...previous.draft, gamepadEnabled: false } });
+    const off = renderScenario("arena-lobby", snapshot => snapshot);
+    assert.doesNotMatch(off, /gp-(guide-bar|focused|chat-inline)/);
+    assert.match(off, /fixed bottom-6 right-6.*クイックチャットを開く/);
+
+    settingsStore.setState({ ...previous, draft: { ...previous.draft, gamepadEnabled: true,
+      gamepadBindings: { ...previous.draft.gamepadBindings, confirm: { code: "leftShoulder", label: "L1" } },
+    } });
+    const host = renderScenario("arena-lobby", snapshot => snapshot);
+    assert.match(host, /gp-focused[^>]*>.*START MATCH.*gp-pad-badge/);
+    assert.match(host, /gp-chat-inline.*クイックチャットを開く/);
+    assert.match(host, /gp-guide-bar.*<kbd>L1<\/kbd>試合開始/);
+    const guest = renderScenario("arena-lobby", snapshot => snapshot, true, true);
+    assert.match(guest, /gp-focused[^>]*>(?:READY UP|CANCEL READY)/);
+    assert.match(guest, /<kbd>L1<\/kbd>READY 切替/);
+
+    const selecting = renderScenario("arena-picking", snapshot => snapshot);
+    assert.match(selecting, /daken-cursor-card[^>]*gp-focused/);
+    assert.match(selecting, /gp-guide-bar.*状態を再取得/);
+    const submitted = renderScenario("arena-picking", snapshot => ({
+      ...snapshot,
+      picks: [...snapshot.picks, { ...snapshot.picks[0]!, player_id: snapshot.host_player_id }],
+    }));
+    assert.match(submitted, /gp-chat-drawer gp-focused/);
+    assert.match(submitted, /提出済み待機.*クイックチャット送信/);
+    const closed = renderScenario("room-closed", snapshot => snapshot);
+    assert.match(closed, /gp-focused[^>]*>ロビー一覧へ戻る/);
+  } finally {
+    settingsStore.setState(previous);
+  }
+});
+
+test("どちらの演奏中状態でも通常フォーカスを消し、パッドのロック解除操作を表示しない", () => {
+  const settings = settingsStore.getState();
+  const source = sourceStore.getState();
+  try {
+    settingsStore.setState({ ...settings, draft: { ...settings.draft, gamepadEnabled: true } });
+    for (const id of ["arena-playing", "arena-picking"]) {
+      sourceStore.setState({ ...source, connectionStatus: "RUNNING", dakenScreenMode: id === "arena-playing" ? "select" : "play" });
+      const markup = renderScenario(id, snapshot => snapshot);
+      assert.match(markup, /gp-guide-locked.*演奏中自動ロック.*通常入力を自動ロック中/);
+      assert.doesNotMatch(markup, /gp-focused|ロック解除|手動ロック/);
+    }
+  } finally {
+    sourceStore.setState(source);
+    settingsStore.setState(settings);
+  }
+});
 
 const readyUnlocks = {
   bit_unlocked: true,

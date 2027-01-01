@@ -1,0 +1,227 @@
+.gp-room-surface,
+.gp-guide-bar {
+  --gp-guide-height: 44px;
+}
+
+.gp-room-surface {
+  flex: 1;
+  min-height: 0;
+  margin-bottom: var(--gp-guide-height);
+}
+
+.gp-room-surface .gp-room-layout {
+  height: 100%;
+}
+
+.gp-room-surface .gp-room-overlay {
+  bottom: var(--gp-guide-height);
+  height: auto;
+}
+
+.gp-room-surface .gp-song-dialog {
+  max-height: 100%;
+}
+
+.gp-room-surface .gp-focused {
+  outline: 3px solid #22d3ee;
+  outline-offset: 2px;
+  box-shadow: 0 0 0 5px #06b6d44d, 0 0 22px #22d3ee80;
+}
+
+.gp-room-surface .daken-cursor-card.gp-focused {
+  overflow: visible;
+}
+
+.gp-room-surface .daken-cursor-card.gp-focused::before {
+  inset-block: 6px;
+  border-radius: 2px;
+}
+
+.gp-pad-badge {
+  position: absolute;
+  top: -10px;
+  right: 8px;
+  z-index: 1;
+  border: 2px solid #083344;
+  border-radius: 999px;
+  padding: 1px 6px;
+  background: #22d3ee;
+  color: #042129;
+  font-size: 10px;
+  font-style: normal;
+  font-weight: 900;
+  letter-spacing: .06em;
+  line-height: 1.1;
+  pointer-events: none;
+}
+
+.gp-chat-inline {
+  position: relative;
+  align-self: center;
+  width: 42px;
+  height: 42px;
+  flex: none;
+}
+
+.gp-room-surface .gp-chat-drawer,
+.gp-room-surface .gp-chat-wait-trigger {
+  bottom: calc(var(--gp-guide-height) + 16px);
+  right: 340px;
+}
+
+.gp-room-surface .gp-chat-drawer {
+  max-height: min(600px, calc(100dvh - var(--gp-guide-height) - 32px));
+}
+
+.gp-chat-drawer .gp-focused {
+  outline-offset: -2px;
+}
+
+.gp-chat-drawer .gp-pad-badge {
+  position: static;
+  margin-left: 4px;
+}
+
+.gp-room-surface .gp-bottom-overlay {
+  margin-bottom: var(--gp-guide-height);
+}
+
+.gp-guide-bar {
+  position: fixed;
+  z-index: 210;
+  bottom: 0;
+  inset-inline: 0;
+  height: var(--gp-guide-height);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding-inline: 12px;
+  overflow-x: auto;
+  border-top: 1px solid #2a5265;
+  background: linear-gradient(90deg, #0d202a, #14191f);
+  color: #e1edf2;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+  scrollbar-width: none;
+}
+
+.gp-guide-bar.gp-guide-locked {
+  border-color: #ef555b;
+  background: linear-gradient(90deg, #48191d, #2c1519 62%, #1e1419);
+  color: #fee2e2;
+  box-shadow: inset 0 3px 15px #f43f5e28;
+}
+
+.gp-guide-phase,
+.gp-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex: none;
+  border: 1px solid #376071;
+  border-radius: 6px;
+  padding: 3px 8px;
+  background: #18303b;
+  color: #b9f3ff;
+  font-size: 11px;
+}
+
+.gp-guide-locked .gp-guide-phase,
+.gp-status-pill[data-status="playing"] {
+  border-color: #9e4248;
+  background: #51232a;
+  color: #ffd7db;
+}
+
+.gp-guide-actions,
+.gp-guide-action,
+.gp-guide-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.gp-guide-actions { gap: 14px; }
+.gp-guide-status { margin-left: auto; }
+.gp-guide-action { gap: 5px; }
+.gp-guide-action kbd,
+.gp-skip-label kbd {
+  border: 1px solid #608094;
+  border-radius: 4px;
+  padding: 1px 6px;
+  background: #233849;
+  color: #d6f5ff;
+  font: inherit;
+}
+
+.gp-guide-locked .gp-guide-action kbd,
+.gp-skip-label kbd {
+  border-color: #c36970;
+  background: #51242a;
+  color: #ffe0e3;
+}
+
+.gp-status-pill {
+  border-radius: 999px;
+}
+
+.gp-status-pill::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.gp-status-pill[data-status="connected"] {
+  border-color: #366954;
+  background: #15362c;
+  color: #b9f6d4;
+}
+
+.gp-status-pill[data-status="offline"] {
+  border-color: #6c5355;
+  background: #332529;
+  color: #e9c5c9;
+}
+
+.gp-room-surface .gp-skip-button {
+  position: relative;
+  display: inline-flex;
+  justify-content: center;
+  min-width: 0;
+  overflow: hidden;
+  border-color: #c45c65;
+  background: #291b25;
+  white-space: nowrap;
+}
+
+.gp-skip-button::before {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: var(--gp-skip-progress);
+  background: linear-gradient(90deg, #a91f2c, #e34854);
+}
+
+.gp-skip-label {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.gp-skip-label kbd { padding: 0 3px; }
+
+.room-live-actions .gp-skip-button {
+  flex: 1;
+  padding: 3px 5px;
+  font-size: .68rem;
+  line-height: 1.3;
+}
+
+@media (max-width: 1023px) {
+  .gp-room-surface .gp-chat-drawer,
+  .gp-room-surface .gp-chat-wait-trigger { right: 16px; }
+}

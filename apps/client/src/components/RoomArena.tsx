@@ -1,3 +1,5 @@
+import { RoomPadButton } from "../features/room/RoomGamepad";
+import { RoomSkipButton } from "./RoomSkipButton";
 import { useEffect, useRef, type ReactNode } from 'react';
 import { User, CircleCheck as CheckCircle2, Circle, Play, LogOut, MessageSquare, Info, ShieldCheck, Database, Zap, Music, Copy, Check, Clock } from 'lucide-react';
 import { RoomPickDecisionCutIn, RoomSearchModalGate } from '../features/room/presentation-components';
@@ -244,7 +246,7 @@ export default function RoomArena({
     }, [resolvedLogs.length, latestLogId]);
 
     return (
-        <div className={`flex h-screen w-screen bg-[#1a1a1b] text-white font-sans ${unlockSummary ? 'overflow-x-hidden overflow-y-auto max-lg:flex-col' : 'overflow-hidden'} ${playingContent && roomStatus === 'PLAYING' ? 'room-live-layout' : ''}`}>
+        <div className={`gp-room-layout flex h-screen w-screen bg-[#1a1a1b] text-white font-sans ${unlockSummary ? 'overflow-x-hidden overflow-y-auto max-lg:flex-col' : 'overflow-hidden'} ${playingContent && roomStatus === 'PLAYING' ? 'room-live-layout' : ''}`}>
 
             {showCutIn ? <RoomPickDecisionCutIn song={lastPickedSong} /> : null}
 
@@ -335,7 +337,7 @@ export default function RoomArena({
                                         {playerStatus[p.id] === 'UNCONFIRMED' && (
                                             <>
                                                 {p.id === resolvedSelfPlayerId ? (
-                                                    <button onClick={() => onSkip?.(p.id)} className="flex-1 bg-white/5 hover:bg-white/10 border border-white/10 py-3 rounded-xl font-black italic text-sm transition-all">SKIP</button>
+                                                    <RoomSkipButton onSkip={() => onSkip?.(p.id)} className="flex-1 bg-white/5 hover:bg-white/10 border border-white/10 py-3 rounded-xl font-black italic text-sm transition-all" />
                                                 ) : (
                                                     <div className="flex-1 h-12 bg-white/5 rounded-xl border border-white/5 flex items-center justify-center">
                                                         <span className="text-[10px] font-black text-gray-400 uppercase animate-pulse">リザルト待ち</span>
@@ -371,7 +373,7 @@ export default function RoomArena({
                 )}
 
                 {roomStatus === 'RESULT' && (
-                    <div className="fixed inset-0 top-0 left-0 w-full h-full z-[100] bg-[#0f0f10] flex flex-col p-12 animate-in fade-in duration-500">
+                    <div className="gp-room-overlay fixed inset-0 top-0 left-0 w-full h-full z-[100] bg-[#0f0f10] flex flex-col p-12 animate-in fade-in duration-500">
                         <header className="flex justify-between items-end mb-16">
                             <div className="flex flex-col">
                                 <div className="flex items-center gap-4">
@@ -454,7 +456,7 @@ export default function RoomArena({
                     </div>
                 )}
                 {roomStatus === 'CLOSED' && (
-                    <div className="fixed inset-0 top-0 left-0 w-full h-full z-[120] bg-black flex flex-col p-16 animate-in zoom-in-95 duration-1000">
+                    <div className="gp-room-overlay fixed inset-0 top-0 left-0 w-full h-full z-[120] bg-black flex flex-col p-16 animate-in zoom-in-95 duration-1000">
                         <header className="flex justify-between items-start mb-12 relative">
                             <div className="flex flex-col gap-4">
                                 <div className="flex items-center gap-4">
@@ -506,21 +508,21 @@ export default function RoomArena({
                         </div>
 
                         <footer className="mt-12 flex justify-center gap-8 relative z-10">
-                            <button
+                            <RoomPadButton target="to-lobby"
                                 onClick={() => {
                                     onLeaveRoom?.();
                                 }}
                                 className="px-12 py-4 bg-cyan-500 hover:bg-cyan-400 text-black font-black italic text-2xl rounded-2xl transition-all active:scale-95 shadow-[0_0_60px_rgba(6,182,212,0.4)] uppercase tracking-tighter"
                             >
                                 ロビー一覧へ戻る
-                            </button>
+                            </RoomPadButton>
                             {isHost && onRemakeStage !== undefined ? (
-                                <button
+                                <RoomPadButton target="rematch"
                                     onClick={() => onRemakeStage?.()}
                                     className="px-10 py-4 bg-white/5 hover:bg-white/10 text-white font-black italic text-base rounded-2xl transition-all border-2 border-white/10 uppercase tracking-tighter"
                                 >
                                     同じルームで再戦
-                                </button>
+                                </RoomPadButton>
                             ) : null}
                         </footer>
                     </div>
@@ -775,7 +777,7 @@ export default function RoomArena({
                     </div>
 
                     {isHost ? (
-                        <button
+                        <RoomPadButton target="primary"
                             onClick={() => onPrimaryAction?.()}
                             disabled={primaryDisabled}
                             aria-describedby={showStartBlockedReason ? 'arena-start-blocked-reason' : undefined}
@@ -785,9 +787,9 @@ export default function RoomArena({
                                 }`}
                         >
                             <Play size={24} fill="currentColor" /> {roomStatus === 'SELECTING' ? 'SELECTING...' : roomStatus === 'PLAYING' ? 'PLAYING...' : 'START MATCH'}
-                        </button>
+                        </RoomPadButton>
                     ) : (
-                        <button
+                        <RoomPadButton target="primary"
                             onClick={() => onToggleReady?.()}
                             disabled={primaryDisabled}
                             className={`w-72 font-black text-lg italic tracking-tighter rounded-xl flex items-center justify-center gap-3 transition-all active:scale-95 ${isReady
@@ -796,7 +798,7 @@ export default function RoomArena({
                                 } ${primaryDisabled ? 'opacity-50 cursor-not-allowed' : ''}`}
                         >
                             {isReady ? 'CANCEL READY' : 'READY UP'}
-                        </button>
+                        </RoomPadButton>
                     )}
                     {resolvedQuickChat}
                 </footer>
@@ -879,7 +881,7 @@ export default function RoomArena({
                     </div>
                 ) : null}
 
-                <button
+                <RoomPadButton target="leave"
                     onClick={() => onLeaveRoom?.()}
                     disabled={leaveDisabled}
                     className={`flex items-center justify-center gap-2 transition-colors text-xs font-bold py-2 mt-auto ${leaveDisabled
@@ -888,7 +890,7 @@ export default function RoomArena({
                         }`}
                 >
                     <LogOut size={14} /> LEAVE ROOM
-                </button>
+                </RoomPadButton>
             </aside>
         </div>
     );

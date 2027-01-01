@@ -23,7 +23,7 @@ export function RoomPickDecisionCutIn({
   }
 
   return (
-    <div className="fixed inset-0 z-[300] flex items-center justify-center pointer-events-none">
+    <div className="gp-room-overlay fixed inset-0 z-[300] flex items-center justify-center pointer-events-none">
       <div className="absolute inset-0 bg-cyan-500/10 animate-pulse opacity-50" />
       <div className="w-full bg-black/90 border-y-4 border-cyan-500 h-64 relative flex items-center justify-center overflow-hidden animate-[in-out_3s_ease-in-out]">
         <div className="absolute inset-0 flex items-center justify-center opacity-10">

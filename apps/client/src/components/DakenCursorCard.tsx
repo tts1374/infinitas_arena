@@ -4,6 +4,7 @@ import type { PlayStyle } from "@infinitas/shared";
 import type { GamepadBindings } from "../features/gamepad/gamepad-settings-model";
 import { LEVEL_FILTER_LABELS, type DakenCursorCardState, type DakenCursorRules } from "../features/room/daken-cursor-pick";
 import { resolveDifficultyPresentation } from "../features/room/presentation-shared";
+import { PadBadge, padFocusClass, useRoomPad } from "../features/room/RoomGamepad";
 
 export interface DakenCursorCardProps {
   card: DakenCursorCardState;
@@ -50,15 +51,18 @@ function getViolationCopy(card: Extract<DakenCursorCardState, { kind: "RULE_VIOL
 }
 
 export function DakenCursorCard({
-  card, rules, selectedCandidate, gamepadBindings, refreshing = false, refreshFailed = false,
+  card, rules, selectedCandidate, gamepadBindings: assignedBindings, refreshing = false, refreshFailed = false,
   submitFailed = false, canSubmit = true, firstPickAlreadyChosen = false, onDecide, onCancel, onRefresh,
 }: DakenCursorCardProps) {
+  const pad = useRoomPad();
+  const gamepadBindings = pad?.pickerFocused === false ? undefined : assignedBindings;
   const [theme, defaultStatus] = themes[card.kind];
   const confirm = card.kind === "CONFIRM_PENDING";
   const offline = card.kind === "COUNTER_OFFLINE";
   const waiting = card.kind === "NO_SELECTION";
   const unresolved = card.kind === "UNMATCHED_MASTER";
   const violation = card.kind === "RULE_VIOLATION";
+  const cardFocused = pad?.pickerFocused === true && (!unresolved || card.candidates.length === 0);
   const violationCopy = violation ? getViolationCopy(card, rules, firstPickAlreadyChosen) : undefined;
   const keycap = (action: "confirm" | "cancel" | "refresh") => gamepadBindings
     ? <kbd className="daken-keycap">{gamepadBindings[action].label.replace(/ ボタン$/, "")}</kbd>
@@ -68,7 +72,8 @@ export function DakenCursorCard({
     : waiting && card.lookup === "loading" ? "照合中" : defaultStatus;
 
   return (
-    <section className={`daken-cursor-card daken-cursor-${theme}`} aria-label="INFINITAS 選曲カーソル連動">
+    <section className={`daken-cursor-card daken-cursor-${theme} ${padFocusClass(cardFocused)}`} aria-label="INFINITAS 選曲カーソル連動">
+      {cardFocused && <PadBadge />}
       <div className="daken-cursor-top">
         <div className="daken-cursor-top-label">
           <span className="daken-cursor-source"><i aria-hidden="true" />INFINITAS 選曲カーソル連動</span>
@@ -132,7 +137,8 @@ export function DakenCursorCard({
         {card.candidates.length > 0 ? (
           <div className="daken-candidate-list">
             {card.candidates.map((chart, index) => (
-              <button type="button" key={chart.chart_key} className="daken-candidate"
+              <button type="button" key={chart.chart_key}
+                className={`daken-candidate ${padFocusClass(pad?.pickerFocused === true && index === selectedCandidate)}`}
                 aria-current={index === selectedCandidate ? "true" : undefined}
                 disabled={!canSubmit} onClick={() => onDecide(index)}>
                 <span className="daken-candidate-info">
@@ -144,6 +150,7 @@ export function DakenCursorCard({
                 <span className="daken-candidate-action">
                   {gamepadBindings && index === selectedCandidate ? "決定で仮セット" : "選択"}
                 </span>
+                {pad?.pickerFocused && index === selectedCandidate && <PadBadge />}
               </button>
             ))}
           </div>

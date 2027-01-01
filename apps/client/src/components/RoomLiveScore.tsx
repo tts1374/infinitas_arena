@@ -3,6 +3,7 @@ import type { RoomPlayerSnapshot } from "@infinitas/shared";
 import { buildLiveScoreStage } from "../features/room/live-score-stage";
 import { getActiveParticipationMode } from "../services/participation-mode";
 import { useRoomStore } from "../stores/room-store";
+import { RoomSkipButton } from "./RoomSkipButton";
 
 const rankLabels = ["1ST", "2ND", "3RD", "4TH"];
 const colors = ["blue", "red", "yellow", "green"];
@@ -113,7 +114,7 @@ export function RoomLiveScoreGraph({ stage, isBpl, onSkip }: {
                     <span>{name}</span>{isSelf && <b>YOU</b>}
                   </div>
                   <div className="room-live-actions">
-                    {allowSkip && <button type="button" onClick={onSkip}>SKIP</button>}
+                    {allowSkip && <RoomSkipButton onSkip={onSkip} />}
                     {showDelay && <span className="room-live-delay">約{Math.round(Math.abs(delayMs) / 1_000)}秒{delayMs > 0 ? "遅れ" : "先行"}</span>}
                   </div>
                 </div>

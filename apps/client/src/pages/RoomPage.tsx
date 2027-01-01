@@ -26,7 +26,9 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { DebugInjectionPanel } from "../components/DebugInjectionPanel";
-import { QuickChat } from "../components/QuickChat";
+import { QuickChat, type QuickChatPad } from "../components/QuickChat";
+import { RoomGamepad, RoomPadButton } from "../features/room/RoomGamepad";
+import type { PadFeedback, RoomPadPhase, RoomPadTarget } from "../features/room/room-gamepad-model";
 import {
   findVisualScenarioChart,
   findVisualScenarioChartByChartKey,
@@ -733,7 +735,7 @@ export function RoomPage({ onOpenObsSettings }: { onOpenObsSettings?: () => void
   const endedRoundIndices = useRoomStore((state) => state.endedRoundIndices);
   const eventLog = useRoomStore((state) => state.eventLog);
   const savedSettings = useSettingsStore((state) => state.saved);
-  const { gamepadEnabled, gamepadBindings } = useSettingsStore((state) => state.draft);
+  const { gamepadEnabled, gamepadBindings, gamepadDeviceId } = useSettingsStore((state) => state.draft);
   const packCatalog = useSongPackCatalog(
     savedSettings.apiBaseUrl,
     snapshot?.room_state === "LOBBY" || snapshot?.room_state === "PICKING",
@@ -789,6 +791,7 @@ export function RoomPage({ onOpenObsSettings }: { onOpenObsSettings?: () => void
   const previousRoomIdRef = useRef<string | null>(null);
   const initialShareClosedByStateRef = useRef(false);
   const pickerModalVisibleRef = useRef(false);
+  const quickChatPadRef = useRef<QuickChatPad>(null);
   const mySubmittedPicks = snapshot?.picks.filter((pick) => pick.player_id === activePlayerId) ?? [];
   const mySubmittedPick = mySubmittedPicks[mySubmittedPicks.length - 1] ?? null;
   const visualScenarioPresentation =
@@ -817,7 +820,6 @@ export function RoomPage({ onOpenObsSettings }: { onOpenObsSettings?: () => void
     scope: JSON.stringify([showPickerModal, chartRoomId, snapshot?.generation, activePlayerId, mySubmittedPicks.length]),
     rules: cursorRules,
     usedKeys: usedPickKeys,
-    gamepadEnabled,
     canSubmit: canSubmitPick,
     submitPick: (chart) => {
       if (!roomStore.submitPick(chart.chart_key)) return false;
@@ -1773,20 +1775,19 @@ export function RoomPage({ onOpenObsSettings }: { onOpenObsSettings?: () => void
     snapshot.room_state === "PICKING" ||
     autoRematchPanelVisible;
   const roomAudioAnchorClass = autoRematchPanelVisible
-    ? "fixed right-4 bottom-[8.5rem] z-[140]"
+    ? "gp-bottom-overlay fixed right-4 bottom-[8.5rem] z-[140]"
     : "fixed right-4 top-4 z-[140]";
 
-  function requestLeaveRoom(): void {
-    if (leaveRoomDisabled) {
-      return;
-    }
+  function requestLeaveRoom(): boolean {
+    if (leaveRoomDisabled) return false;
+    if (isHost) setShowHostLeaveConfirm(true);
+    else roomStore.leaveRoom();
+    return true;
+  }
 
-    if (isHost) {
-      setShowHostLeaveConfirm(true);
-      return;
-    }
-
-    roomStore.leaveRoom();
+  function confirmLeaveRoom(): void {
+    setShowHostLeaveConfirm(false);
+    if (!leaveRoomDisabled) roomStore.leaveRoom();
   }
 
   function handleCopyShareUrl(): void {
@@ -1979,6 +1980,7 @@ export function RoomPage({ onOpenObsSettings }: { onOpenObsSettings?: () => void
   const quickChat = quickChatVisible ? (
     <QuickChat
       available={quickChatAvailable}
+      padRef={quickChatPadRef}
       inlineTriggerOnNarrowScreen={roomUnlockSummary !== null}
       messages={quickChatMessages}
       onSubmit={(input) => roomStore.sendQuickChat(input)}
@@ -2535,6 +2537,73 @@ export function RoomPage({ onOpenObsSettings }: { onOpenObsSettings?: () => void
 
   const lobbyActions = snapshot.room_state === "LOBBY" && onOpenObsSettings
     ? <OverlayLobbyShortcut layout="panel" onOpenSettings={onOpenObsSettings} /> : null;
+  const autoMatch = snapshot.settings.auto_match === true;
+  const primaryDisabled = snapshot.room_state !== "LOBBY" || autoMatch || (isHost && lobbyStartIssues.length > 0);
+  const playingPresentation = isBpl ? bplPlayingPresentation : arenaPlayingPresentation;
+  const resultRound = isBpl ? bplResultRound : arenaResultRound;
+  const resultPhaseSeconds = isBpl ? BPL_RESULT_PHASE_SECONDS : ARENA_RESULT_PHASE_SECONDS;
+  const roomStatus: RoomArenaControlledState["roomStatus"] =
+    snapshot.room_state === "LOBBY" ? "WAITING"
+      : snapshot.room_state === "PICKING" ? "SELECTING"
+        : snapshot.room_state === "PLAYING" ? playingPresentation.roomStatus
+          : snapshot.room_state === "RESULT" && resultRound &&
+            (finalMatchResultCountdownSeconds ?? resultPhaseSeconds) > 0 ? "RESULT" : "CLOSED";
+
+  const selfActualPlayerId = me?.player_id ?? null;
+  const selfMockPlayerId = selfActualPlayerId === null ? null : actualToMockId.get(selfActualPlayerId) ?? null;
+  const selfConfirmed = currentRound !== null && [
+    ...currentRound.confirmed, ...(roundConfirmations[currentRound.round_index] ?? []),
+  ].some(confirmation => confirmation.player_id === selfActualPlayerId);
+  const skipRound = snapshot.room_state === "PLAYING" && roomStatus === "PLAYING" &&
+    selfMockPlayerId !== null && connectionStatus === "CONNECTED" && !selfConfirmed
+    ? currentRound?.round_index ?? null : null;
+
+  const onMockSkip = (mockPlayerId: string) => {
+    if (currentRound === null || selfMockPlayerId === null || mockPlayerId !== selfMockPlayerId) return false;
+    return roomStore.skipSelf(currentRound.round_index, "OTHER");
+  };
+  const onPadSkip = () => {
+    const latest = roomStore.getState();
+    const round = latest.snapshot?.current_round;
+    if (skipRound === null || !round || latest.snapshot?.room_state !== "PLAYING" ||
+      latest.snapshot.room_id !== snapshot.room_id || latest.snapshot.generation !== snapshot.generation ||
+      (latest.connectionPlayerId ?? savedSettings.playerId) !== selfActualPlayerId ||
+      latest.connectionStatus !== "CONNECTED" || round.round_index !== skipRound ||
+      [...round.confirmed, ...(latest.roundConfirmations[skipRound] ?? [])].some(entry => entry.player_id === selfActualPlayerId)) return false;
+    return selfMockPlayerId !== null && onMockSkip(selfMockPlayerId);
+  };
+  const onPrimaryRoomAction = () => {
+    if (primaryDisabled) return false;
+    return isHost ? roomStore.startMatch() : roomStore.setReady(!(me?.ready ?? false));
+  };
+  const onReturnToLobby = () => isHost && !autoMatch && roomStore.returnToLobby();
+  const padPhase: RoomPadPhase =
+    roomStatus === "WAITING" ? "lobby"
+      : roomStatus === "SELECTING" ? showPickerModal ? "picker" : "submitted"
+        : roomStatus === "CLOSED" && !(autoMatch && snapshot.room_state === "CLOSED") ? "closed" : "idle";
+  const canPadRematch = snapshot.room_state === "RESULT" && isHost && !autoMatch;
+  const closedSnapshot = snapshot.room_state === "CLOSED";
+
+  function onPadTarget(target: RoomPadTarget): PadFeedback {
+    switch (target) {
+      case "primary": return onPrimaryRoomAction() ? "confirm" : "error";
+      case "leave": return requestLeaveRoom() ? "confirm" : "error";
+      case "to-lobby":
+        if (padPhase !== "closed") return "error";
+        if (closedSnapshot) roomStore.leaveRoom();
+        else if (!requestLeaveRoom()) return "error";
+        return "confirm";
+      case "rematch": return canPadRematch && onReturnToLobby() ? "confirm" : "error";
+      case "stay":
+        setShowHostLeaveConfirm(false);
+        return "cancel";
+      case "confirm-leave":
+        if (leaveRoomDisabled) return "error";
+        confirmLeaveRoom();
+        return "confirm";
+      case "chat": return "error";
+    }
+  }
   const roomSurface = (() => {
     if (snapshot.room_state === "CLOSED") {
       if (snapshot.settings.auto_match === true) {
@@ -2555,65 +2624,24 @@ export function RoomPage({ onOpenObsSettings }: { onOpenObsSettings?: () => void
             <p className="mt-1 text-center text-xs font-medium text-gray-500">
               {formatDateTime(snapshot.closed_at)}
             </p>
-            <button
+            <RoomPadButton
+              target="to-lobby"
               type="button"
               onClick={() => roomStore.leaveRoom()}
               className="mt-8 w-full rounded-2xl bg-white px-5 py-3 text-sm font-black uppercase tracking-[0.25em] text-black transition-all hover:bg-gray-200"
             >
               ロビー一覧へ戻る
-            </button>
+            </RoomPadButton>
           </div>
         </section>
       );
     }
 
-    const selfActualPlayerId = me?.player_id ?? null;
-    const selfMockPlayerId = selfActualPlayerId ? (actualToMockId.get(selfActualPlayerId) ?? null) : null;
-
-    const onMockSkip = (mockPlayerId: string) => {
-      if (!currentRound) {
-        return;
-      }
-
-      if (selfActualPlayerId === null || selfMockPlayerId === null) {
-        return;
-      }
-
-      if (mockPlayerId !== selfMockPlayerId) {
-        return;
-      }
-
-      roomStore.skipSelf(currentRound.round_index, "OTHER");
-    };
     const playingContent = snapshot.room_state === "PLAYING" && currentRound && orderedPlayers.length > 0 ? (
       <RoomLiveScore players={orderedPlayers} selfId={selfActualPlayerId} isBpl={isBpl}
         chartNotes={currentResolvedChart?.notes ?? null}
         onSkip={() => { if (selfMockPlayerId !== null) onMockSkip(selfMockPlayerId); }} />
     ) : null;
-    const onPrimaryRoomAction = () => {
-      if (snapshot.room_state !== "LOBBY") {
-        return;
-      }
-      if (snapshot.settings.auto_match === true) {
-        return;
-      }
-
-      if (isHost) {
-        roomStore.startMatch();
-      } else {
-        roomStore.setReady(!(me?.ready ?? false));
-      }
-    };
-    const onReturnToLobby = () => {
-      if (!isHost) {
-        return;
-      }
-      if (snapshot.settings.auto_match === true) {
-        return;
-      }
-
-      roomStore.returnToLobby();
-    };
     const lastMockPickedSong =
       ownPickCutInChart === null
         ? null
@@ -2624,18 +2652,7 @@ export function RoomPage({ onOpenObsSettings }: { onOpenObsSettings?: () => void
           };
 
     if (isBpl) {
-      const bplRoomStatus: RoomBPLControlledState["roomStatus"] =
-        snapshot.room_state === "LOBBY"
-          ? "WAITING"
-          : snapshot.room_state === "PICKING"
-            ? "SELECTING"
-            : snapshot.room_state === "PLAYING"
-              ? bplPlayingPresentation.roomStatus
-              : snapshot.room_state === "RESULT" && bplResultRound
-                ? (finalMatchResultCountdownSeconds ?? BPL_RESULT_PHASE_SECONDS) > 0
-                  ? "RESULT"
-                  : "CLOSED"
-                : "CLOSED";
+      const bplRoomStatus = roomStatus;
       const bplRoundCount =
         bplRoomStatus === "RESULT"
           ? (bplResultRound?.roundIndex ?? 0) + 1
@@ -2668,10 +2685,7 @@ export function RoomPage({ onOpenObsSettings }: { onOpenObsSettings?: () => void
         isHost,
         selfPlayerId: selfMockPlayerId ?? (isHost ? "1" : "2"),
         searchModal: pickerModal,
-        disablePrimaryAction:
-          snapshot.room_state !== "LOBBY" ||
-          snapshot.settings.auto_match === true ||
-          (isHost && lobbyStartIssues.length > 0),
+        disablePrimaryAction: primaryDisabled,
         ...(startBlockedReason ? { startBlockedReason } : {}),
         disableLeave: leaveRoomDisabled,
         onCopyRoomId: () => roomIdCopy.copy(roomIdLabel),
@@ -2707,18 +2721,7 @@ export function RoomPage({ onOpenObsSettings }: { onOpenObsSettings?: () => void
       return <RoomBPLPresentational {...controlledProps} unlockSummary={roomUnlockSummary} playingContent={playingContent} playingMatchInfo={arenaMatchInfoItems} lobbyActions={lobbyActions} />;
     }
 
-    const arenaRoomStatus: RoomArenaControlledState["roomStatus"] =
-      snapshot.room_state === "LOBBY"
-        ? "WAITING"
-        : snapshot.room_state === "PICKING"
-          ? "SELECTING"
-          : snapshot.room_state === "PLAYING"
-            ? arenaPlayingPresentation.roomStatus
-            : snapshot.room_state === "RESULT" && arenaResultRound
-              ? (finalMatchResultCountdownSeconds ?? ARENA_RESULT_PHASE_SECONDS) > 0
-                ? "RESULT"
-                : "CLOSED"
-              : "CLOSED";
+    const arenaRoomStatus = roomStatus;
     const arenaRoundCount =
       arenaRoomStatus === "RESULT"
         ? (arenaResultRound?.roundIndex ?? 0) + 1
@@ -2751,10 +2754,7 @@ export function RoomPage({ onOpenObsSettings }: { onOpenObsSettings?: () => void
       isHost,
       selfPlayerId: selfMockPlayerId ?? (isHost ? "1" : "2"),
       searchModal: pickerModal,
-      disablePrimaryAction:
-        snapshot.room_state !== "LOBBY" ||
-        snapshot.settings.auto_match === true ||
-        (isHost && lobbyStartIssues.length > 0),
+      disablePrimaryAction: primaryDisabled,
       ...(startBlockedReason ? { startBlockedReason } : {}),
       disableLeave: leaveRoomDisabled,
       onCopyRoomId: () => roomIdCopy.copy(roomIdLabel),
@@ -2799,12 +2799,11 @@ export function RoomPage({ onOpenObsSettings }: { onOpenObsSettings?: () => void
     return <RoomArenaPresentational {...controlledProps} unlockSummary={roomUnlockSummary} playingContent={playingContent} lobbyActions={lobbyActions} />;
   })();
 
-  return (
-    <section id="visual-capture-root" className="flex h-full min-h-0 w-full flex-col text-white font-sans">
+  const roomContent = <>
       {roomSurface}
 
       {autoRematchPanelVisible ? (
-        <div className="pointer-events-none fixed bottom-4 left-0 right-0 z-[145] px-4 md:left-auto md:right-4 md:w-[min(460px,calc(100vw-2rem))]">
+        <div className="gp-bottom-overlay pointer-events-none fixed bottom-4 left-0 right-0 z-[145] px-4 md:left-auto md:right-4 md:w-[min(460px,calc(100vw-2rem))]">
           <div className="pointer-events-auto rounded-2xl border border-cyan-500/30 bg-[#0d1820]/95 p-4 shadow-[0_16px_48px_rgba(0,0,0,0.45)] backdrop-blur-xs">
             <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
               <div className="space-y-1">
@@ -2901,14 +2900,14 @@ export function RoomPage({ onOpenObsSettings }: { onOpenObsSettings?: () => void
         <button
           type="button"
           onClick={() => setDebugPanelsVisible((visible) => !visible)}
-          className="fixed bottom-6 left-6 z-[170] rounded-full border border-cyan-500/40 bg-[#252526]/95 px-4 py-2 text-[10px] font-black uppercase tracking-[0.2em] text-cyan-300 shadow-[0_0_15px_rgba(6,182,212,0.2)] transition-colors hover:bg-cyan-500/10"
+          className="gp-bottom-overlay fixed bottom-6 left-6 z-[170] rounded-full border border-cyan-500/40 bg-[#252526]/95 px-4 py-2 text-[10px] font-black uppercase tracking-[0.2em] text-cyan-300 shadow-[0_0_15px_rgba(6,182,212,0.2)] transition-colors hover:bg-cyan-500/10"
         >
           {debugPanelsVisible ? "Hide Debug" : "Show Debug"}
         </button>
       ) : null}
 
       {runtimeConfig.debugUiEnabled && debugPanelsVisible && snapshot.room_state === "PLAYING" && currentRound ? (
-        <div className="fixed bottom-6 right-6 z-[160] w-[320px]">
+        <div className="gp-bottom-overlay fixed bottom-6 right-6 z-[160] w-[320px]">
           <DebugRoundPanel
             currentRound={currentRound}
             metricValue={metricValue}
@@ -2923,7 +2922,7 @@ export function RoomPage({ onOpenObsSettings }: { onOpenObsSettings?: () => void
       ) : null}
 
       {showHostLeaveConfirm && isHost ? (
-        <div className="fixed inset-0 z-[150] flex items-center justify-center bg-black/85 p-4 backdrop-blur-md">
+        <div className="gp-room-overlay fixed inset-0 z-[150] flex items-center justify-center bg-black/85 p-4 backdrop-blur-md">
           <div
             className="w-full max-w-[480px] overflow-hidden rounded-3xl border border-red-500/20 bg-[#1a1a1c] shadow-[0_30px_90px_rgba(0,0,0,0.9)]"
             role="dialog"
@@ -2938,23 +2937,22 @@ export function RoomPage({ onOpenObsSettings }: { onOpenObsSettings?: () => void
               <p className="text-sm font-medium text-gray-400">退出すると今回の対戦準備は中止されます。よろしいですか？</p>
             </div>
             <div className="grid grid-cols-2 gap-4 border-t border-white/5 px-8 py-6">
-              <button
+              <RoomPadButton
+                target="stay"
                 type="button"
                 onClick={() => setShowHostLeaveConfirm(false)}
                 className="rounded-2xl bg-white/5 py-4 font-bold text-gray-300 transition-all hover:bg-white/10"
               >
                 キャンセル
-              </button>
-              <button
+              </RoomPadButton>
+              <RoomPadButton
+                target="confirm-leave"
                 type="button"
-                onClick={() => {
-                  setShowHostLeaveConfirm(false);
-                  roomStore.leaveRoom();
-                }}
+                onClick={confirmLeaveRoom}
                 className="rounded-2xl bg-red-500 py-4 font-black text-black transition-all hover:bg-red-400"
               >
                 退出する
-              </button>
+              </RoomPadButton>
             </div>
           </div>
         </div>
@@ -3079,6 +3077,32 @@ export function RoomPage({ onOpenObsSettings }: { onOpenObsSettings?: () => void
           </DebugSection>
         </section>
       ) : null}
+  </>;
+  return (
+    <section id="visual-capture-root" className="flex h-full min-h-0 w-full flex-col text-white font-sans">
+      {gamepadEnabled ? (
+        <RoomGamepad
+          bindings={gamepadBindings}
+          requestedDeviceId={gamepadDeviceId}
+          roomScope={JSON.stringify([snapshot.room_id, snapshot.generation, activePlayerId])}
+          playing={snapshot.room_state === "PLAYING"}
+          phase={padPhase}
+          dialog={showHostLeaveConfirm && isHost}
+          blocked={errorDialog !== null}
+          canRematch={canPadRematch}
+          isHost={isHost}
+          primaryDisabled={primaryDisabled}
+          skipRound={skipRound}
+          picker={{ card: cursorPicker.card, selectedCandidate: cursorPicker.selectedCandidate,
+            refreshing: cursorPicker.refreshing, canSubmit: canSubmitPick }}
+          onPickInput={cursorPicker.onGamepad}
+          onChatInput={input => quickChatPadRef.current?.receive(input)}
+          onTarget={onPadTarget}
+          onSkip={onPadSkip}
+        >
+          {roomContent}
+        </RoomGamepad>
+      ) : roomContent}
     </section>
   );
 }

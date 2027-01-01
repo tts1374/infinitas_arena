@@ -1,3 +1,5 @@
+import { RoomPadButton, useRoomPad } from "../features/room/RoomGamepad";
+import { RoomSkipButton } from "./RoomSkipButton";
 import {
     User, CheckCircle2, Circle, LogOut,
     Database, Swords, Music, Copy, Check, Clock, MessageSquare
@@ -182,6 +184,7 @@ export default function RoomBPL({
     const resolvedResultPlayers = resultPlayers ?? {};
     const resolvedResultRegulationLabel = resultRegulationLabel ?? BPL_REGULATION_LABEL;
     const resolvedLogs = logs ?? [];
+    const pad = useRoomPad();
     const resolvedQuickChat = quickChat ?? null;
     const resolvedQuickChatBubbles = quickChatBubbles ?? {};
     const latestLogId = resolvedLogs[resolvedLogs.length - 1]?.id ?? '';
@@ -219,7 +222,7 @@ export default function RoomBPL({
     }, [resolvedLogs.length, latestLogId]);
 
     return (
-        <div className={`flex h-screen w-screen bg-[#0f0f10] text-white font-sans ${unlockSummary ? 'overflow-x-hidden overflow-y-auto max-lg:flex-col' : 'overflow-hidden'} ${playingContent && roomStatus === 'PLAYING' ? 'room-live-layout' : ''}`}>
+        <div className={`gp-room-layout flex h-screen w-screen bg-[#0f0f10] text-white font-sans ${unlockSummary ? 'overflow-x-hidden overflow-y-auto max-lg:flex-col' : 'overflow-hidden'} ${playingContent && roomStatus === 'PLAYING' ? 'room-live-layout' : ''}`}>
 
             {showCutIn ? <RoomPickDecisionCutIn song={lastPickedSong} /> : null}
 
@@ -456,23 +459,26 @@ export default function RoomBPL({
                                 </div>
                             </div>
                         </div>
-                        <div className="flex w-56 flex-col gap-2 rounded-2xl bg-white/5 p-4">
-                            <button
-                                onClick={() => onPrimaryAction?.()}
-                                disabled={primaryDisabled}
-                                aria-describedby={showStartBlockedReason ? 'bpl-start-blocked-reason' : undefined}
-                                className={`min-h-12 w-full flex-1 rounded-xl font-black italic text-xl transition-all active:scale-95 ${roomStatus === 'SELECTING'
-                                    ? 'bg-gray-800 text-gray-600 cursor-not-allowed'
-                                    : (primaryDisabled
-                                        ? 'bg-gray-800 text-gray-500 cursor-not-allowed'
-                                        : (isHost
-                                        ? 'bg-cyan-500 text-black shadow-lg shadow-cyan-500/20 shadow-cyan-500/50'
-                                        : (isReady ? 'border-2 border-amber-500 text-amber-500' : 'bg-white text-black shadow-xl'))
-                                        )
-                                    }`}
-                            >
-                                {roomStatus === 'SELECTING' ? 'SELECTING...' : (isHost ? 'START MATCH' : (isReady ? 'CANCEL READY' : 'READY UP'))}
-                            </button>
+                        <div className={`flex flex-col gap-2 rounded-2xl bg-white/5 p-4 ${pad?.inlineChat ? "w-64" : "w-56"}`}>
+                            <div className={pad?.inlineChat ? "flex items-center gap-3" : "contents"}>
+                                <RoomPadButton target="primary"
+                                    onClick={() => onPrimaryAction?.()}
+                                    disabled={primaryDisabled}
+                                    aria-describedby={showStartBlockedReason ? 'bpl-start-blocked-reason' : undefined}
+                                    className={`min-h-12 w-full flex-1 rounded-xl font-black italic text-xl transition-all active:scale-95 ${roomStatus === 'SELECTING'
+                                        ? 'bg-gray-800 text-gray-600 cursor-not-allowed'
+                                        : (primaryDisabled
+                                            ? 'bg-gray-800 text-gray-500 cursor-not-allowed'
+                                            : (isHost
+                                            ? 'bg-cyan-500 text-black shadow-lg shadow-cyan-500/20 shadow-cyan-500/50'
+                                            : (isReady ? 'border-2 border-amber-500 text-amber-500' : 'bg-white text-black shadow-xl'))
+                                            )
+                                        }`}
+                                >
+                                    {roomStatus === 'SELECTING' ? 'SELECTING...' : (isHost ? 'START MATCH' : (isReady ? 'CANCEL READY' : 'READY UP'))}
+                                </RoomPadButton>
+                                {pad?.inlineChat ? resolvedQuickChat : null}
+                            </div>
                             {showStartBlockedReason ? (
                                 <p id="bpl-start-blocked-reason" className="wrap-break-word text-xs font-bold text-amber-200">
                                     {startBlockedReason}
@@ -619,14 +625,7 @@ export default function RoomBPL({
                                         {playerStatus[p.id] === 'UNCONFIRMED' && (
                                             <>
                                                 {p.id === resolvedSelfPlayerId ? (
-                                                    <>
-                                                        <button
-                                                            onClick={() => onSkip?.(p.id)}
-                                                            className="flex-1 bg-white/10 hover:bg-white/20 text-white py-3 rounded-2xl font-black italic tracking-widest transition-all text-sm"
-                                                        >
-                                                            SKIP
-                                                        </button>
-                                                    </>
+                                                    <RoomSkipButton onSkip={() => onSkip?.(p.id)} className="flex-1 bg-white/10 hover:bg-white/20 text-white py-3 rounded-2xl font-black italic tracking-widest transition-all text-sm" />
                                                 ) : (
                                                     <div className="flex-1 h-12 bg-white/5 rounded-2xl flex items-center justify-center">
                                                         <span className="text-[10px] font-bold text-gray-400 uppercase animate-pulse">リザルト待ち</span>
@@ -664,7 +663,7 @@ export default function RoomBPL({
 
                 {
                     roomStatus === 'RESULT' && (
-                        <div className="fixed inset-0 z-[100] bg-[#0f0f10] flex flex-col p-6 overflow-hidden animate-in zoom-in-95 duration-500">
+                        <div className="gp-room-overlay fixed inset-0 z-[100] bg-[#0f0f10] flex flex-col p-6 overflow-hidden animate-in zoom-in-95 duration-500">
                             {/* 背景装飾 */}
                             <div className="absolute top-0 right-0 p-8 opacity-5 select-none pointer-events-none">
                                 <span className="text-[150px] font-black italic tracking-tighter leading-none">RESULT</span>
@@ -770,7 +769,7 @@ export default function RoomBPL({
 
                 {
                     roomStatus === 'CLOSED' && (
-                        <div className="fixed inset-0 z-[120] bg-[#050505] flex flex-col p-10 animate-in fade-in duration-1000 overflow-hidden">
+                        <div className="gp-room-overlay fixed inset-0 z-[120] bg-[#050505] flex flex-col p-10 animate-in fade-in duration-1000 overflow-hidden">
                             <div className="absolute inset-0 bg-linear-to-t/srgb from-cyan-950/20 to-transparent pointer-events-none" />
 
                             <header className="flex justify-between items-start mb-12 relative">
@@ -816,25 +815,25 @@ export default function RoomBPL({
                             </div>
 
                             <footer className="mt-12 flex justify-center gap-8 relative z-10">
-                                <button
+                                <RoomPadButton target="to-lobby"
                                     onClick={() => onLeaveRoom?.()}
                                     className="px-12 py-4 bg-cyan-500 hover:bg-cyan-400 text-black font-black italic text-xl rounded-2xl transition-all active:scale-95 shadow-[0_0_40px_rgba(6,182,212,0.3)] uppercase tracking-tighter"
                                 >
                                     ロビー一覧へ戻る
-                                </button>
+                                </RoomPadButton>
                                 {isHost && onRemakeStage !== undefined && (
-                                    <button
+                                    <RoomPadButton target="rematch"
                                         onClick={() => onRemakeStage?.()}
                                         className="px-10 py-4 bg-white/5 hover:bg-white/10 text-white font-black italic text-base rounded-2xl transition-all border-2 border-white/10 uppercase tracking-tighter backdrop-blur-xl"
                                     >
                                         同じルームで再戦
-                                    </button>
+                                    </RoomPadButton>
                                 )}
                             </footer>
                         </div>
                     )
                 }
-                {resolvedQuickChat}
+                {pad?.inlineChat ? null : resolvedQuickChat}
             </main >
 
             {/* 右サイドバー：対戦履歴など */}
@@ -894,7 +893,7 @@ export default function RoomBPL({
                                 </div>
                             </section>
                         )}
-                        <button
+                        <RoomPadButton target="leave"
                             onClick={() => onLeaveRoom?.()}
                             disabled={leaveDisabled}
                             className={`flex items-center justify-center gap-2 transition-colors text-xs font-bold py-2 mt-auto ${leaveDisabled
@@ -903,7 +902,7 @@ export default function RoomBPL({
                                 }`}
                         >
                             <LogOut size={14} /> LEAVE ROOM
-                        </button>
+                        </RoomPadButton>
                     </aside>
                 )
             }
