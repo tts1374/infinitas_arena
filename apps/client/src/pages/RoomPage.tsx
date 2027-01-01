@@ -54,6 +54,8 @@ import {
 import { getServerTimeCorrectedNowMs, resolvePlayingRoundPresentation } from "../features/room/round-phase";
 import { getAuthoritativePickingCountdownSeconds } from "../features/room/picking-countdown";
 import { useChartSearch, useDebouncedSearchKeyword } from "../features/room/chart-search";
+import { useDakenCursorPicker } from "../features/room/use-daken-cursor-picker";
+import { DakenCursorCard } from "../components/DakenCursorCard";
 import {
   getVisibleQuickChatBubbles,
   readQuickChatMessages,
@@ -726,10 +728,12 @@ export function RoomPage({ onOpenObsSettings }: { onOpenObsSettings?: () => void
   const connectionPlayerId = useRoomStore((state) => state.connectionPlayerId);
   const connectionStatus = useRoomStore((state) => state.connectionStatus);
   const connectionDetail = useRoomStore((state) => state.connectionDetail);
+  const errorDialog = useRoomStore((state) => state.errorDialog);
   const roundConfirmations = useRoomStore((state) => state.roundConfirmations);
   const endedRoundIndices = useRoomStore((state) => state.endedRoundIndices);
   const eventLog = useRoomStore((state) => state.eventLog);
   const savedSettings = useSettingsStore((state) => state.saved);
+  const { gamepadEnabled, gamepadBindings } = useSettingsStore((state) => state.draft);
   const packCatalog = useSongPackCatalog(
     savedSettings.apiBaseUrl,
     snapshot?.room_state === "LOBBY" || snapshot?.room_state === "PICKING",
@@ -801,6 +805,26 @@ export function RoomPage({ onOpenObsSettings }: { onOpenObsSettings?: () => void
   const chartRoomId = snapshot?.room_state === "PICKING" ? snapshot.room_id : null;
   const chartPlayStyle = snapshot?.settings.play_style;
   const chartLevelFilter = snapshot?.settings.level_filter;
+  const cursorRules = { playStyle: chartPlayStyle ?? "SP", levelFilter: chartLevelFilter ?? "ANY" } as const;
+  const usedPickKeys = new Set(snapshot?.picks.map(pick => pick.pick_chart_key));
+  const ownPickKeys = new Set(mySubmittedPicks.map(pick => pick.pick_chart_key));
+  const canSubmitPick = showPickerModal && connectionStatus === "CONNECTED" && errorDialog === null;
+  const cursorPicker = useDakenCursorPicker({
+    apiBaseUrl: savedSettings.apiBaseUrl,
+    roomId: showPickerModal ? chartRoomId : null,
+    roomGeneration: snapshot?.generation,
+    unlockFilterKey: JSON.stringify(snapshot?.match_song_unlock_filter ?? null),
+    scope: JSON.stringify([showPickerModal, chartRoomId, snapshot?.generation, activePlayerId, mySubmittedPicks.length]),
+    rules: cursorRules,
+    usedKeys: usedPickKeys,
+    gamepadEnabled,
+    canSubmit: canSubmitPick,
+    submitPick: (chart) => {
+      if (!roomStore.submitPick(chart.chart_key)) return false;
+      setPendingOwnPickCutIn(chart);
+      return true;
+    },
+  });
   const chartQuery = useMemo<ChartSearchQuery | null>(() => {
     if (chartPlayStyle === undefined || chartLevelFilter === undefined) return null;
     const level = chartLevel === "" ? undefined : Number(chartLevel);
@@ -1845,11 +1869,29 @@ export function RoomPage({ onOpenObsSettings }: { onOpenObsSettings?: () => void
       difficulty: getDifficultyId(chart.difficulty),
       level: chart.level,
       genre: chart.genre,
+      disabled: ownPickKeys.has(chart.chart_key),
     };
   });
   const pickerModal = (
     <SongSearchModalView
       isOpen={showPickerModal}
+      dakenCursorCard={
+        <DakenCursorCard
+          card={cursorPicker.card}
+          rules={cursorRules}
+          selectedCandidate={cursorPicker.selectedCandidate}
+          gamepadBindings={gamepadEnabled ? gamepadBindings : undefined}
+          refreshing={cursorPicker.refreshing}
+          refreshFailed={cursorPicker.refreshFailed}
+          submitFailed={cursorPicker.submitFailed}
+          canSubmit={canSubmitPick}
+          firstPickAlreadyChosen={requiredPickCountPerPlayer > 1 && cursorPicker.card.kind === "RULE_VIOLATION" && ownPickKeys.has(cursorPicker.card.chart.chart_key)}
+          onDecide={cursorPicker.decide}
+          onCancel={cursorPicker.cancel}
+          onRefresh={() => void cursorPicker.refetch()}
+        />
+      }
+      highlightManualSearch={cursorPicker.card.kind === "COUNTER_OFFLINE" || cursorPicker.card.kind === "NO_SELECTION"}
       unlockSummary={pickingUnlockSummary}
       search={chartKeyword}
       selectedDiff={chartDifficulty ? getDifficultyId(chartDifficulty) : null}
@@ -1860,6 +1902,7 @@ export function RoomPage({ onOpenObsSettings }: { onOpenObsSettings?: () => void
           ? {
               selectionProgressLabel:
                 `PICK ${Math.min(mySubmittedPicks.length + 1, requiredPickCountPerPlayer)} / ${requiredPickCountPerPlayer}`,
+              selectionProgressIsSecond: mySubmittedPicks.length > 0,
             }
           : {}
       )}
@@ -1891,12 +1934,11 @@ export function RoomPage({ onOpenObsSettings }: { onOpenObsSettings?: () => void
         }
 
         const selectedChart = chartResultsByKey.get(song.id);
-        if (!selectedChart) {
+        if (!selectedChart || ownPickKeys.has(selectedChart.chart_key)) {
           return;
         }
 
-        setPendingOwnPickCutIn(selectedChart);
-        roomStore.submitPick(selectedChart.chart_key);
+        cursorPicker.submitManual(selectedChart);
       }}
     />
   );

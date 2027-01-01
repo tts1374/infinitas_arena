@@ -3,9 +3,9 @@ import { isTauriRuntime } from "../services/tauri-bridge";
 import { logE2EEvent } from "../services/e2e-observability";
 import { submitParsedSourceChange } from "../services/source-submission";
 import {
-  configureDakenApi, dakenApiEndpoint, findDakenApiChart, isNonNegativeInteger, listenToDakenApi,
-  parseDakenApiPlay, parseDakenApiPlayChart, parseDakenApiResult, type DakenApiChartObservation, type DakenApiObservation,
-  type DakenApiPlayUpdate, type DakenApiResultUpdate, type DakenApiScreenUpdate,
+  configureDakenApi, dakenApiEndpoint, fetchDakenApiState, findDakenApiChart, isNonNegativeInteger, listenToDakenApi,
+  parseDakenApiPlay, parseDakenApiPlayChart, parseDakenApiResult, parseDakenApiSelect, type DakenApiChartObservation, type DakenApiObservation,
+  type DakenApiPlayUpdate, type DakenApiResultUpdate, type DakenApiScreenUpdate, type DakenApiSelectUpdate,
   type DakenApiStatus,
 } from "../services/daken-api";
 import { isDevControlObservationCurrent } from "../dev-control/adapter-source-gate";
@@ -19,8 +19,10 @@ import { isValidPortNumber, type ClientSettings } from "./settings-store";
 
 type ConnectionStatus = "IDLE" | "CONNECTING" | "RUNNING" | "ERROR" | "UNAVAILABLE";
 
-interface SourceStoreState {
+export interface SourceStoreState {
   connectionStatus: ConnectionStatus;
+  dakenSelect: DakenApiChartObservation | null;
+  dakenScreenMode: string | null;
   activeUnresolvedDialog: SourceUnresolvedDialog | null;
   unresolvedDialogQueue: SourceUnresolvedDialog[];
 }
@@ -49,6 +51,10 @@ let dakenApiRevision = "";
 let dakenApiConnection: number | null = null;
 let dakenApiCaptureReady: boolean | null = null;
 let dakenApiScreenMode: string | null = null;
+let lastSelectEnvelope: DakenApiSelectUpdate["envelope"] | null = null;
+let screenUpdates = 0;
+let selectUpdates = 0;
+let refreshRequest = 0;
 let dakenApiCommands = Promise.resolve();
 let dakenApiResults = Promise.resolve();
 let dakenApiSession: string | null = null;
@@ -93,6 +99,8 @@ const DAKEN_RESULT_BRIDGE_MS = 12_000;
 
 const initialState: SourceStoreState = {
   connectionStatus: "IDLE",
+  dakenSelect: null,
+  dakenScreenMode: null,
   activeUnresolvedDialog: null,
   unresolvedDialogQueue: [],
 };
@@ -162,7 +170,10 @@ function effectiveSourcePhase(snapshot: RoomStateSnapshot | null): string | null
 }
 
 function updateConnectionStatus(connectionStatus: ConnectionStatus): void {
-  internalStore.setState((state) => ({ ...state, connectionStatus }));
+  internalStore.setState((state) => ({
+    ...state, connectionStatus,
+    ...(connectionStatus === "RUNNING" ? {} : { dakenSelect: null, dakenScreenMode: null }),
+  }));
 }
 
 function setDakenApiPort(port: number | null): void {
@@ -174,6 +185,8 @@ function setDakenApiPort(port: number | null): void {
   dakenApiConnection = null;
   dakenApiCaptureReady = null;
   dakenApiScreenMode = null;
+  lastSelectEnvelope = null;
+  refreshRequest++;
   dakenApiPlay = null;
   dakenApiResults = Promise.resolve();
   updateConnectionStatus(port === null ? "IDLE" : "CONNECTING");
@@ -204,6 +217,10 @@ function handleDakenApiStatus(status: DakenApiStatus): void {
   if (status.revision !== dakenApiRevision || dakenApiPort === null) return;
   const previousConnection = dakenApiConnection;
   dakenApiConnection = status.connected ? status.connection : null;
+  if (dakenApiConnection !== previousConnection) {
+    lastSelectEnvelope = null;
+    refreshRequest++;
+  }
   if (!status.connected) {
     dakenApiCaptureReady = null;
     dakenApiScreenMode = null;
@@ -233,11 +250,24 @@ function isCurrentDakenApiUpdate(update: { revision: string; connection: number 
   return update.revision === dakenApiRevision && update.connection === dakenApiConnection;
 }
 
+function handleDakenApiSelect(update: DakenApiSelectUpdate): void {
+  if (!isCurrentDakenApiUpdate(update)) return;
+  const { envelope } = update;
+  if (lastSelectEnvelope?.session_id === envelope.session_id && lastSelectEnvelope.sequence >= envelope.sequence) return;
+  lastSelectEnvelope = envelope;
+  selectUpdates++;
+  internalStore.setState(state => ({ ...state, dakenSelect: parseDakenApiSelect(update) }));
+}
+
 function handleDakenApiScreen(update: DakenApiScreenUpdate): void {
   if (!isCurrentDakenApiUpdate(update)) return;
   const { session_id: session, play_id: id, data } = update.envelope;
   const previousMode = dakenApiScreenMode;
   dakenApiScreenMode = data.mode;
+  screenUpdates++;
+  if (data.mode !== internalStore.getState().dakenScreenMode) {
+    internalStore.setState(state => ({ ...state, dakenScreenMode: data.mode }));
+  }
   const play = dakenApiPlay;
   const eventParticipation = isEventParticipation();
   if (!update.snapshot && play?.session === session && play.liveConnection === update.connection) {
@@ -610,7 +640,7 @@ async function ensureAttached(): Promise<void> {
   const generation = attachmentGeneration;
   attachPromise = (async () => {
     try {
-      const stop = await listenToDakenApi(handleDakenApiStatus, handleDakenApiResult, handleDakenApiScreen, handleDakenApiPlay);
+      const stop = await listenToDakenApi(handleDakenApiStatus, handleDakenApiResult, handleDakenApiScreen, handleDakenApiPlay, handleDakenApiSelect);
       if (generation !== attachmentGeneration) {
         stop();
         return;
@@ -630,6 +660,29 @@ async function ensureAttached(): Promise<void> {
 
 export const sourceStore = {
   ...internalStore,
+  async refreshDakenApiState(): Promise<boolean> {
+    const port = latestSettings?.dakenCounterV3Port;
+    if (port === undefined || !isValidPortNumber(port)) return false;
+    await ensureAttached();
+    if (!attachedListener || port !== latestSettings?.dakenCounterV3Port) return false;
+    syncDakenCounterV3RoomLifecycle(roomStore.getState().snapshot);
+    if (dakenApiPort !== port) return false;
+    const request = ++refreshRequest;
+    const previousScreen = screenUpdates;
+    const previousSelect = selectUpdates;
+    try {
+      const snapshot = await fetchDakenApiState(port);
+      if (request !== refreshRequest) return dakenApiConnection !== null;
+      internalStore.setState(state => ({
+        ...state,
+        dakenScreenMode: previousScreen === screenUpdates ? snapshot.screenMode : state.dakenScreenMode,
+        dakenSelect: previousSelect === selectUpdates ? snapshot.select : state.dakenSelect,
+      }));
+      return true;
+    } catch {
+      return false;
+    }
+  },
   closeUnresolvedDialog(): void {
     internalStore.setState((state) => ({
       ...state,

@@ -53,6 +53,17 @@ export interface DakenApiScreenUpdate {
   };
 }
 
+export interface DakenApiSelectUpdate {
+  revision: string;
+  connection: number;
+  snapshot: boolean;
+  envelope: {
+    session_id: string;
+    sequence: number;
+    data: { music: unknown };
+  };
+}
+
 export interface DakenApiPlayUpdate {
   revision: string;
   connection: number;
@@ -74,7 +85,7 @@ export interface DakenApiPlayUpdate {
 }
 
 export function dakenApiEndpoint(port: number): string {
-  return `ws://127.0.0.1:${port}/api/v1?topics=play,result,screen`;
+  return `ws://127.0.0.1:${port}/api/v1?topics=play,result,screen,select`;
 }
 
 export async function configureDakenApi(port: number | null, revision: string): Promise<void> {
@@ -87,6 +98,7 @@ export async function listenToDakenApi(
   onResult: (payload: DakenApiResultUpdate) => void,
   onScreen: (payload: DakenApiScreenUpdate) => void,
   onPlay: (payload: DakenApiPlayUpdate) => void,
+  onSelect: (payload: DakenApiSelectUpdate) => void,
 ): Promise<() => void> {
   if (!isTauriRuntime()) return () => {};
   const { listen } = await import("@tauri-apps/api/event");
@@ -97,6 +109,7 @@ export async function listenToDakenApi(
     stops.push(await listen<DakenApiResultUpdate>("daken-api-result", ({ payload }) => onResult(payload)));
     stops.push(await listen<DakenApiScreenUpdate>("daken-api-screen", ({ payload }) => onScreen(payload)));
     stops.push(await listen<DakenApiPlayUpdate>("daken-api-play", ({ payload }) => onPlay(payload)));
+    stops.push(await listen<DakenApiSelectUpdate>("daken-api-select", ({ payload }) => onSelect(payload)));
     return stop;
   } catch (error) {
     stop();
@@ -137,8 +150,10 @@ export interface DakenApiObservation extends ParsedSourceObservationPayload {
 
 export type DakenApiChartObservation = Pick<DakenApiObservation, "title" | "playStyle" | "difficulty" | "level" | "notes">;
 
-export function parseDakenApiPlayChart({ envelope: { data: { music } } }: DakenApiPlayUpdate): DakenApiChartObservation | null {
-  if (!music || typeof music.title !== "string" || !music.title.trim() ||
+function parseDakenApiMusic(value: unknown): DakenApiChartObservation | null {
+  if (value === null || typeof value !== "object") return null;
+  const music = value as Record<string, unknown>;
+  if (typeof music.title !== "string" || !music.title.trim() ||
       (music.style !== "SP" && music.style !== "DP") ||
       !CHART_DIFFICULTIES.includes(music.difficulty as ChartDifficulty)) return null;
   return {
@@ -148,6 +163,46 @@ export function parseDakenApiPlayChart({ envelope: { data: { music } } }: DakenA
     level: isNonNegativeInteger(music.level) ? music.level : null,
     notes: isNonNegativeInteger(music.notes) ? music.notes : null,
   };
+}
+
+export function parseDakenApiPlayChart({ envelope: { data: { music } } }: DakenApiPlayUpdate): DakenApiChartObservation | null {
+  return parseDakenApiMusic(music);
+}
+
+export function parseDakenApiSelect({ envelope }: DakenApiSelectUpdate): DakenApiChartObservation | null {
+  return parseDakenApiMusic(envelope.data?.music);
+}
+
+function stateRecord(value: unknown): Record<string, unknown> | null {
+  return value !== null && typeof value === "object" && !Array.isArray(value)
+    ? value as Record<string, unknown>
+    : null;
+}
+
+export function parseDakenApiState(value: unknown) {
+  const state = stateRecord(value);
+  const screen = stateRecord(state?.screen);
+  const select = stateRecord(state?.select);
+  const screenData = stateRecord(screen?.data) ?? screen;
+  const selectData = stateRecord(select?.data) ?? select;
+  if (typeof screenData?.mode !== "string" || (state?.select !== null && !selectData)) {
+    throw new Error("Invalid local API state");
+  }
+  return {
+    screenMode: screenData.mode,
+    select: parseDakenApiMusic(selectData && "music" in selectData ? selectData.music : selectData),
+  };
+}
+
+export async function fetchDakenApiState(port: number): Promise<ReturnType<typeof parseDakenApiState>> {
+  if (!isTauriRuntime()) throw new Error("Local API requires the desktop app");
+  const { invoke } = await import("@tauri-apps/api/core");
+  try {
+    return parseDakenApiState(await invoke("fetch_daken_api_state", { port }));
+  } catch {
+    // Released v1 implementations expose the same state as WS snapshots.
+    return parseDakenApiState(await invoke("fetch_daken_api_snapshot", { port }));
+  }
 }
 
 export function parseDakenApiResult(envelope: DakenApiResult): DakenApiObservation | null {

@@ -269,7 +269,7 @@ export async function recreateRoom(baseUrl: string, request: RecreateRoomRequest
   });
 }
 
-export async function listCharts(baseUrl: string, query: ChartSearchQuery): Promise<ChartSearchResponse> {
+export async function listCharts(baseUrl: string, query: ChartSearchQuery, signal?: AbortSignal): Promise<ChartSearchResponse> {
   const normalizedBaseUrl = normalizeBaseUrl(baseUrl);
   const searchParams = new URLSearchParams();
 
@@ -287,7 +287,7 @@ export async function listCharts(baseUrl: string, query: ChartSearchQuery): Prom
   }
 
   const url = `${normalizedBaseUrl}/api/charts?${searchParams}`;
-  return requestJson<ChartSearchResponse>(url, { method: "GET" });
+  return requestJson<ChartSearchResponse>(url, { method: "GET", ...(signal ? { signal } : {}) });
 }
 
 export async function listRoomCharts(baseUrl: string, roomId: string, query: ChartSearchQuery, signal?: AbortSignal): Promise<ChartSearchResponse> {
@@ -319,6 +319,7 @@ export async function listSongPacks(baseUrl: string): Promise<SongPackListRespon
 export async function resolveChartAlias(
   baseUrl: string,
   query: ChartAliasResolveQuery,
+  signal?: AbortSignal,
 ): Promise<ChartAliasResolveResponse> {
   const normalizedBaseUrl = normalizeBaseUrl(baseUrl);
   const searchParams = new URLSearchParams();
@@ -327,7 +328,7 @@ export async function resolveChartAlias(
   searchParams.set("difficulty", query.difficulty);
 
   const url = `${normalizedBaseUrl}/api/chart-aliases/resolve?${searchParams}`;
-  return requestJson<ChartAliasResolveResponse>(url, { method: "GET" });
+  return requestJson<ChartAliasResolveResponse>(url, { method: "GET", ...(signal ? { signal } : {}) });
 }
 
 export async function sendFeedback(baseUrl: string, payload: FeedbackRequest): Promise<FeedbackResponse> {

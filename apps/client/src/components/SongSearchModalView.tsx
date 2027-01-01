@@ -132,6 +132,7 @@ export interface SongSearchModalSong {
     difficulty: string;
     level: number;
     genre?: string;
+    disabled?: boolean;
 }
 
 export interface SongSearchModalViewProps {
@@ -157,10 +158,13 @@ export interface SongSearchModalViewProps {
     subtitle?: string;
     footerLabel?: string;
     selectionProgressLabel?: string;
+    selectionProgressIsSecond?: boolean;
     onClose?: () => void;
     statusContent?: React.ReactNode;
     unlockSummary?: React.ReactNode;
     hideTimer?: boolean;
+    dakenCursorCard?: React.ReactNode;
+    highlightManualSearch?: boolean;
 }
 
 export function SongSearchModalView({
@@ -186,10 +190,13 @@ export function SongSearchModalView({
     subtitle = '曲を選択してください',
     footerLabel = '曲をクリックして選択',
     selectionProgressLabel,
+    selectionProgressIsSecond = false,
     onClose,
     statusContent,
     unlockSummary,
     hideTimer = false,
+    dakenCursorCard,
+    highlightManualSearch = false,
 }: SongSearchModalViewProps) {
     const listViewportRef = useRef<HTMLDivElement | null>(null);
     const loadMoreRef = useRef<HTMLDivElement | null>(null);
@@ -269,23 +276,45 @@ export function SongSearchModalView({
     const retryButton = onRetry ? (
         <button type="button" onClick={onRetry} className="min-h-9 rounded-md border border-amber-400/30 px-2.5 font-bold hover:bg-amber-400/15">もう一度読み込む</button>
     ) : null;
+    const hasCursorCard = dakenCursorCard != null;
+    const searchInput = (
+        <div className="relative group">
+            <Search className="absolute left-4 top-1/2 -translate-y-1/2 text-cyan-500 group-focus-within:text-cyan-400 group-focus-within:drop-shadow-[0_0_8px_rgba(6,182,212,0.4)] transition-all" size={hasCursorCard ? 16 : 20} />
+            <input
+                type="text"
+                aria-label={searchPlaceholder}
+                placeholder={searchPlaceholder}
+                className={`w-full bg-black/60 border rounded-xl pr-4 text-sm font-bold text-white focus:outline-hidden focus:border-cyan-500 focus:bg-black/80 focus:shadow-[0_0_20px_rgba(6,182,212,0.1)] transition-all ${hasCursorCard ? "py-1.5 pl-10 placeholder:text-gray-400" : "py-2.5 pl-12 placeholder:text-gray-600"} ${highlightManualSearch ? "border-cyan-400/70" : "border-white/10"}`}
+                value={search}
+                onChange={(e) => onSearchChange(e.target.value)}
+                autoFocus={!hasCursorCard}
+            />
+        </div>
+    );
 
     return (
         <div className="fixed inset-0 z-[200] flex items-center justify-center p-4">
             <div className="absolute inset-0 bg-black/80 backdrop-blur-xs" />
 
-            <div ref={dialogRef} role={onClose ? "dialog" : undefined} aria-modal={onClose ? true : undefined} aria-label={onClose ? "曲選択" : undefined} className="relative w-full max-w-2xl bg-[#1e1e1f] border border-white/10 rounded-3xl overflow-hidden flex flex-col h-[90vh] shadow-2xl">
+            <div ref={dialogRef} role={onClose ? "dialog" : undefined} aria-modal={onClose ? true : undefined} aria-label={onClose ? "曲選択" : undefined} className={`relative w-full max-w-2xl bg-[#1e1e1f] border border-white/10 rounded-3xl flex flex-col h-[90vh] shadow-2xl ${hasCursorCard ? "overflow-y-auto" : "overflow-hidden"}`}>
                 <header className="p-4 sm:px-6 sm:py-4 border-b border-white/5 bg-linear-to-r/srgb from-cyan-500/20 to-transparent">
-                    <div className="flex justify-between items-center mb-4">
+                    <div className={`flex justify-between items-center gap-2 ${hasCursorCard ? "" : "mb-4"}`}>
                         {onClose ? <button type="button" onClick={onClose} className="absolute right-4 top-2 text-sm text-gray-300" aria-label="曲選択を閉じる">閉じる</button> : null}
                         <div className="flex items-center gap-3">
                             <div className="p-2 bg-cyan-500 text-black rounded-lg shadow-[0_0_15px_rgba(6,182,212,0.4)]">
                                 <Music size={20} />
                             </div>
                             <div className="flex flex-col">
-                                <h2 className="text-2xl font-black italic tracking-tighter uppercase text-white drop-shadow-[0_0_10px_rgba(255,255,255,0.3)] leading-none">Pick Music</h2>
+                                <div className={hasCursorCard ? "flex items-center flex-wrap gap-x-2 gap-y-1" : undefined}>
+                                    <h2 className="text-2xl font-black italic tracking-tighter uppercase text-white drop-shadow-[0_0_10px_rgba(255,255,255,0.3)] leading-none">Pick Music</h2>
+                                    {hasCursorCard && selectionProgressLabel ? (
+                                        <span className={`inline-flex w-fit rounded-full border px-2 py-0.5 text-[10px] font-black italic tracking-[0.15em] ${selectionProgressIsSecond ? "border-amber-400/40 bg-amber-400/10 text-amber-200" : "border-cyan-500/40 bg-cyan-500/10 text-cyan-200"}`}>
+                                            {selectionProgressLabel}
+                                        </span>
+                                    ) : null}
+                                </div>
                                 <span className="text-[9px] font-black text-cyan-500/80 tracking-widest uppercase mt-1">{subtitle}</span>
-                                {selectionProgressLabel ? (
+                                {!hasCursorCard && selectionProgressLabel ? (
                                     <span className="mt-1 inline-flex w-fit rounded-full border border-cyan-500/40 bg-cyan-500/10 px-2 py-0.5 text-[10px] font-black italic tracking-[0.15em] text-cyan-200">
                                         {selectionProgressLabel}
                                     </span>
@@ -297,7 +326,7 @@ export function SongSearchModalView({
                             timeLeft !== null && timeLeft <= 30 ? 'border-amber-500 bg-amber-500/10' :
                                 'border-cyan-500/30 bg-cyan-500/5'
                             }`}>
-                            <span className="text-[10px] font-black text-gray-500 uppercase tracking-widest leading-none mb-1">残り時間</span>
+                            <span className={`text-[10px] font-black uppercase tracking-widest leading-none mb-1 ${hasCursorCard ? "text-gray-400" : "text-gray-500"}`}>残り時間</span>
                             <span className={`text-3xl font-mono font-black italic tracking-tighter leading-none ${timeLeft !== null && timeLeft <= 10 ? 'text-red-500' :
                                 timeLeft !== null && timeLeft <= 30 ? 'text-amber-500' :
                                     'text-cyan-400'
@@ -309,25 +338,23 @@ export function SongSearchModalView({
                         </div> : null}
                     </div>
 
-                    <div className="relative group">
-                        <Search className="absolute left-4 top-1/2 -translate-y-1/2 text-cyan-500 group-focus-within:text-cyan-400 group-focus-within:drop-shadow-[0_0_8px_rgba(6,182,212,0.4)] transition-all" size={20} />
-                        <input
-                            type="text"
-                            placeholder={searchPlaceholder}
-                            className="w-full bg-black/60 border border-white/10 rounded-xl py-2.5 pl-12 pr-4 text-sm font-bold text-white placeholder:text-gray-600 focus:outline-hidden focus:border-cyan-500 focus:bg-black/80 focus:shadow-[0_0_20px_rgba(6,182,212,0.1)] transition-all"
-                            value={search}
-                            onChange={(e) => onSearchChange(e.target.value)}
-                            autoFocus
-                        />
-                    </div>
+                    {!hasCursorCard ? searchInput : null}
                 </header>
 
+                {hasCursorCard ? <div className="shrink-0 border-b border-white/5 bg-[#18191d] px-4 py-2.5 sm:px-6">{dakenCursorCard}</div> : null}
                 {unlockSummary ? <div className="relative z-20 shrink-0 px-4 pt-2 sm:px-6">{unlockSummary}</div> : null}
 
-                <div className="p-4 sm:px-6 sm:py-4 bg-[#151516] border-b border-white/5 space-y-4">
-                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-[minmax(0,13rem)_minmax(0,1fr)] sm:items-end">
+                <div className={`bg-[#151516] border-b border-white/5 p-4 sm:px-6 ${hasCursorCard ? "shrink-0 space-y-2 sm:py-2.5" : "space-y-4 sm:py-4"}`}>
+                    {hasCursorCard ? <>
+                        <div className="flex flex-wrap items-center justify-between gap-1">
+                            <span className="text-[10px] font-extrabold tracking-wider text-gray-400">手動検索・絞り込み</span>
+                            {highlightManualSearch ? <span className="rounded-full border border-cyan-400/35 bg-cyan-500/15 px-2 text-[10px] font-extrabold text-cyan-200">マウス操作でそのまま選曲できます</span> : null}
+                        </div>
+                        {searchInput}
+                    </> : null}
+                    <div className={`grid gap-2 sm:items-end ${hasCursorCard ? "grid-cols-[minmax(0,1fr)_minmax(0,2fr)] sm:grid-cols-[minmax(0,12rem)_minmax(0,1fr)]" : "grid-cols-1 gap-4 sm:grid-cols-[minmax(0,13rem)_minmax(0,1fr)]"}`}>
                         <div>
-                            <span className="text-[10px] font-black text-gray-500 uppercase tracking-widest mb-1.5 block">Version</span>
+                            <span className={`text-[10px] font-black uppercase tracking-widest mb-1.5 block ${hasCursorCard ? "text-gray-400" : "text-gray-500"}`}>Version</span>
                             <div ref={versionMenuRef} className="relative">
                                 <button
                                     type="button"
@@ -373,15 +400,15 @@ export function SongSearchModalView({
                         </div>
 
                         <div>
-                            <span className="text-[10px] font-black text-gray-500 uppercase tracking-widest mb-1.5 block">Difficulty</span>
-                            <div className="flex gap-2">
+                            <span className={`text-[10px] font-black uppercase tracking-widest mb-1.5 block ${hasCursorCard ? "text-gray-400" : "text-gray-500"}`}>Difficulty</span>
+                            <div className={`flex ${hasCursorCard ? "gap-1" : "gap-2"}`}>
                                 {DIFFICULTY_PRESENTATIONS.map(diff => (
                                     <button
                                         key={diff.shortLabel}
                                         onClick={() => onToggleDiff(diff.shortLabel)}
                                         className={`flex-1 py-1.5 rounded-lg font-black italic text-xs transition-all border-2 ${selectedDiff === diff.shortLabel
                                             ? `${diff.colorClass} border-white text-white scale-105 shadow-lg`
-                                            : `bg-white/5 border-transparent text-gray-500 hover:bg-white/10`
+                                            : `bg-white/5 border-transparent ${hasCursorCard ? "text-gray-300" : "text-gray-500"} hover:bg-white/10`
                                             }`}
                                     >
                                         {diff.shortLabel}
@@ -392,15 +419,15 @@ export function SongSearchModalView({
                     </div>
 
                     <div>
-                        <span className="text-[10px] font-black text-gray-500 uppercase tracking-widest mb-1.5 block">Level</span>
-                        <div className="grid grid-cols-6 gap-2">
+                        <span className={`text-[10px] font-black uppercase tracking-widest mb-1.5 block ${hasCursorCard ? "text-gray-400" : "text-gray-500"}`}>Level</span>
+                        <div className={`grid ${hasCursorCard ? "grid-cols-12 gap-1 sm:gap-1.5" : "grid-cols-6 gap-2"}`}>
                             {LEVELS.map(level => (
                                 <button
                                     key={level}
                                     onClick={() => onToggleLevel(level)}
-                                    className={`py-1.5 rounded-lg font-black italic text-xs transition-all border-2 ${selectedLevel === level
+                                    className={`${hasCursorCard ? "py-1 text-[10px] sm:text-xs" : "py-1.5 text-xs"} rounded-lg font-black italic transition-all border-2 ${selectedLevel === level
                                         ? 'bg-cyan-500 border-white text-black scale-105 shadow-lg'
-                                        : 'bg-white/5 border-transparent text-gray-500 hover:bg-white/10'
+                                        : `bg-white/5 border-transparent ${hasCursorCard ? "text-gray-300" : "text-gray-500"} hover:bg-white/10`
                                         }`}
                                 >
                                     {level}
@@ -410,7 +437,7 @@ export function SongSearchModalView({
                     </div>
                 </div>
 
-                <div ref={listViewportRef} className="flex-1 overflow-y-auto p-4 space-y-2 custom-scrollbar">
+                <div ref={listViewportRef} className={`flex-1 overflow-y-auto p-4 space-y-2 custom-scrollbar ${hasCursorCard ? "min-h-30" : ""}`}>
                     {statusContent}
                     {displayedSongs.length > 0 ? (
                         <>
@@ -420,9 +447,10 @@ export function SongSearchModalView({
                                     <button
                                         key={song.id ?? `${song.title}:${song.difficulty}:${song.level}`}
                                         onClick={() => onSelect(song)}
-                                        className="w-full group bg-white/5 hover:bg-white/10 border border-white/5 hover:border-cyan-500/50 rounded-xl p-4 flex items-center gap-4 transition-all text-left"
+                                        disabled={song.disabled}
+                                        className={`w-full group bg-white/5 enabled:hover:bg-white/10 border border-white/5 enabled:hover:border-cyan-500/50 rounded-xl flex items-center gap-4 transition-all text-left disabled:opacity-55 ${hasCursorCard ? "px-3 py-2" : "p-4"}`}
                                     >
-                                        <div className="w-16 h-16 bg-[#252526] rounded-lg shrink-0 relative overflow-hidden flex items-center justify-center border border-white/5">
+                                        <div className={`${hasCursorCard ? "size-12" : "size-16"} bg-[#252526] rounded-lg shrink-0 relative overflow-hidden flex items-center justify-center border border-white/5`}>
                                             <Music size={24} className="text-gray-700" />
                                             <div className={`absolute bottom-0 right-0 left-0 h-1 ${difficultyPresentation?.colorClass ?? 'bg-slate-500'
                                                 }`} />
@@ -435,6 +463,7 @@ export function SongSearchModalView({
                                                     {difficultyPresentation?.shortLabel ?? song.difficulty}
                                                 </span>
                                                 <span className="text-[10px] font-black text-cyan-500 tracking-widest uppercase">{song.genre ?? '-'}</span>
+                                                {song.disabled ? <span className="text-[10px] font-bold text-red-200">既出曲</span> : null}
                                             </div>
                                             <h3 className="text-lg font-black italic tracking-tighter truncate leading-tight text-white group-hover:text-cyan-400 transition-colors">
                                                 {song.title}
