@@ -176,8 +176,10 @@ function updateConnectionStatus(connectionStatus: ConnectionStatus): void {
   }));
 }
 
-function setDakenApiPort(port: number | null): void {
-  if (!isTauriRuntime() || port === dakenApiPort) return;
+function setDakenApiPort(port: number | null, retryDisconnected = false): void {
+  if (!isTauriRuntime()) return;
+  const retry = retryDisconnected && port !== null && dakenApiConnection === null;
+  if (port === dakenApiPort && !retry) return;
   stopLocalLiveScore();
   dakenApiPort = port;
   const revision = crypto.randomUUID();
@@ -219,7 +221,9 @@ function handleDakenApiStatus(status: DakenApiStatus): void {
   dakenApiConnection = status.connected ? status.connection : null;
   if (dakenApiConnection !== previousConnection) {
     lastSelectEnvelope = null;
-    refreshRequest++;
+    // An initial connection can arrive during a manual refresh. Its topic
+    // updates take precedence, while the refresh can still fill missing topics.
+    if (previousConnection !== null) refreshRequest++;
   }
   if (!status.connected) {
     dakenApiCaptureReady = null;
@@ -577,7 +581,7 @@ function handleDakenApiResult(update: DakenApiResultUpdate): void {
     .finally(() => { stopNormal(); stopEvent(); });
 }
 
-function syncDakenCounterV3RoomLifecycle(snapshot: RoomStateSnapshot | null): void {
+function syncDakenCounterV3RoomLifecycle(snapshot: RoomStateSnapshot | null, retryDisconnected = false): void {
   const settings = latestSettings;
   if (!isTauriRuntime() || !attachedListener) return;
   const phase = effectiveSourcePhase(snapshot);
@@ -593,7 +597,7 @@ function syncDakenCounterV3RoomLifecycle(snapshot: RoomStateSnapshot | null): vo
     reportDakenApiAvailability(false);
     return;
   }
-  setDakenApiPort(settings.dakenCounterV3Port);
+  setDakenApiPort(settings.dakenCounterV3Port, retryDisconnected);
   if (enteredPlaying) {
     if (dakenApiCaptureReady === false) reportDakenApiAvailability(false, DAKEN_COUNTER_V3_CAPTURE_WARNING);
     else reportDakenApiAvailability(dakenApiConnection !== null);
@@ -665,12 +669,16 @@ export const sourceStore = {
     if (port === undefined || !isValidPortNumber(port)) return false;
     await ensureAttached();
     if (!attachedListener || port !== latestSettings?.dakenCounterV3Port) return false;
-    syncDakenCounterV3RoomLifecycle(roomStore.getState().snapshot);
+    syncDakenCounterV3RoomLifecycle(roomStore.getState().snapshot, true);
     if (dakenApiPort !== port) return false;
     const request = ++refreshRequest;
     const previousScreen = screenUpdates;
     const previousSelect = selectUpdates;
     try {
+      if (dakenApiConnection === null) {
+        await dakenApiCommands;
+        if (request !== refreshRequest || dakenApiPort !== port) return false;
+      }
       const snapshot = await fetchDakenApiState(port);
       if (request !== refreshRequest) return dakenApiConnection !== null;
       internalStore.setState(state => ({
