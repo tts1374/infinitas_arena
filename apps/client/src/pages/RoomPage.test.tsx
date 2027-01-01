@@ -59,7 +59,7 @@ test("ゲームパッドが有効なルームだけに初期フォーカス、�
       picks: [...snapshot.picks, { ...snapshot.picks[0]!, player_id: snapshot.host_player_id }],
     }));
     assert.match(submitted, /gp-chat-drawer gp-focused/);
-    assert.match(submitted, /提出済み待機.*クイックチャット送信/);
+    assert.match(submitted, /提出済み待機.*行切替.*<kbd>L1・→<\/kbd>コメント欄へ/);
     const closed = renderScenario("room-closed", snapshot => snapshot);
     assert.match(closed, /gp-focused[^>]*>ロビー一覧へ戻る/);
   } finally {

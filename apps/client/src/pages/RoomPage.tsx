@@ -816,8 +816,10 @@ export function RoomPage({ onOpenObsSettings }: { onOpenObsSettings?: () => void
     apiBaseUrl: savedSettings.apiBaseUrl,
     roomId: showPickerModal ? chartRoomId : null,
     roomGeneration: snapshot?.generation,
+    matchId: snapshot?.current_match_id,
+    playerId: activePlayerId,
+    submittedPickCount: mySubmittedPicks.length,
     unlockFilterKey: JSON.stringify(snapshot?.match_song_unlock_filter ?? null),
-    scope: JSON.stringify([showPickerModal, chartRoomId, snapshot?.generation, activePlayerId, mySubmittedPicks.length]),
     rules: cursorRules,
     usedKeys: usedPickKeys,
     canSubmit: canSubmitPick,
@@ -3084,7 +3086,7 @@ export function RoomPage({ onOpenObsSettings }: { onOpenObsSettings?: () => void
         <RoomGamepad
           bindings={gamepadBindings}
           requestedDeviceId={gamepadDeviceId}
-          roomScope={JSON.stringify([snapshot.room_id, snapshot.generation, activePlayerId])}
+          roomScope={JSON.stringify([snapshot.room_id, snapshot.generation, snapshot.current_match_id, activePlayerId])}
           playing={snapshot.room_state === "PLAYING"}
           phase={padPhase}
           dialog={showHostLeaveConfirm && isHost}

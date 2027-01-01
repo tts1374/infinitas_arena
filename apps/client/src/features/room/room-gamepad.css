@@ -73,13 +73,22 @@
   max-height: min(600px, calc(100dvh - var(--gp-guide-height) - 32px));
 }
 
-.gp-chat-drawer .gp-focused {
+.gp-room-surface .gp-chat-drawer button.gp-focused {
+  outline: 2px solid #22d3ee;
   outline-offset: -2px;
+  box-shadow: none;
 }
 
-.gp-chat-drawer .gp-pad-badge {
-  position: static;
-  margin-left: 4px;
+.gp-room-surface .gp-chat-drawer button.gp-chat-send.gp-focused {
+  outline-color: #cffafe;
+  box-shadow: inset 0 0 0 4px #155e75;
+}
+
+.gp-chat-title .gp-pad-badge {
+  top: 50%;
+  right: auto;
+  left: calc(100% + 8px);
+  transform: translateY(-50%);
 }
 
 .gp-room-surface .gp-bottom-overlay {

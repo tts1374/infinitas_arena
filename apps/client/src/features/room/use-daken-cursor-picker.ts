@@ -12,8 +12,10 @@ interface DakenCursorPickerOptions {
   apiBaseUrl: string;
   roomId: string | null;
   roomGeneration: number | undefined;
+  matchId: string | undefined;
+  playerId: string;
+  submittedPickCount: number;
   unlockFilterKey: string;
-  scope: string;
   rules: DakenCursorRules;
   usedKeys: ReadonlySet<string>;
   canSubmit: boolean;
@@ -22,9 +24,10 @@ interface DakenCursorPickerOptions {
 
 export function useDakenCursorPicker(options: DakenCursorPickerOptions) {
   const {
-    apiBaseUrl, roomId, roomGeneration, unlockFilterKey, scope, rules: { playStyle, levelFilter },
+    apiBaseUrl, roomId, roomGeneration, matchId, playerId, submittedPickCount, unlockFilterKey, rules: { playStyle, levelFilter },
     usedKeys, canSubmit, submitPick,
   } = options;
+  const scope = JSON.stringify([roomId, roomGeneration, matchId, playerId, submittedPickCount]);
   const status = useSourceStore(state => state.connectionStatus);
   const select = useSourceStore(state => state.dakenSelect);
   const screenMode = useSourceStore(state => state.dakenScreenMode);
@@ -55,6 +58,12 @@ export function useDakenCursorPicker(options: DakenCursorPickerOptions) {
     void query.lookup.read(query.observation, match => setResult({ query, match }), reload);
     return query.lookup.cancel;
   }, [query]);
+
+  useEffect(() => {
+    setConfirmation(null);
+    setSubmitFailed(false);
+    submittedScope.current = null;
+  }, [scope]);
 
   useEffect(() => {
     if (!canSubmit) {

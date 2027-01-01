@@ -1,7 +1,8 @@
 import { MessageSquare, Send, X } from "lucide-react";
-import { useEffect, useImperativeHandle, useMemo, useRef, useState, type Ref } from "react";
+import { useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type Ref } from "react";
 import type { GamepadInput } from "../features/gamepad/gamepad-bridge";
-import { PadBadge, padFocusClass, useRoomPad } from "../features/room/RoomGamepad";
+import { PadBadge, useRoomPad } from "../features/room/RoomGamepad";
+import { movePhraseFocus, type ChatPadAction, type ChatPadZone } from "../features/room/quick-chat-pad";
 import type { PadFeedback } from "../features/room/room-gamepad-model";
 import {
   QUICK_CHAT_CATEGORIES,
@@ -34,32 +35,70 @@ export function QuickChat({ available, disabledReason, inlineTriggerOnNarrowScre
   const isOpen = pad?.chatOpen ?? mouseOpen;
   const setIsOpen = pad?.setChatOpen ?? setMouseOpen;
   const triggerFocused = pad?.target === "chat";
+  const [zone, setZone] = useState<ChatPadZone>("categories");
+  const [action, setAction] = useState<ChatPadAction>("send");
   const [focusedPhrase, setFocusedPhrase] = useState(0);
   const [activeCategoryId, setActiveCategoryId] = useState<string>(QUICK_CHAT_CATEGORIES[0]?.id ?? "");
   const [phraseIds, setPhraseIds] = useState<string[]>([]);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
+  const categoriesRef = useRef<HTMLDivElement>(null);
+  const phrasesRef = useRef<HTMLDivElement>(null);
+  const targetX = useRef<number | null>(null);
+  const chatFocused = pad?.chatFocused === true;
+  const setChatGuide = pad?.setChatGuide;
+  const hasDraft = phraseIds.length > 0;
   const activeCategory = QUICK_CHAT_CATEGORIES.find((category) => category.id === activeCategoryId) ?? QUICK_CHAT_CATEGORIES[0]!;
   const message = useMemo(() => joinQuickChatPhrases(phraseIds), [phraseIds]);
   const messageLength = getQuickChatMessageLength(message);
   const validation = validateQuickChatPhraseIds(phraseIds);
   const canSubmit = available && validation.ok;
+  if (!isOpen && zone !== "categories") setZone("categories");
+  else if (zone === "actions" && !hasDraft) setZone("phrases");
+
+  useLayoutEffect(() => {
+    if (!isOpen || !setChatGuide) return;
+    setChatGuide({ zone, action, hasDraft });
+    return () => setChatGuide(null);
+  }, [isOpen, setChatGuide, zone, action, hasDraft]);
+
+  useEffect(() => {
+    if (!chatFocused) return;
+    const button = zone === "categories"
+      ? categoriesRef.current?.children.item(QUICK_CHAT_CATEGORIES.indexOf(activeCategory))
+      : zone === "phrases" ? phrasesRef.current?.children.item(focusedPhrase) : null;
+    button?.scrollIntoView?.({ block: "nearest" });
+  }, [chatFocused, zone, activeCategory, focusedPhrase]);
 
   useEffect(() => {
     if (isOpen) {
-      messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
+      messagesEndRef.current?.scrollIntoView?.({ behavior: "smooth" });
     }
   }, [isOpen, messages.length, messages[messages.length - 1]?.id]);
 
-  function appendPhrase(phraseId: string): void {
-    setSubmitError(null);
-    setPhraseIds((current) => {
-      if (!canAppendQuickChatPhrase(current, phraseId)) {
-        return current;
-      }
+  function selectCategory(categoryId: string) {
+    setActiveCategoryId(categoryId);
+    setFocusedPhrase(0);
+    targetX.current = null;
+  }
 
-      return [...current, phraseId];
-    });
+  function enterPhrases() {
+    setFocusedPhrase(0);
+    targetX.current = null;
+    setZone("phrases");
+  }
+
+  function enterActions() {
+    if (!hasDraft) return;
+    setAction("send");
+    setZone("actions");
+  }
+
+  function appendPhrase(phraseId: string): boolean {
+    if (!available || !canAppendQuickChatPhrase(phraseIds, phraseId)) return false;
+    setSubmitError(null);
+    setPhraseIds(current => canAppendQuickChatPhrase(current, phraseId) ? [...current, phraseId] : current);
+    return true;
   }
 
   function removeLastPhrase(): void {
@@ -67,18 +106,17 @@ export function QuickChat({ available, disabledReason, inlineTriggerOnNarrowScre
     setPhraseIds((current) => removeLastQuickChatPhrase(current));
   }
 
-  function submit(ids = phraseIds): boolean {
-    const result = validateQuickChatPhraseIds(ids);
+  function submit(): boolean {
     if (!available) {
       setSubmitError(disabledReason ?? "現在は送信できません。");
       return false;
     }
-    if (!result.ok) {
-      setSubmitError(result.reason);
+    if (!validation.ok) {
+      setSubmitError(validation.reason);
       return false;
     }
 
-    const sent = onSubmit({ phraseIds: ids, message: result.message });
+    const sent = onSubmit({ phraseIds, message: validation.message });
     if (!sent) {
       setSubmitError("送信できませんでした。接続状態を確認してください。");
       return false;
@@ -93,20 +131,49 @@ export function QuickChat({ available, disabledReason, inlineTriggerOnNarrowScre
     receive(input) {
       if (!isOpen) return;
       if (input.kind === "move") {
-        if (input.direction === "left" || input.direction === "right") {
-          const current = QUICK_CHAT_CATEGORIES.indexOf(activeCategory);
-          const delta = input.direction === "left" ? -1 : 1;
-          const index = (current + delta + QUICK_CHAT_CATEGORIES.length) % QUICK_CHAT_CATEGORIES.length;
-          setActiveCategoryId(QUICK_CHAT_CATEGORIES[index]!.id);
-          setFocusedPhrase(0);
+        const { direction } = input;
+        if (zone === "categories") {
+          if (direction === "right") enterPhrases();
+          if (direction === "up" || direction === "down") {
+            const index = QUICK_CHAT_CATEGORIES.indexOf(activeCategory) + (direction === "up" ? -1 : 1);
+            const next = QUICK_CHAT_CATEGORIES[index];
+            if (next) selectCategory(next.id);
+            else if (direction === "up") enterActions();
+          }
+        } else if (zone === "phrases") {
+          const rects = Array.from(phrasesRef.current?.children ?? [], button => button.getBoundingClientRect());
+          const move = movePhraseFocus(rects, focusedPhrase, direction, targetX.current);
+          targetX.current = move.targetX;
+          if (move.exit === "categories") setZone("categories");
+          else if (move.exit === "actions") enterActions();
+          else setFocusedPhrase(move.index);
         } else {
-          const count = activeCategory.phrases.length;
-          const delta = input.direction === "up" ? -1 : 1;
-          setFocusedPhrase(current => (current + delta + count) % count);
+          if (direction === "left") setAction("remove");
+          if (direction === "right") setAction("send");
+          if (direction === "down") setZone("phrases");
         }
-      } else if (input.kind === "press" && input.action === "confirm") {
+        return;
+      }
+      if (input.kind !== "press") return;
+      if (input.action === "cancel") {
+        if (hasDraft) removeLastPhrase();
+        else setIsOpen(false);
+        return "cancel";
+      }
+      if (input.action === "refresh") {
+        if (hasDraft) return submit() ? "confirm" : "error";
+        return;
+      }
+      if (zone === "categories") {
+        enterPhrases();
+      } else if (zone === "phrases") {
         const phrase = activeCategory.phrases[focusedPhrase];
-        return phrase && submit([phrase.id]) ? "confirm" : "error";
+        return phrase && appendPhrase(phrase.id) ? "stage" : "error";
+      } else if (action === "send") {
+        return submit() ? "confirm" : "error";
+      } else {
+        removeLastPhrase();
+        return "cancel";
       }
     },
   }));
@@ -134,9 +201,10 @@ export function QuickChat({ available, disabledReason, inlineTriggerOnNarrowScre
   return (
     <section className={`fixed bottom-6 right-6 z-50 flex max-h-[600px] w-96 max-w-[calc(100%-3rem)] flex-col overflow-hidden rounded-2xl border border-cyan-500/30 bg-[#1a1a1b] shadow-[0_0_30px_rgba(0,0,0,0.8)] ${pad ? "gp-chat-drawer" : ""} ${pad?.chatFocused ? "gp-focused" : ""}`}>
       <div className="flex shrink-0 items-center justify-between border-b border-white/5 bg-[#252526] px-4 py-3">
-        <div className="flex items-center gap-2">
+        <div className="gp-chat-title relative flex items-center gap-2">
           <MessageSquare size={16} className="text-cyan-500" />
           <span className="text-sm font-black italic tracking-wider text-white">ROOM CHAT</span>
+          {chatFocused && <PadBadge />}
         </div>
         <button
           type="button"
@@ -192,11 +260,11 @@ export function QuickChat({ available, disabledReason, inlineTriggerOnNarrowScre
               <span className={messageLength > QUICK_CHAT_MAX_MESSAGE_LENGTH ? "text-red-500" : "text-gray-400"}>
                 {messageLength}/{QUICK_CHAT_MAX_MESSAGE_LENGTH}
               </span>
-              {phraseIds.length > 0 ? (
+              {hasDraft ? (
                 <button
                   type="button"
                   onClick={removeLastPhrase}
-                  className="text-gray-400 hover:text-red-400"
+                  className={`text-gray-400 hover:text-red-400 ${chatFocused && zone === "actions" && action === "remove" ? "gp-focused" : ""}`}
                   title="1つ戻す"
                   aria-label="1つ戻す"
                 >
@@ -209,7 +277,7 @@ export function QuickChat({ available, disabledReason, inlineTriggerOnNarrowScre
             type="button"
             onClick={() => submit()}
             disabled={!canSubmit}
-            className="shrink-0 rounded-xl bg-cyan-500 p-2.5 text-black transition-colors hover:bg-cyan-400 disabled:cursor-not-allowed disabled:opacity-50"
+            className={`gp-chat-send shrink-0 rounded-xl bg-cyan-500 p-2.5 text-black transition-colors hover:bg-cyan-400 disabled:cursor-not-allowed disabled:opacity-50 ${chatFocused && zone === "actions" && action === "send" ? "gp-focused" : ""}`}
             title="送信"
             aria-label="送信"
           >
@@ -221,27 +289,24 @@ export function QuickChat({ available, disabledReason, inlineTriggerOnNarrowScre
         {!available ? <p className="px-3 pt-2 text-[10px] font-bold text-gray-500">{disabledReason ?? "現在は送信できません"}</p> : null}
 
         <div className="flex h-40">
-          <div className="w-1/3 overflow-y-auto border-r border-white/5 bg-[#1a1a1b] custom-scrollbar">
+          <div ref={categoriesRef} className="w-1/3 overflow-y-auto border-r border-white/5 bg-[#1a1a1b] custom-scrollbar">
             {QUICK_CHAT_CATEGORIES.map((category) => (
               <button
                 key={category.id}
                 type="button"
-                onClick={() => {
-                  setActiveCategoryId(category.id);
-                  setFocusedPhrase(0);
-                }}
+                onClick={() => selectCategory(category.id)}
                 className={`w-full truncate border-l-2 px-3 py-2 text-left text-[11px] font-bold transition-colors ${
                   category.id === activeCategory.id
                     ? "border-cyan-500 bg-cyan-500/10 text-cyan-400"
                     : "border-transparent text-gray-400 hover:bg-white/5"
-                }`}
+                } ${chatFocused && zone === "categories" && category.id === activeCategory.id ? "gp-focused" : ""}`}
               >
                 {category.label}
               </button>
             ))}
           </div>
           <div className="w-2/3 overflow-y-auto p-2 custom-scrollbar">
-            <div className="flex flex-wrap gap-1.5">
+            <div ref={phrasesRef} className="flex flex-wrap gap-1.5">
               {activeCategory.phrases.map((phrase, index) => {
                 const phraseId = phrase.id;
                 const disabled = !available || !canAppendQuickChatPhrase(phraseIds, phraseId);
@@ -251,10 +316,9 @@ export function QuickChat({ available, disabledReason, inlineTriggerOnNarrowScre
                     type="button"
                     onClick={() => appendPhrase(phraseId)}
                     disabled={disabled}
-                    className={`rounded-lg border border-white/5 bg-[#252526] px-2.5 py-1.5 text-[11px] font-bold text-white transition-colors hover:border-cyan-500/50 hover:bg-cyan-500/20 disabled:cursor-not-allowed disabled:opacity-30 ${padFocusClass(pad?.chatFocused === true && index === focusedPhrase)}`}
+                    className={`rounded-lg border border-white/5 bg-[#252526] px-2.5 py-1.5 text-[11px] font-bold text-white transition-colors hover:border-cyan-500/50 hover:bg-cyan-500/20 disabled:cursor-not-allowed disabled:opacity-30 ${chatFocused && zone === "phrases" && index === focusedPhrase ? "gp-focused" : ""}`}
                   >
                     {phrase.text}
-                    {pad?.chatFocused && index === focusedPhrase && <PadBadge />}
                   </button>
                 );
               })}
