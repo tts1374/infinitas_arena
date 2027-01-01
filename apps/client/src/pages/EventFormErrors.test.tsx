@@ -18,11 +18,11 @@ const join = {
 
 test("create shows recovery guidance and starts with technical details closed", () => {
   const error = {
-    message: "待機室を作成できませんでした。通信状況を確認してください。",
+    messageKey: "app.eventCreateFailed",
     detail: "HTTP 503: Service unavailable",
   } satisfies NonNullable<Parameters<typeof EventCreatePage>[0]["error"]>;
   const markup = renderToStaticMarkup(<EventCreatePage {...create} error={error} />);
-  assert.match(markup, /role="alert">待機室を作成できませんでした。通信状況を確認してください。<\/p>/);
+  assert.match(markup, /role="alert">待機室を作成できませんでした。設定と通信状況を確認して、もう一度お試しください。<\/p>/);
   assert.match(markup, /<details[^>]*><summary[^>]*>トラブルの詳細<\/summary><p[^>]*>HTTP 503: Service unavailable<\/p><\/details>/);
   assert.doesNotMatch(markup, /<details[^>]*\bopen\b/);
   assert.ok(markup.includes('value="  大会  "'));
@@ -30,7 +30,7 @@ test("create shows recovery guidance and starts with technical details closed", 
 
 test("join errors retain both inputs and show available details under a closed disclosure", () => {
   const error = {
-    message: "開催に参加できませんでした。開催IDと参加コードを確認してください。",
+    messageKey: "eventNotice.EVENT_JOIN_REJECTED",
     detail: "Event join rejected.",
   } satisfies NonNullable<Parameters<typeof EventJoinPage>[0]["error"]>;
   const markup = renderToStaticMarkup(<EventJoinPage {...join} error={error} />);
@@ -39,7 +39,7 @@ test("join errors retain both inputs and show available details under a closed d
   assert.doesNotMatch(markup, /<details[^>]*\bopen\b/);
   assert.match(markup, /value="example-room"/);
   assert.match(markup, /value="ABCDEFGH"/);
-  assert.doesNotMatch(renderToStaticMarkup(<EventJoinPage {...join} error={{ message: error.message }} />), /<details/);
+  assert.doesNotMatch(renderToStaticMarkup(<EventJoinPage {...join} error={{ messageKey: error.messageKey }} />), /<details/);
 });
 
 test("identity and source notices use the settings labels, and pending join prevents a duplicate submit", () => {

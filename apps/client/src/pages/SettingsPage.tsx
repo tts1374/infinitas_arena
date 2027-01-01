@@ -1,4 +1,5 @@
-import { translate, useText, type MessageKey } from "../i18n";
+import { useText, type MessageKey } from "../i18n";
+import { httpFailure } from "../i18n/notices";
 import { LanguageSettingsSection } from "../features/settings/LanguageSettingsSection";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { OverlaySettings } from "../features/overlay/OverlayControls";
@@ -88,10 +89,7 @@ interface FeedbackDraft {
 
 type SaveStatus = "idle" | "saving" | "saved" | "save_error" | "validation_error";
 
-interface SettingsProblem {
-  text: string;
-  detail?: string;
-}
+type SettingsProblem = ({ text: string } | { messageKey: MessageKey }) & { detail?: string };
 
 const AUTOSAVE_DEBOUNCE_MS = 500;
 const AUTOSAVE_SAVED_MESSAGE_DURATION_MS = 2_000;
@@ -124,7 +122,9 @@ export function SettingsProblemNotice({ problem }: { problem: SettingsProblem })
   const t = useText();
   return (
     <div className="space-y-2 [overflow-wrap:anywhere]">
-      <p role="alert" className="text-sm font-semibold text-red-300">{problem.text}</p>
+      <p role="alert" className="text-sm font-semibold text-red-300">
+        {"messageKey" in problem ? t(problem.messageKey) : problem.text}
+      </p>
       {problem.detail ? (
         <details key={problem.detail} className="rounded-lg border border-white/10 px-3 py-2 text-xs text-gray-300">
           <summary className="cursor-pointer">{t("glossary.technicalDetails")}</summary>
@@ -146,10 +146,7 @@ function RoomSettingsLock() {
 
 export function SongPackErrorDialog({ error, onClose }: { error: unknown; onClose: () => void }) {
   const t = useText();
-  const problem = createSettingsProblem(
-    t("settings.checkConnectionAndReopen"),
-    error,
-  );
+  const problem = httpFailure(error, "settings.checkConnectionAndReopen");
   return (
     <div className="fixed inset-0 z-[1250]">
       <div className="absolute inset-0 bg-black/80 backdrop-blur-[2px]" />
@@ -428,7 +425,7 @@ export function SettingsPage({ roomJoined, focusSongUnlocks = false, focusObsOve
   async function handleSubmitFeedback(): Promise<void> {
     const validationError = validateFeedbackDraft(feedbackDraft);
     if (validationError !== null) {
-      setFeedbackProblem({ text: validationError });
+      setFeedbackProblem({ messageKey: validationError });
       return;
     }
 
@@ -440,10 +437,7 @@ export function SettingsPage({ roomJoined, focusSongUnlocks = false, focusObsOve
       setIsFeedbackModalOpen(false);
       setFeedbackSent(true);
     } catch (error) {
-      setFeedbackProblem(createSettingsProblem(
-        t("settings.feedbackFailed"),
-        error,
-      ));
+      setFeedbackProblem(httpFailure(error, "settings.feedbackFailed", "httpNotice.feedbackValidation"));
     } finally {
       setIsFeedbackSubmitting(false);
     }
@@ -1131,52 +1125,52 @@ function createInitialFeedbackDraft(): FeedbackDraft {
   };
 }
 
-function validateFeedbackDraft(draft: FeedbackDraft): string | null {
+function validateFeedbackDraft(draft: FeedbackDraft): MessageKey | null {
   const title = draft.title.trim();
   if (title.length === 0) {
-    return translate("settings.feedbackSubjectRequired");
+    return "settings.feedbackSubjectRequired";
   }
   if (Array.from(title).length > FEEDBACK_TITLE_MAX_LENGTH) {
-    return translate("settings.feedbackSubjectTooLong");
+    return "settings.feedbackSubjectTooLong";
   }
 
   if (draft.category === "bug") {
     if (draft.summary.trim().length === 0) {
-      return translate("settings.feedbackWhatRequired");
+      return "settings.feedbackWhatRequired";
     }
     if (Array.from(draft.summary.trim()).length > FEEDBACK_SUMMARY_MAX_LENGTH) {
-      return translate("settings.feedbackWhatTooLong");
+      return "settings.feedbackWhatTooLong";
     }
     if (Array.from(draft.steps.trim()).length > FEEDBACK_STEPS_MAX_LENGTH) {
-      return translate("settings.feedbackBeforeTooLong");
+      return "settings.feedbackBeforeTooLong";
     }
     if (Array.from(draft.supplement.trim()).length > FEEDBACK_SUPPLEMENT_MAX_LENGTH) {
-      return translate("settings.feedbackExtraTooLong");
+      return "settings.feedbackExtraTooLong";
     }
     return null;
   }
 
   if (draft.category === "feature") {
     if (draft.problem.trim().length === 0) {
-      return translate("settings.feedbackProblemRequired");
+      return "settings.feedbackProblemRequired";
     }
     if (draft.proposal.trim().length === 0) {
-      return translate("settings.feedbackProposalRequired");
+      return "settings.feedbackProposalRequired";
     }
     if (Array.from(draft.problem.trim()).length > FEEDBACK_PROBLEM_MAX_LENGTH) {
-      return translate("settings.feedbackProblemTooLong");
+      return "settings.feedbackProblemTooLong";
     }
     if (Array.from(draft.proposal.trim()).length > FEEDBACK_PROPOSAL_MAX_LENGTH) {
-      return translate("settings.feedbackProposalTooLong");
+      return "settings.feedbackProposalTooLong";
     }
     return null;
   }
 
   if (draft.content.trim().length === 0) {
-    return translate("settings.feedbackContentRequired");
+    return "settings.feedbackContentRequired";
   }
   if (Array.from(draft.content.trim()).length > FEEDBACK_CONTENT_MAX_LENGTH) {
-    return translate("settings.feedbackContentTooLong");
+    return "settings.feedbackContentTooLong";
   }
 
   return null;

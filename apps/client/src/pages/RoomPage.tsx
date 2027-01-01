@@ -28,6 +28,8 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { DebugInjectionPanel } from "../components/DebugInjectionPanel";
+import { RoomReconnectBanner } from "../components/RoomReconnectBanner";
+import { ratedBlockReasonKey } from "../i18n/notices";
 import { QuickChat, type QuickChatPad } from "../components/QuickChat";
 import { RoomGamepad, RoomPadButton } from "../features/room/RoomGamepad";
 import type { PadFeedback, RoomPadPhase, RoomPadTarget } from "../features/room/room-gamepad-model";
@@ -2560,6 +2562,9 @@ export function RoomPage({ onOpenObsSettings }: { onOpenObsSettings?: () => void
         : snapshot.room_state === "PLAYING" ? playingPresentation.roomStatus
           : snapshot.room_state === "RESULT" && resultRound &&
             (finalMatchResultCountdownSeconds ?? resultPhaseSeconds) > 0 ? "RESULT" : "CLOSED";
+  const ratingNotice = snapshot.room_state === "RESULT" && resultReady?.summary.is_rated === false
+    ? { ratingNotice: t(ratedBlockReasonKey(resultReady.summary.rated_block_reason)) }
+    : {};
 
   const selfActualPlayerId = me?.player_id ?? null;
   const selfMockPlayerId = selfActualPlayerId === null ? null : actualToMockId.get(selfActualPlayerId) ?? null;
@@ -2730,7 +2735,7 @@ export function RoomPage({ onOpenObsSettings }: { onOpenObsSettings?: () => void
         roundPickerNames: bplRoundPickerNames,
       });
 
-      return <RoomBPLPresentational {...controlledProps} unlockSummary={roomUnlockSummary} playingContent={playingContent} playingMatchInfo={arenaMatchInfoItems} lobbyActions={lobbyActions} />;
+      return <RoomBPLPresentational {...controlledProps} {...ratingNotice} unlockSummary={roomUnlockSummary} playingContent={playingContent} playingMatchInfo={arenaMatchInfoItems} lobbyActions={lobbyActions} />;
     }
 
     const arenaRoomStatus = roomStatus;
@@ -2814,7 +2819,7 @@ export function RoomPage({ onOpenObsSettings }: { onOpenObsSettings?: () => void
       onToggleReady: onPrimaryRoomAction,
     });
 
-    return <RoomArenaPresentational {...controlledProps} unlockSummary={roomUnlockSummary} playingContent={playingContent} lobbyActions={lobbyActions} />;
+    return <RoomArenaPresentational {...controlledProps} {...ratingNotice} unlockSummary={roomUnlockSummary} playingContent={playingContent} lobbyActions={lobbyActions} />;
   })();
 
   const roomContent = <>
@@ -3103,6 +3108,7 @@ export function RoomPage({ onOpenObsSettings }: { onOpenObsSettings?: () => void
   </>;
   return (
     <section id="visual-capture-root" className="flex h-full min-h-0 w-full flex-col text-white font-sans">
+      <RoomReconnectBanner />
       {gamepadEnabled ? (
         <RoomGamepad
           bindings={gamepadBindings}

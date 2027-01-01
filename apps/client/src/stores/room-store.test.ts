@@ -10,6 +10,8 @@ import type { DakenApiPlayUpdate, DakenApiScreenUpdate, DakenApiStatus } from ".
 import { activateParticipationMode, clearParticipationMode } from "../services/participation-mode";
 import { roomStore, selectLiveScoreComparison, type RoomConnectionSettings } from "./room-store";
 import { sourceStore } from "./source-store";
+import { translate } from "../i18n";
+import { noticeValues } from "../i18n/notices";
 
 class FakeWebSocket extends EventTarget {
   static OPEN = 1;
@@ -41,8 +43,9 @@ test("連携ツールから提出できないときは対戦中だけ SKIP を�
     assert.equal(errorDialog?.code, "SOURCE_UNAVAILABLE");
     assert.equal(errorDialog.blocking, playing);
     assert.equal(errorDialog.technicalDetail, diagnostic);
-    assert.doesNotMatch(errorDialog.description, /TECH|fixture:/);
-    assert.equal(errorDialog.description.includes("対戦画面の「SKIP」ボタンでこのラウンドをスキップしてください"), playing);
+    const description = translate(errorDialog.descriptionKey, noticeValues(translate));
+    assert.doesNotMatch(description, /TECH|fixture:/);
+    assert.equal(description.includes("対戦画面の「SKIP」ボタンでこのラウンドをスキップしてください"), playing);
   }
 });
 
@@ -64,10 +67,10 @@ test("再作成 API が失敗したときは次の操作と API のエラー文�
   assert.equal(roomStore.getState().snapshot, snapshot);
   assert.deepEqual(roomStore.getState().errorDialog, {
     code: "RECREATE_FAILED",
-    title: "再作成に失敗しました",
-    description: "ロビー一覧に戻って、新しくルームを作成してください。",
+    titleKey: "notice.recreateTitle",
+    descriptionKey: "roomNotice.RECREATE_FAILED",
     blocking: false,
-    technicalDetail: message,
+    technicalDetail: `HTTP 409\n${message}`,
   });
 });
 

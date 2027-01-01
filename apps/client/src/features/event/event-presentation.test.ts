@@ -58,21 +58,21 @@ test("all ties in the top ranks stay visible, including ties extending beyond th
   assert.deepEqual(clientRankingRows(entries, "p8").map((entry) => entry.player_id), ["p0", "p1", "p2", "p3", "p6", "p7", "p8"]);
 });
 
-test("known, unknown and legacy room errors have Japanese guidance and independent raw details", () => {
+test("known and unknown room errors have Japanese guidance and independent raw details", () => {
   for (const [code, expected] of [
     ["ROOM_STATE_LOST", /復元できませんでした/], ["EVENT_CLEANED_UP", /閲覧期限/], ["EVENT_ENDED", /終了しました/],
-    ["STORAGE_FAILURE", /保存できませんでした/], ["STALE_SOCKET", /接続し直して/], ["EVENT_JOIN_REJECTED", /開催IDと参加コード/],
-    ["ACTION_REJECTED", /操作を受け付けられません/], ["IDEMPOTENCY_CONFLICT", /競合/], ["INVALID_ACTION", /操作を受け付けられません/],
+    ["STORAGE_FAILURE", /保存できませんでした/], ["STALE_SOCKET", /入り直して/], ["EVENT_JOIN_REJECTED", /開催IDと参加コード/],
+    ["ACTION_REJECTED", /操作を受け付けられません/], ["IDEMPOTENCY_CONFLICT", /画面を確認/], ["INVALID_ACTION", /操作を受け付けられません/],
     ["EVENT_MISMATCH", /状態が変わりました/], ["ROOM_MISMATCH", /開催ID/], ["PROTOCOL_MISMATCH", /更新/],
     ["TRANSPORT_ERROR", /ネットワーク/], ["SEND_FAILED", /接続が戻ってから/], ["HISTORY_SAVE_FAILED", /空き容量/],
-    ["FUTURE_CODE", /画面の状態を確認/],
+    ["FUTURE_CODE", /時間をおいてもう一度/],
   ] as const) {
     const { guidance, details } = describeEventRoomError(code, "Raw server detail");
     assert.match(guidance, expected);
     assert.doesNotMatch(guidance, /Raw server detail/);
     assert.equal(details, `${code}\nRaw server detail`);
   }
-  assert.match(describeEventRoomError(undefined, "開催履歴を保存できませんでした。").guidance, /端末の空き容量/);
+  assert.match(describeEventRoomError(undefined, "開催履歴を保存できませんでした。").guidance, /時間をおいてもう一度/);
 });
 
 test("host reconnect countdown is clamped to the contractual grace period", () => {

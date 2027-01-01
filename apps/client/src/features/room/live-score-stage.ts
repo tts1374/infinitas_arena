@@ -2,7 +2,8 @@ import type { CurrentRoundConfirmedPlayer, RoomPlayerSnapshot, WinMetric } from 
 import { liveScoreAt, visibleLiveScore, type LiveScoreComparison, type LiveScoreTimeline } from "../../services/live-score-timeline";
 
 type ScorePlayer = Pick<RoomPlayerSnapshot, "player_id" | "display_name" | "connected">;
-type ScoreConfirmation = Pick<CurrentRoundConfirmedPlayer, "player_id" | "status" | "metric_value">;
+type ScoreConfirmation = Pick<CurrentRoundConfirmedPlayer, "player_id" | "status" | "metric_value">
+  & Partial<Pick<CurrentRoundConfirmedPlayer, "reason">>;
 type ScoreState = "live" | "finished-pending" | "confirmed" | "waiting-for-start" | "waiting-for-result" | "skipped" | "timed-out";
 
 export function liveBpCeiling(largest: number): number {
@@ -37,7 +38,8 @@ export function buildLiveScoreStage(
         state = sample ? timeline?.status === "finished-pending" ? "finished-pending" : "live"
           : timeline || !player.connected ? "waiting-for-result" : "waiting-for-start";
     }
-    return { id, name: player.display_name, index, score, state, isSelf: id === selfId, sample, timeline };
+    const skipReason = state === "skipped" && id === selfId ? confirmation?.reason : null;
+    return { id, name: player.display_name, index, score, state, isSelf: id === selfId, sample, timeline, skipReason };
   });
 
   const self = readings.find(({ isSelf }) => isSelf);

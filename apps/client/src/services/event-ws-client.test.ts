@@ -219,7 +219,7 @@ test("legacy, unknown, and incomplete snapshots stop before CONNECTED, render ca
       const states: string[] = [];
       const messages: unknown[] = [];
       const errors: string[] = [];
-      const client = new EventSocketClient({ apiBaseUrl: "https://example.com", roomId: "room", playerId: "player", join: { join_code: "secret", display_name: "Player" }, onMessage: (message) => messages.push(message), onStateChange: (state) => states.push(state), onError: (error) => errors.push(error.message) });
+      const client = new EventSocketClient({ apiBaseUrl: "https://example.com", roomId: "room", playerId: "player", join: { join_code: "secret", display_name: "Player" }, onMessage: (message) => messages.push(message), onStateChange: (state) => states.push(state), onError: (_error, code) => errors.push(code) });
       client.connect();
       await Promise.resolve();
       const socket = FakeWebSocket.instances.at(-1)!;
@@ -229,7 +229,7 @@ test("legacy, unknown, and incomplete snapshots stop before CONNECTED, render ca
       assert.deepEqual(messages, []);
       assert.equal(socket.sent.length, 2);
       assert.equal(socket.readyState, 3);
-      assert.match(errors[0] ?? "", /アプリを最新版に更新してから、開催へ接続し直してください/);
+      assert.deepEqual(errors, ["PROTOCOL_MISMATCH"]);
       client.disconnect();
     }
   } finally { globalThis.WebSocket = previous; }

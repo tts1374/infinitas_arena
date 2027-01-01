@@ -1,7 +1,6 @@
 import { useText } from "../i18n";
 import { JOIN_CODE_CHARSET, JOIN_CODE_LENGTH } from "@infinitas/shared";
 import { EventForm, EventFormNotice, EventJoinCodeField, eventFieldLabelClass, eventInputClass, type EventFormError } from "../features/event/EventForm";
-import { describeEventRoomError, isEventVersionMismatch } from "../features/event/event-presentation";
 
 export interface EventJoinDraft { roomId: string; joinCode: string }
 
@@ -17,9 +16,6 @@ export function EventJoinPage({ draft, onChange, identityReady, available, busy,
 }) {
   const t = useText();
   const validCode = draft.joinCode.length === JOIN_CODE_LENGTH && [...draft.joinCode].every((character) => JOIN_CODE_CHARSET.includes(character));
-  const errorMessage = error?.detail && isEventVersionMismatch(error.detail)
-    ? describeEventRoomError("PROTOCOL_MISMATCH", error.detail).guidance
-    : error?.message;
 
   return (
     <EventForm
@@ -49,7 +45,7 @@ export function EventJoinPage({ draft, onChange, identityReady, available, busy,
       />
       {!identityReady ? <EventFormNotice message={t("event.requiresName")} /> : null}
       {!available ? <EventFormNotice message={t("eventJoin.updateNeeded")} /> : null}
-      {error && errorMessage ? <EventFormNotice {...error} message={errorMessage} urgent /> : null}
+      {error ? <EventFormNotice {...error} urgent /> : null}
     </EventForm>
   );
 }

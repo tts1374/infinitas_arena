@@ -6,8 +6,8 @@ import type { RoomDialogState } from "../stores/room-store";
 import { ErrorDialog } from "./ErrorDialog";
 
 const connectionError = {
-  title: "ルームに接続できませんでした",
-  description: "接続を確認してください。",
+  titleKey: "notice.connectTitle",
+  descriptionKey: "roomNotice.TRANSPORT_ERROR",
   blocking: false,
 } satisfies RoomDialogState;
 
@@ -32,7 +32,7 @@ test("満員と接続エラーの種別を日本語で表示し、コードと�
   assert.ok(notice && details);
   assert.match(notice, /ルームエラー/);
   assert.match(notice, /ルーム満員/);
-  assert.match(notice, /接続を確認してください。/);
+  assert.match(notice, /ネットワークを確認/);
   assert.doesNotMatch(notice, /エラーコード|ROOM_FULL|fixture:/);
   assert.match(details, /トラブルの詳細<\/summary>.*エラーコード: ROOM_FULL.*fixture: room capacity reached.*<\/details>/);
   assert.match(renderDialog(connectionError), />接続エラー<\/p>/);

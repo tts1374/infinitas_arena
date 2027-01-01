@@ -1,4 +1,5 @@
-import { useText } from "../../i18n";
+import { useText, type MessageKey } from "../../i18n";
+import { noticeValues } from "../../i18n/notices";
 import { useId, useState, type FormEvent, type ReactNode } from "react";
 import { ArrowLeft, Eye, EyeOff, TriangleAlert } from "lucide-react";
 import { JOIN_CODE_LENGTH } from "@infinitas/shared";
@@ -7,7 +8,7 @@ export const eventFieldLabelClass = "grid min-w-0 gap-2 text-sm font-bold text-g
 export const eventInputClass = "min-h-11 w-full min-w-0 rounded-lg border border-white/10 bg-[#1a1a1e] px-3 py-2 text-sm font-medium text-white outline-hidden [color-scheme:dark] placeholder:text-gray-500 focus:border-cyan-400 disabled:opacity-50";
 
 export interface EventFormError {
-  message: string;
+  messageKey: MessageKey;
   detail?: string;
 }
 
@@ -94,8 +95,10 @@ export function EventJoinCodeField({ value, onChange, hint, optional = false, di
   );
 }
 
-export function EventFormNotice({ message, detail, urgent = false }: EventFormError & { urgent?: boolean }) {
+export function EventFormNotice(props: (EventFormError | { message: string; detail?: string }) & { urgent?: boolean }) {
   const t = useText();
+  const { detail, urgent = false } = props;
+  const message = "messageKey" in props ? t(props.messageKey, noticeValues(t)) : props.message;
   return (
     <div className="flex min-w-0 items-start gap-3 rounded-xl border border-amber-400/25 bg-amber-400/10 p-3 text-sm leading-relaxed text-amber-100">
       <TriangleAlert size={17} aria-hidden="true" className="mt-0.5 shrink-0 text-amber-300" />

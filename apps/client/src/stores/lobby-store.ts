@@ -1,17 +1,12 @@
 import type { LobbyRoomSummary } from "@infinitas/shared";
-import { listLobby, WorkerApiError } from "../services/worker-api-client";
+import { listLobby } from "../services/worker-api-client";
+import type { MessageKey } from "../i18n";
+import { httpFailure } from "../i18n/notices";
 import { createExternalStore, useExternalStore } from "./create-store";
 
 export interface LobbyRequestError {
-  message: string;
+  messageKey: MessageKey;
   detail?: string;
-}
-
-export function lobbyRequestError(message: string, error: unknown): LobbyRequestError {
-  if (error instanceof WorkerApiError && error.status > 0) {
-    return { message, detail: error.code ? `HTTP ${error.status} / ${error.code}` : `HTTP ${error.status}` };
-  }
-  return { message };
 }
 
 export interface LobbyStoreState {
@@ -69,7 +64,7 @@ export const lobbyStore = {
       internalStore.setState((state) => ({
         ...state,
         loading: false,
-        error: lobbyRequestError("ロビー一覧を取得できませんでした。時間をおいて再読み込みしてください。", error),
+        error: httpFailure(error, "lobby.unavailable"),
       }));
     }
   },

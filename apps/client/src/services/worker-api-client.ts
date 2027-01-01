@@ -140,7 +140,7 @@ export interface FeedbackResponse {
 }
 
 interface ApiErrorBody {
-  error?: {
+  error?: string | {
     code?: string;
     message?: string;
   };
@@ -155,6 +155,13 @@ export class WorkerApiError extends Error {
     super(message);
     this.name = "WorkerApiError";
   }
+}
+
+export function httpErrorDetails(error: unknown): string {
+  if (error instanceof WorkerApiError) {
+    return [error.status > 0 ? `HTTP ${error.status}` : "", error.code, error.message].filter(Boolean).join("\n");
+  }
+  return error instanceof Error ? error.message : typeof error === "string" ? error : "";
 }
 
 function normalizeBaseUrl(baseUrl: string): string {
@@ -189,11 +196,13 @@ async function requestJson<TResponse>(path: string, init?: RequestInit): Promise
 
     try {
       const errorBody = (await response.json()) as ApiErrorBody;
-      if (typeof errorBody.error?.message === "string") {
-        message = errorBody.error.message;
-      }
-      if (typeof errorBody.error?.code === "string") {
-        code = errorBody.error.code;
+      const responseError = errorBody?.error;
+      if (typeof responseError === "string") {
+        message = responseError;
+        if (/^[A-Z][A-Z_]+$/.test(responseError)) code = responseError;
+      } else {
+        if (typeof responseError?.message === "string") message = responseError.message;
+        if (typeof responseError?.code === "string") code = responseError.code;
       }
     } catch {
       // no-op: keep generic error

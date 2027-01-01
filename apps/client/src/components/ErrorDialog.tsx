@@ -1,4 +1,5 @@
-import { translate, useText } from "../i18n";
+import { useText } from "../i18n";
+import { noticeValues } from "../i18n/notices";
 import type { RoomDialogState } from "../stores/room-store";
 import { useLocalResultArchiveStore } from "../services/result-archive";
 import { formatDateTime } from "../utils/format";
@@ -13,11 +14,11 @@ interface ErrorDialogProps {
 }
 
 const ARCHIVE_STATUS_LABELS = {
-  IDLE: translate("error.notSaved"),
-  SAVING: translate("error.saving"),
-  READY: translate("error.saved"),
-  ERROR: translate("error.saveFailed"),
-};
+  IDLE: "error.notSaved",
+  SAVING: "error.saving",
+  READY: "error.saved",
+  ERROR: "error.saveFailed",
+} as const;
 
 export function ErrorDialog({ dialog, onClose, onRetryReconnect, onReturnToLobby, onRecreateRoom }: ErrorDialogProps) {
   const t = useText();
@@ -85,7 +86,10 @@ export function ErrorDialog({ dialog, onClose, onRetryReconnect, onReturnToLobby
     dialog.code === "ROOM_EXPIRED" &&
     typeof onRecreateRoom === "function" &&
     typeof onReturnToLobby === "function";
-  const returnToLobbyAfterRecreateFailure = dialog.code === "RECREATE_FAILED" && onReturnToLobby;
+  const returnToLobby = dialog.descriptionKey === "roomNotice.ROOM_EXPIRED" ||
+    dialog.descriptionKey === "roomNotice.ROOM_NOT_FOUND" || dialog.code === "ROOM_FULL" || dialog.code === "RECREATE_FAILED"
+    ? onReturnToLobby
+    : undefined;
 
   return (
     <div
@@ -98,7 +102,7 @@ export function ErrorDialog({ dialog, onClose, onRetryReconnect, onReturnToLobby
         aria-modal="true"
         aria-labelledby="error-dialog-title"
       >
-        <div className="p-8 text-center">
+        <div className="p-6 text-center">
           <div className={`mb-6 inline-flex rounded-full border p-4 ${variant.iconClass}`}>
             <variant.Icon size={40} strokeWidth={2.5} />
           </div>
@@ -106,9 +110,11 @@ export function ErrorDialog({ dialog, onClose, onRetryReconnect, onReturnToLobby
             {headingLabel}
           </p>
           <h2 id="error-dialog-title" className="text-2xl font-black tracking-tight text-white">
-            {dialog.title}
+            {t(dialog.titleKey)}
           </h2>
-          <p className="mt-3 px-4 text-sm leading-relaxed text-gray-400">{dialog.description}</p>
+          <p className="mt-3 px-2 text-sm leading-relaxed text-gray-400">
+            {t(dialog.descriptionKey, { ...noticeValues(t), ...dialog.values })}
+          </p>
         </div>
 
         {showArchive ? (
@@ -116,7 +122,7 @@ export function ErrorDialog({ dialog, onClose, onRetryReconnect, onReturnToLobby
             <span className="block text-[10px] font-black uppercase tracking-[0.28em] text-amber-400">
               {t("error.records")}
             </span>
-            <strong className="mt-2 block text-sm font-black text-white">{ARCHIVE_STATUS_LABELS[archiveStatus]}</strong>
+            <strong className="mt-2 block text-sm font-black text-white">{t(ARCHIVE_STATUS_LABELS[archiveStatus])}</strong>
             <span className="mt-2 block text-xs text-gray-400">
               {archiveStorage === "NONE"
                 ? t("error.noRecords")
@@ -165,10 +171,10 @@ export function ErrorDialog({ dialog, onClose, onRetryReconnect, onReturnToLobby
           <div className="px-8 pb-8">
             <button
               type="button"
-              onClick={returnToLobbyAfterRecreateFailure || onClose}
+              onClick={returnToLobby ?? onClose}
               className={`w-full rounded-2xl py-4 text-xs font-black uppercase tracking-widest transition-all ${variant.buttonClass}`}
             >
-              {returnToLobbyAfterRecreateFailure ? t("match.backToRoomList") : "OK"}
+              {returnToLobby ? t("match.backToRoomList") : t("common.close")}
             </button>
           </div>
         )}
@@ -183,11 +189,11 @@ export function ErrorDialog({ dialog, onClose, onRetryReconnect, onReturnToLobby
               <summary className="cursor-pointer">{t("glossary.technicalDetails")}</summary>
               {dialog.code ? <p className="mt-2 wrap-break-word">{t("error.errorCode")} {dialog.code}</p> : null}
               {dialog.technicalDetail ? (
-                <p className="mt-2 whitespace-pre-wrap wrap-break-word text-left">{dialog.technicalDetail}</p>
+                <p className="mt-2 whitespace-pre-wrap wrap-break-word text-left font-mono!">{dialog.technicalDetail}</p>
               ) : null}
               {showArchive && archiveStorage !== "NONE" ? <p className="mt-2">{t("error.format")} {archiveFormat}</p> : null}
               {showArchive && archiveLocation ? (
-                <code className="mt-2 block break-all text-left">{t("error.path")} {archiveLocation}</code>
+                <code className="mt-2 block break-all text-left font-mono!">{t("error.path")} {archiveLocation}</code>
               ) : null}
             </details>
           ) : null}

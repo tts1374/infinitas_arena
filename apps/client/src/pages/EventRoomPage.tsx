@@ -224,9 +224,10 @@ export function EventRoomPage({ onReturnToEntry, onOpenObsSettings }: { onReturn
   }, [deadline]);
 
   const leaveRoom = () => { eventRoomStore.disconnect(); onReturnToEntry(); };
-  const error = state.errorMessage ? describeEventRoomError(state.errorCode, state.errorMessage)
-    : state.connectionStatus === "DISCONNECTED" ? describeEventRoomError("RECONNECTING", state.connectionDetail) : null;
-  const dismissError = state.errorMessage ? eventRoomStore.clearError : undefined;
+  const hasError = state.errorMessage !== null || Boolean(state.errorCode);
+  const error = hasError ? describeEventRoomError(state.errorCode, state.errorMessage ?? "", t)
+    : state.connectionStatus === "DISCONNECTED" ? describeEventRoomError("RECONNECTING", state.connectionDetail, t) : null;
+  const dismissError = hasError ? eventRoomStore.clearError : undefined;
   if (!snapshot) {
     return (
       <div id="visual-capture-root" className="event-room-shell flex h-full min-w-0 flex-col items-start gap-4 p-4 text-white sm:p-6">

@@ -64,6 +64,7 @@ export interface RoomArenaControlledState {
     isReady: boolean;
     roomStatus: 'WAITING' | 'SELECTING' | 'PLAYING' | 'RESULT' | 'CLOSED';
     closeReason: string;
+    ratingNotice?: string;
     resultTimer: number;
     roundCount: number;
     totalRounds?: number;
@@ -129,6 +130,7 @@ export default function RoomArena({
     isReady,
     roomStatus,
     closeReason,
+    ratingNotice,
     resultTimer,
     roundCount,
     totalRounds,
@@ -399,6 +401,7 @@ export default function RoomArena({
                                     <span className={`${getDifficultyBadgeClass(resultSongDifficulty)} rounded-full px-4 py-1.5 text-xs tracking-[0.2em]`}>{getDifficultyBadgeLabel(resultSongDifficulty)}</span>
                                     <span className="text-cyan-500">Lv{resultSongLevel}</span>
                                 </div>
+                                {ratingNotice ? <p className="mt-3 text-sm text-gray-300">{ratingNotice}</p> : null}
                             </div>
                             <div className="flex shrink-0 flex-col items-end">
                                 <div className="flex items-center gap-4 mb-4">
@@ -467,6 +470,7 @@ export default function RoomArena({
                                     <span className="text-xl font-bold text-gray-500 tracking-[0.3em] uppercase">{closeReason}</span>
                                 </div>
                                 <h2 className="text-6xl font-black italic tracking-tighter text-white uppercase mt-2">{t("match.finalized")}</h2>
+                                {ratingNotice ? <p className="text-sm text-gray-300">{ratingNotice}</p> : null}
                             </div>
                             <div className="flex flex-col items-end">
                                 <div className="bg-white/5 p-8 rounded-3xl border border-white/10 flex items-center gap-8 backdrop-blur-xl">

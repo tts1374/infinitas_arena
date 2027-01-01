@@ -87,13 +87,13 @@ test("join recommends updating the app for an incompatible snapshot and keeps di
     identityReady: true,
     available: true,
     busy: false,
-    error: { message: "開催に接続できませんでした。", detail: "開催の対応バージョンが一致しません。" },
+    error: { messageKey: "eventNotice.PROTOCOL_MISMATCH", detail: "PROTOCOL_MISMATCH\nUnsupported event snapshot." },
     onJoin: () => undefined,
     onBack: () => undefined,
   } satisfies Parameters<typeof EventJoinPage>[0];
   const markup = renderToStaticMarkup(<EventJoinPage {...props} />);
   assert.match(markup, /アプリを最新版に更新してから、開催へ接続し直してください/);
   assert.doesNotMatch(markup, /開催に接続できませんでした/);
-  assert.match(markup, /<details[^>]*>.*開催の対応バージョンが一致しません。.*<\/details>/);
+  assert.match(markup, /<details[^>]*>[\s\S]*Unsupported event snapshot\.[\s\S]*<\/details>/);
   assert.doesNotMatch(markup, /<details[^>]*\sopen/);
 });

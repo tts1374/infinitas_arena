@@ -21,7 +21,8 @@ import { createPortal } from "react-dom";
 import { isLocalSongUnlockUnset, summarizeSongPacks } from "../features/room/song-unlock-summary";
 import { useSongPackCatalog } from "../services/song-pack-catalog";
 import { createRoom } from "../services/worker-api-client";
-import { lobbyRequestError, lobbyStore, useLobbyStore, type LobbyRequestError } from "../stores/lobby-store";
+import { lobbyStore, useLobbyStore, type LobbyRequestError } from "../stores/lobby-store";
+import { httpFailure } from "../i18n/notices";
 import { roomStore } from "../stores/room-store";
 import { isRoomEntryReady, useSettingsStore } from "../stores/settings-store";
 
@@ -113,7 +114,7 @@ function LobbyErrorNotice({ error }: { error: LobbyRequestError }) {
   const t = useText();
   return (
     <div className="min-w-0">
-      <p role="alert">{error.message}</p>
+      <p role="alert">{t(error.messageKey)}</p>
       {error.detail ? (
         <details className="mt-1 text-xs font-medium">
           <summary className="cursor-pointer">{t("glossary.technicalDetails")}</summary>
@@ -508,7 +509,7 @@ export function LobbyPage({
       {lobbyError ? (
         <div className="mb-6 flex items-center gap-3 rounded-xl border border-red-500/20 bg-red-500/10 px-4 py-3 text-sm font-bold text-red-300">
           <AlertCircle size={16} />
-          <LobbyErrorNotice error={{ ...lobbyError, message: t("lobby.unavailable") }} />
+          <LobbyErrorNotice error={lobbyError} />
         </div>
       ) : null}
 
@@ -981,7 +982,7 @@ export function LobbyPage({
                       return;
                     }
                     if (!roomEntryReady) {
-                      setCreateError({ message: roomEntryRequiredMessage });
+                      setCreateError({ messageKey: "lobby.setupNeeded" });
                       return;
                     }
                     const validationErrors = collectCreateRoomValidationErrors();
@@ -1008,7 +1009,7 @@ export function LobbyPage({
                         );
                       })
                       .catch((error) => {
-                        setCreateError(lobbyRequestError(t("lobby.createFailed"), error));
+                        setCreateError(httpFailure(error, "lobby.createFailed"));
                       })
                       .finally(() => {
                         createRoomInFlightRef.current = false;

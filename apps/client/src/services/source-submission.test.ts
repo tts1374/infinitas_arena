@@ -7,6 +7,8 @@ import { settingsStore } from "../stores/settings-store";
 import { getVisualScenario } from "../dev/visual-scenarios";
 import { submitSkipReason } from "./source-submission";
 import { observationMatchesExpected } from "./source-observation";
+import { translate } from "../i18n";
+import { noticeValues } from "../i18n/notices";
 
 const expected = { play_style: "SP", difficulty: "ANOTHER", title_search_key: "Song", chart_id: 42 } satisfies ExpectedKey;
 const observed = { timestamp: "20260907-120000", playStyle: "SP", difficulty: "ANOTHER", title: "Song", titleSearchKey: "Song", chartId: 42, score: 2000, misscount: 10 } satisfies ParsedSourceObservationPayload;
@@ -45,8 +47,8 @@ test("normal SOURCE_UNAVAILABLE points to SKIP and preserves the active round an
     assert.equal(roomStore.getState().snapshot?.room_state, "PLAYING");
     const dialog = roomStore.getState().errorDialog;
     assert.equal(dialog?.code, "SOURCE_UNAVAILABLE");
-    assert.equal(dialog?.title, "連携ツールを利用できません");
-    assert.match(dialog.description, /対戦画面の「SKIP」ボタンでこのラウンドをスキップしてください/);
+    assert.equal(translate(dialog.titleKey), "連携ツールを利用できません");
+    assert.match(translate(dialog.descriptionKey, noticeValues(translate)), /対戦画面の「SKIP」ボタンでこのラウンドをスキップしてください/);
     assert.equal(dialog.technicalDetail, "入力ファイルを読み取れません");
     assert.equal(dialog.blocking, true);
     assert.equal(submitSkipReason("TECH", "source unavailable").ok, true);
@@ -77,8 +79,8 @@ test("server INVALID_STATE keeps Japanese guidance and the troubleshooting detai
 
     assert.deepEqual(roomStore.getState().errorDialog, {
       code: "INVALID_STATE",
-      title: "現在の対戦状況では操作できません",
-      description: "ルームの進行状況を確認してください。",
+      titleKey: "notice.invalidStateTitle",
+      descriptionKey: "roomNotice.INVALID_STATE",
       blocking: false,
       technicalDetail: "START_MATCH is only allowed in the lobby.",
     });
