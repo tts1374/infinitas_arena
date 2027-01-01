@@ -1,20 +1,25 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { OverlaySettings } from "../features/overlay/OverlayControls";
 import { GamepadSettings } from "../features/gamepad/GamepadSettings";
+import { isLocalSongUnlockUnset, summarizeSongPacks } from "../features/room/song-unlock-summary";
+import { InitialSettingsGuide } from "../features/settings/InitialSettingsGuide";
+import {
+  SettingsBadge,
+  SettingsCategoryPanel,
+  SettingsNavigation,
+  settingsCategories,
+  type SettingsCategory,
+} from "../features/settings/SettingsNavigation";
 import {
   AlertTriangle,
-  ChevronDown,
-  ChevronLeft,
   Database,
   MessageSquare,
   Save,
-  Package,
   CheckSquare,
   CheckCircle2,
   Square,
   Check,
   Loader2,
-  Settings as SettingsIcon,
   User,
   Volume2,
   VolumeX,
@@ -80,7 +85,6 @@ interface FeedbackDraft {
 }
 
 type SaveStatus = "idle" | "saving" | "saved" | "save_error" | "validation_error";
-type SettingsSectionKey = "basic" | "advanced" | "other";
 
 interface SettingsProblem {
   text: string;
@@ -112,16 +116,6 @@ function saveValidSettings() {
     settingsStore.setStatusMessage(null);
   }
   return { displayNameError, portInvalid, result };
-}
-
-interface CollapsibleSettingsSectionProps {
-  sectionKey: SettingsSectionKey;
-  title: string;
-  description: string;
-  icon: ReactNode;
-  isOpen: boolean;
-  onToggle: (sectionKey: SettingsSectionKey) => void;
-  children: ReactNode;
 }
 
 export function SettingsProblemNotice({ problem }: { problem: SettingsProblem }) {
@@ -180,47 +174,13 @@ export function SongPackErrorDialog({ error, onClose }: { error: unknown; onClos
   );
 }
 
-function CollapsibleSettingsSection({
-  sectionKey,
-  title,
-  description,
-  icon,
-  isOpen,
-  onToggle,
-  children,
-}: CollapsibleSettingsSectionProps) {
-  const contentId = `settings-section-${sectionKey}`;
-  return (
-    <section className="overflow-hidden rounded-2xl border border-white/10 bg-[#1b1b1f]">
-      <button
-        type="button"
-        onClick={() => {
-          onToggle(sectionKey);
-        }}
-        aria-expanded={isOpen}
-        aria-controls={contentId}
-        className="flex w-full items-center justify-between gap-4 px-6 py-5 text-left transition-colors hover:bg-white/[0.02]"
-      >
-        <div className="flex min-w-0 items-center gap-3">
-          <span className="text-cyan-400">{icon}</span>
-          <div className="min-w-0">
-            <h2 className="text-sm font-black uppercase tracking-widest text-gray-200">{title}</h2>
-            <p className="mt-1 text-xs font-semibold text-gray-500">{description}</p>
-          </div>
-        </div>
-        <ChevronDown
-          size={18}
-          className={`shrink-0 text-gray-400 transition-transform ${isOpen ? "rotate-180 text-cyan-300" : ""}`}
-        />
-      </button>
-      {isOpen ? (
-        <div id={contentId} className="border-t border-white/10 px-6 py-8">
-          {children}
-        </div>
-      ) : null}
-    </section>
-  );
-}
+const categoryDescriptions: Record<SettingsCategory, string> = {
+  basic: "対戦画面やロビーに表示されるプレイヤー情報を設定します。",
+  songs: "所持している楽曲パックと解禁状況を設定します。",
+  tools: "打鍵カウンタv3 の接続を確認し、ゲームパッドや OBS を設定できます。",
+  advanced: "音声通知や試合履歴を管理します。",
+  other: "不具合の報告や改善要望を送信できます。",
+};
 
 export function SettingsPage({ roomJoined, focusSongUnlocks = false, focusObsOverlay = false, onNavigateToLobby }: SettingsPageProps) {
   const draft = useSettingsStore((state) => state.draft);
@@ -248,6 +208,7 @@ export function SettingsPage({ roomJoined, focusSongUnlocks = false, focusObsOve
   const isSongPackLoading = packCatalog.status === "loading";
   const [dismissedPackFailure, setDismissedPackFailure] = useState<typeof packCatalog | null>(null);
   const songUnlockHeadingRef = useRef<HTMLHeadingElement>(null);
+  const contentPaneRef = useRef<HTMLDivElement>(null);
   const [isResettingMatchHistory, setIsResettingMatchHistory] = useState(false);
   const [matchHistoryReset, setMatchHistoryReset] = useState<"success" | SettingsProblem | null>(null);
 
@@ -273,11 +234,19 @@ export function SettingsPage({ roomJoined, focusSongUnlocks = false, focusObsOve
           : saveStatus === "validation_error"
             ? "border-amber-500/40 bg-amber-500/10 text-amber-300"
             : "border-white/15 bg-black/35 text-gray-400";
-  const [openSections, setOpenSections] = useState<Record<SettingsSectionKey, boolean>>({
-    basic: true,
-    advanced: false,
-    other: false,
-  });
+  const requestedCategory = focusObsOverlay ? "tools" : focusSongUnlocks ? "songs" : null;
+  const [category, setCategory] = useState<SettingsCategory>(requestedCategory ?? "basic");
+  const [focusedCategory, setFocusedCategory] = useState<SettingsCategory | null>(requestedCategory);
+  const { label: categoryLabel, icon: CategoryIcon } = settingsCategories[category];
+  const nameNeeded = validateDisplayName(saved.displayName) !== null;
+  const songsUnset = isLocalSongUnlockUnset(saved);
+  const toolsNeedCheck = !isValidPortNumber(saved.dakenCounterV3Port) || connectionState !== "RUNNING";
+  const { count: packCount, total: packTotal } = summarizeSongPacks(
+    saved.ownedPackIds,
+    packCatalog.status === "ready" ? packCatalog.packs : null,
+  );
+  const packCountLabel = packTotal === null ? String(packCount) : `${packCount}/${packTotal}`;
+  const inputWarning = { label: "入力を確認", tone: "warning" } as const;
 
   const togglePack = (packId: number) => {
     const currentOwnedPackIds = settingsStore.getState().draft.ownedPackIds;
@@ -287,13 +256,6 @@ export function SettingsPage({ roomJoined, focusSongUnlocks = false, focusObsOve
     updateSongSettings("ownedPackIds", nextOwnedPackIds);
   };
 
-  const toggleSection = (sectionKey: SettingsSectionKey) => {
-    setOpenSections((current) => ({
-      ...current,
-      [sectionKey]: !current[sectionKey],
-    }));
-  };
-  
   useEffect(() => {
     settingsStore.restoreDraftFromSaved();
     setDisplayNameError(null);
@@ -302,21 +264,24 @@ export function SettingsPage({ roomJoined, focusSongUnlocks = false, focusObsOve
 
   useEffect(() => {
     return () => {
-      flushPendingAutosave();
+      flushPendingAutosave(false);
       clearAutosaveSavedTimer();
     };
   }, []);
 
-  useEffect(() => {
-    if (focusSongUnlocks) {
+  useLayoutEffect(() => {
+    if (requestedCategory !== null) {
+      selectCategory(requestedCategory);
+    }
+    setFocusedCategory(requestedCategory);
+  }, [requestedCategory]);
+
+  useLayoutEffect(() => {
+    if (category === "songs" && focusedCategory === "songs") {
       songUnlockHeadingRef.current?.scrollIntoView({ block: "start" });
       songUnlockHeadingRef.current?.focus({ preventScroll: true });
     }
-  }, [focusSongUnlocks]);
-
-  useEffect(() => {
-    if (focusObsOverlay) setOpenSections(current => current.basic ? current : { ...current, basic: true });
-  }, [focusObsOverlay]);
+  }, [category, focusedCategory]);
 
   useEffect(() => {
     return () => {
@@ -372,10 +337,20 @@ export function SettingsPage({ roomJoined, focusSongUnlocks = false, focusObsOve
     return true;
   }
 
-  function flushPendingAutosave(): void {
+  function flushPendingAutosave(showStatus = true): void {
     if (clearAutosaveDebounceTimer()) {
-      saveValidSettings();
+      if (showStatus) performAutosave();
+      else saveValidSettings();
     }
+  }
+
+  function selectCategory(nextCategory: SettingsCategory): void {
+    if (category === nextCategory) return;
+    flushPendingAutosave();
+    stopVolumePreviewAudio();
+    if (contentPaneRef.current) contentPaneRef.current.scrollTop = 0;
+    setCategory(nextCategory);
+    setFocusedCategory(null);
   }
 
   function clearAutosaveSavedTimer(): void {
@@ -485,450 +460,469 @@ export function SettingsPage({ roomJoined, focusSongUnlocks = false, focusObsOve
   }
 
   return (
-    <main className="mx-auto flex w-full max-w-6xl flex-col gap-12">
-      <header className="mb-2">
-        <button
-          type="button"
-          onClick={() => {
-            flushPendingAutosave();
-            onNavigateToLobby();
-          }}
-          className="group mb-4 flex items-center gap-2 text-sm font-bold text-gray-500 transition-colors hover:text-white"
-        >
-          <ChevronLeft size={18} className="transition-transform group-hover:-translate-x-1" />
-          戻る
-        </button>
-        <h1 className="flex items-center gap-3 text-4xl font-black italic uppercase tracking-tighter text-white">
-          <SettingsIcon className="h-8 w-8 text-cyan-500" />
-          System Settings
-        </h1>
-          {/* 自動保存ステータスインジケーター */}
-          <div className="pointer-events-none fixed right-6 top-6 z-50" aria-live="polite" aria-atomic="true">
-            <div
-              className={`inline-flex items-center gap-2 rounded-full border px-4 py-2 text-xs font-bold backdrop-blur-md transition-colors ${saveStatusToneClass}`}
-            >
-              {saveStatus === "saving" ? (
-                <Loader2 size={15} className="animate-spin" />
-              ) : saveStatus === "saved" ? (
-                <CheckCircle2 size={15} />
-              ) : saveStatus === "save_error" || saveStatus === "validation_error" ? (
-                <AlertTriangle size={15} />
-              ) : (
-                <Save size={15} />
-              )}
-              {saveStatusLabel !== null ? <span>{saveStatusLabel}</span> : null}
-            </div>
-          </div>
-      </header>
+    <div className="flex h-full min-w-0 flex-col lg:flex-row">
+      <SettingsNavigation
+        active={category}
+        status={{
+          basic: {
+            summary: "DJ NAME・プロフィール",
+            badge: displayNameError ? inputWarning : nameNeeded ? { label: "要設定", tone: "warning" } : undefined,
+          },
+          songs: {
+            summary: songsUnset ? "初期曲のみ対象" : `所持 ${packCountLabel} パック`,
+            badge: roomJoined ? { label: "ロック", tone: "warning" }
+              : songsUnset ? { label: "未設定", tone: "warning" }
+              : { label: packCountLabel, tone: "neutral" },
+          },
+          tools: {
+            summary: `パッド ${draft.gamepadEnabled ? "ON" : "OFF"} · OBS ${draft.obsOverlayEnabled ? "ON" : "OFF"}`,
+            badge: validationProblem ? inputWarning
+              : toolsNeedCheck ? { label: "要確認", tone: "warning" } : { label: "接続済", tone: "success" },
+          },
+          advanced: { summary: "音声通知・試合履歴" },
+          other: { summary: "フィードバック送信" },
+        }}
+        onSelect={selectCategory}
+        onBack={() => {
+          flushPendingAutosave(false);
+          onNavigateToLobby();
+        }}
+      />
 
-      <div className="space-y-6">
-        <CollapsibleSettingsSection
-          sectionKey="basic"
-          title="基本設定"
-          description="DJ NAME・連携ツール・ゲームパッド操作・OBS オーバーレイ"
-          icon={<User size={18} />}
-          isOpen={openSections.basic}
-          onToggle={toggleSection}
-        >
-          <div className="grid gap-8 xl:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
-            <section className="space-y-6">
-          <div className="flex items-center gap-3 border-b border-white/5 pb-4">
-            <User size={20} className="text-cyan-400" />
-            <h2 className="text-sm font-black uppercase tracking-widest text-gray-400">プレイヤー情報</h2>
-          </div>
-
-          <div className="max-w-md">
-            <label htmlFor="settings-dj-name" className="text-[10px] font-black uppercase text-gray-500">DJ NAME</label>
-            <input
-              id="settings-dj-name"
-              type="text"
-              value={draft.displayName}
-              maxLength={DJ_NAME_MAX_LENGTH}
-              onChange={(event) => {
-                const nextValue = event.currentTarget.value;
-                settingsStore.update("displayName", nextValue);
-                queueAutosave();
-                if (focusedErrorField === "display_name") {
-                  setFocusedErrorField(null);
-                }
-                setDisplayNameError(validateDisplayName(nextValue));
-              }}
-              aria-invalid={displayNameError !== null}
-              aria-describedby={displayNameError ? "settings-dj-name-hint settings-dj-name-error" : "settings-dj-name-hint"}
-              placeholder="DJNAME"
-              className={`mt-2 w-full scroll-mt-20 rounded-xl border bg-[#252526] p-4 font-bold text-white outline-hidden transition-all placeholder:text-gray-600 ${
-                displayNameError
-                  ? focusedErrorField === "display_name"
-                    ? "border-red-500 ring-2 ring-red-500/30"
-                    : "border-red-500"
-                  : "border-white/10 focus:border-cyan-500"
-              }`}
-            />
-            <p id="settings-dj-name-hint" className="mt-2 text-xs text-gray-400">
-              半角6文字以内で、英数字と . - * &amp; ! ? # $ が使えます。
-            </p>
-            {displayNameError ? (
-              <p id="settings-dj-name-error" className="mt-2 text-sm font-semibold text-red-400">{displayNameError}</p>
-            ) : null}
-          </div>
-        </section>
-
-        <section className="space-y-6">
-          <div className="flex items-center gap-3 border-b border-white/5 pb-4">
-            <Database size={20} className="text-cyan-400" />
-            <div className="flex flex-wrap items-center gap-3">
-              <h2 className="text-sm font-black uppercase tracking-widest text-gray-400">連携ツール</h2>
-              {roomJoined ? <RoomSettingsLock /> : null}
-            </div>
-          </div>
-
-          <div className="max-w-2xl space-y-4">
-            <div>
-              <h3 className="text-lg font-bold text-white">打鍵カウンタv3</h3>
-              <ol id="settings-source-hint" className="mt-2 list-decimal space-y-1 pl-5 text-sm text-gray-300">
-                <li>打鍵カウンタv3 を起動してください。</li>
-                <li>基本設定で「ローカルAPIを有効にする」をオンにしてください。</li>
-                <li>表示されたポート番号を下に入力してください。</li>
-              </ol>
-            </div>
-            <div className="max-w-md">
-              <label htmlFor="settings-source-input" className="mb-2 block text-xs font-bold text-gray-300">
-                ポート番号
-              </label>
-              <input
-                id="settings-source-input"
-                type="number"
-                inputMode="numeric"
-                min={SOURCE_PORT_MIN}
-                max={SOURCE_PORT_MAX}
-                step={1}
-                value={draft.dakenCounterV3Port}
-                disabled={roomJoined}
-                onChange={(event) => {
-                  const parsed = event.currentTarget.valueAsNumber;
-                  settingsStore.update("dakenCounterV3Port", Number.isFinite(parsed) ? parsed : 0);
-                  queueAutosave();
-                  if (focusedErrorField === "source_port") setFocusedErrorField(null);
-                  setValidationProblem(null);
-                }}
-                aria-invalid={validationProblem !== null}
-                aria-describedby={validationProblem ? "settings-source-hint settings-source-error" : "settings-source-hint"}
-                placeholder={String(DAKEN_COUNTER_V3_DEFAULT_PORT)}
-                className={`w-full scroll-mt-20 rounded-xl border bg-[#151515] px-4 py-3 text-sm font-mono text-gray-300 outline-hidden placeholder:text-gray-600 disabled:cursor-not-allowed disabled:opacity-70 ${
-                  validationProblem
-                    ? focusedErrorField === "source_port"
-                      ? "border-red-500 ring-2 ring-red-500/30"
-                      : "border-red-500"
-                    : "border-white/5 focus:border-cyan-500"
-                }`}
-              />
-            </div>
-            {validationProblem ? (
-              <div id="settings-source-error"><SettingsProblemNotice problem={validationProblem} /></div>
-            ) : null}
-            <div role="status" className="rounded-xl border border-white/10 bg-[#252526] px-4 py-3">
-              <p className={`text-sm font-bold ${connectionState === "RUNNING" ? "text-emerald-300" : connectionState === "ERROR" ? "text-amber-300" : "text-gray-200"}`}>
-                {connectionMessage.title}
-              </p>
-              {connectionMessage.help ? <p className="mt-1 text-sm text-gray-300">{connectionMessage.help}</p> : null}
-            </div>
-            <details className="rounded-lg border border-white/10 px-3 py-2 text-xs text-gray-300 [overflow-wrap:anywhere]">
-              <summary className="cursor-pointer">接続先の詳細</summary>
-              <div className="mt-2 space-y-1">
-                <p>ローカル API v1 <code>ws://127.0.0.1:{saved.dakenCounterV3Port}/api/v1</code></p>
-                <p>既定のポート番号 <code>{DAKEN_COUNTER_V3_DEFAULT_PORT}</code></p>
+      <div ref={contentPaneRef} className="custom-scrollbar min-w-0 flex-1 overflow-y-auto">
+        <div className="@container mx-auto max-w-[968px] space-y-5 px-3 py-5 sm:px-4 lg:px-6 lg:py-6">
+          <header className="flex flex-wrap items-start justify-between gap-2 border-b border-white/10 pb-4">
+            <div className="min-w-0 space-y-1">
+              <div className="flex flex-wrap items-center gap-2.5">
+                <CategoryIcon size={19} className="shrink-0 text-cyan-400" aria-hidden="true" />
+                <h2
+                  id={category === "songs" ? "settings-song-unlocks" : undefined}
+                  ref={category === "songs" ? songUnlockHeadingRef : undefined}
+                  tabIndex={category === "songs" ? -1 : undefined}
+                  className="text-xl font-black text-white"
+                >
+                  {categoryLabel}
+                </h2>
+                {category === "songs" ? (
+                  roomJoined ? <RoomSettingsLock /> : songsUnset ? <SettingsBadge label="未設定（初期曲のみ対象）" tone="warning" /> : null
+                ) : null}
               </div>
-            </details>
-          </div>
+              <p className="text-xs leading-relaxed text-gray-300">{categoryDescriptions[category]}</p>
+            </div>
+            <div className="shrink-0" aria-live="polite" aria-atomic="true">
+              <div className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-bold ${saveStatusToneClass}`}>
+                {saveStatus === "saving" ? (
+                  <Loader2 size={14} className="animate-spin" aria-hidden="true" />
+                ) : saveStatus === "saved" ? (
+                  <CheckCircle2 size={14} aria-hidden="true" />
+                ) : saveStatus === "save_error" || saveStatus === "validation_error" ? (
+                  <AlertTriangle size={14} aria-hidden="true" />
+                ) : (
+                  <Save size={14} aria-hidden="true" />
+                )}
+                {saveStatusLabel ?? "自動保存"}
+              </div>
+            </div>
+          </header>
 
-            <GamepadSettings settings={draft} onChange={update => {
-              settingsStore.updateGamepad(update);
-              performAutosave();
-            }} />
-            <OverlaySettings
-              enabled={draft.obsOverlayEnabled === true}
-              layout={draft.obsOverlayLayout ?? "panel"}
-              focus={focusObsOverlay}
-              onEnabled={enabled => {
-                settingsStore.update("obsOverlayEnabled", enabled);
-                performAutosave();
-              }}
-              onLayout={layout => {
-                settingsStore.update("obsOverlayLayout", layout);
-                performAutosave();
+          <SettingsCategoryPanel category="basic" active={category}>
+            <InitialSettingsGuide
+              nameNeeded={nameNeeded}
+              toolsNeedCheck={toolsNeedCheck}
+              songsUnset={songsUnset}
+              onOpenTools={() => {
+                selectCategory("tools");
+                document.getElementById("settings-tab-tools")?.focus();
               }}
             />
-            </section>
-          </div>
-        </CollapsibleSettingsSection>
-
-        <section aria-labelledby="settings-song-unlocks" className="rounded-2xl border border-white/10 bg-[#1b1b1f]">
-          <div className="flex flex-wrap items-center gap-3 border-b border-white/10 px-6 py-5">
-            <Package size={18} className="shrink-0 text-cyan-400" />
-            <h2 id="settings-song-unlocks" ref={songUnlockHeadingRef} tabIndex={-1} className="scroll-mt-14 text-sm font-black tracking-widest text-gray-200">楽曲パック・解禁曲</h2>
-            {roomJoined ? <RoomSettingsLock /> : null}
-          </div>
-
-          <div className="space-y-6 px-6 py-8">
-            <div className="grid gap-4 border-b border-white/5 pb-6 md:grid-cols-3">
-              <button
-                type="button"
-                disabled={roomJoined}
-                onClick={() => toggleUnlockSetting("bitUnlockEnabled")}
-                className={`flex items-center justify-between rounded-xl border p-4 transition-all ${
-                  draft.bitUnlockEnabled
-                    ? "border-cyan-500 bg-cyan-500/10 text-cyan-400 shadow-[0_0_15px_rgba(6,182,212,0.15)]"
-                    : "border-white/5 bg-[#1e1e1e] text-gray-400 hover:border-white/20"
-                } ${roomJoined ? "cursor-not-allowed opacity-70" : ""}`}
-              >
-                <span className="font-bold">BIT解禁曲</span>
-                {draft.bitUnlockEnabled ? <CheckSquare size={20} /> : <Square size={20} />}
-              </button>
-              <button
-                type="button"
-                disabled={roomJoined}
-                onClick={() => toggleUnlockSetting("djpUnlockEnabled")}
-                className={`flex items-center justify-between rounded-xl border p-4 transition-all ${
-                  draft.djpUnlockEnabled
-                    ? "border-cyan-500 bg-cyan-500/10 text-cyan-400 shadow-[0_0_15px_rgba(6,182,212,0.15)]"
-                    : "border-white/5 bg-[#1e1e1e] text-gray-400 hover:border-white/20"
-                } ${roomJoined ? "cursor-not-allowed opacity-70" : ""}`}
-              >
-                <span className="font-bold">DJP解禁曲</span>
-                {draft.djpUnlockEnabled ? <CheckSquare size={20} /> : <Square size={20} />}
-              </button>
-              <button
-                type="button"
-                disabled={roomJoined}
-                onClick={() => toggleUnlockSetting("allowLeggendaria")}
-                className={`flex items-center justify-between rounded-xl border p-4 transition-all ${
-                  draft.allowLeggendaria
-                    ? "border-cyan-500 bg-cyan-500/10 text-cyan-400 shadow-[0_0_15px_rgba(6,182,212,0.15)]"
-                    : "border-white/5 bg-[#1e1e1e] text-gray-400 hover:border-white/20"
-                } ${roomJoined ? "cursor-not-allowed opacity-70" : ""}`}
-              >
-                <span className="font-bold">LEGGENDARIA譜面</span>
-                {draft.allowLeggendaria ? <CheckSquare size={20} /> : <Square size={20} />}
-              </button>
-            </div>
-
-            <div className="space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <h3 className="text-xs font-bold text-gray-300">所持パック</h3>
-                <div className="flex flex-wrap gap-x-4 gap-y-2">
-                  <button
-                    type="button"
-                    disabled={roomJoined || songPacks.length === 0}
-                    onClick={() => {
-                      const allPackIds = Array.from(new Set(songPacks.map((pack) => pack.inf_pack_id))).sort(
-                        (left, right) => left - right,
-                      );
-                      updateSongSettings("ownedPackIds", allPackIds);
-                    }}
-                    className="text-xs font-bold text-cyan-400 hover:underline disabled:cursor-not-allowed disabled:text-gray-600 disabled:no-underline"
-                  >
-                    すべて選択
-                  </button>
-                  <button
-                    type="button"
-                    disabled={roomJoined || draft.ownedPackIds.length === 0}
-                    onClick={() => updateSongSettings("ownedPackIds", [])}
-                    className="text-xs font-bold text-gray-500 hover:underline disabled:cursor-not-allowed disabled:text-gray-600 disabled:no-underline"
-                  >
-                    すべて解除
-                  </button>
-                </div>
+            <section className="space-y-4 rounded-2xl border border-white/10 bg-[#1b1b1f] p-4 sm:p-5">
+              <div className="flex flex-wrap items-center gap-2.5 border-b border-white/10 pb-3">
+                <User size={18} className="text-cyan-400" aria-hidden="true" />
+                <h3 className="text-sm font-bold text-white">プレイヤー情報</h3>
+                <span className="rounded-full border border-cyan-400/30 bg-cyan-400/10 px-2 py-0.5 text-[10px] font-bold text-cyan-200">対戦に必須</span>
               </div>
 
-              {isSongPackLoading ? (
-                <p className="text-xs font-semibold text-cyan-300">楽曲パック一覧を取得中…</p>
-              ) : null}
-
-              <div className="grid max-h-96 grid-cols-1 gap-2 overflow-y-auto pr-2 custom-scrollbar lg:grid-cols-2">
-                {songPacks.map((pack) => {
-                  const isOwned = draft.ownedPackIds.includes(pack.inf_pack_id);
-                  return (
-                    <button
-                      key={pack.inf_pack_id}
-                      type="button"
-                      disabled={roomJoined}
-                      onClick={() => {
-                        togglePack(pack.inf_pack_id);
-                      }}
-                      className={`flex items-center gap-3 rounded-lg border p-3 text-left transition-all ${
-                        isOwned
-                          ? "border-cyan-500/50 bg-cyan-500/10 text-white"
-                          : "border-white/5 bg-[#1e1e1e] text-gray-400 hover:border-white/20"
-                      } ${roomJoined ? "cursor-not-allowed opacity-70" : ""}`}
-                    >
-                      <div
-                        className={`h-5 w-5 shrink-0 rounded-sm border flex items-center justify-center transition-colors ${
-                          isOwned
-                            ? "border-cyan-500 bg-cyan-500 text-black"
-                            : "border-white/20 bg-black/50"
-                        }`}
-                      >
-                        {isOwned ? <Check size={14} strokeWidth={4} /> : null}
-                      </div>
-                      <span className="truncate text-sm font-bold leading-relaxed">{pack.pack_name}</span>
-                    </button>
-                  );
-                })}
-              </div>
-              {!isSongPackLoading && songPacks.length === 0 ? (
-                <p className="text-xs font-semibold text-gray-500">楽曲パック一覧を取得できませんでした。</p>
-              ) : null}
-            </div>
-          </div>
-        </section>
-
-        <CollapsibleSettingsSection
-          sectionKey="advanced"
-          title="詳細設定"
-          description="音声通知・試合履歴"
-          icon={<SettingsIcon size={18} />}
-          isOpen={openSections.advanced}
-          onToggle={toggleSection}
-        >
-          <div className="space-y-12">
-        <section className="space-y-6">
-          <div className="flex items-center gap-3 border-b border-white/5 pb-4">
-            <Volume2 size={20} className="text-cyan-400" />
-            <h2 className="text-sm font-black uppercase tracking-widest text-gray-400">音声通知</h2>
-          </div>
-
-          <div className="max-w-md space-y-6 rounded-2xl border border-white/5 bg-[#252526] p-8">
-            <div className="flex items-end justify-between gap-4">
-              <div className="space-y-1">
-                <label htmlFor="settings-voice-volume" className="text-xs font-bold text-gray-400">音量</label>
-                <div className="text-3xl font-black italic text-white">
-                  {draft.voiceMuted ? "MUTE" : draft.voiceVolume}
-                </div>
-              </div>
-              <button
-                type="button"
-                aria-label={draft.voiceMuted ? "消音を解除" : "消音"}
-                onClick={() => {
-                  settingsStore.updateVoiceMuted(!settingsStore.getState().draft.voiceMuted);
-                  queueAutosave();
-                }}
-                className={`rounded-xl p-3 transition-all ${
-                  draft.voiceMuted
-                    ? "border border-red-500/30 bg-red-500/20 text-red-400"
-                    : "bg-white/5 text-gray-400 hover:text-white"
-                }`}
-              >
-                {draft.voiceMuted ? <VolumeX size={24} /> : <Volume2 size={24} />}
-              </button>
-            </div>
-
-            <input
-              id="settings-voice-volume"
-              type="range"
-              min="0"
-              max="100"
-              value={draft.voiceVolume}
-              disabled={draft.voiceMuted}
-              onChange={(event) => {
-                settingsStore.updateVoiceVolume(Number(event.currentTarget.value));
-                queueAutosave();
-              }}
-              onPointerUp={playVolumePreviewOnRelease}
-              className="h-1.5 w-full cursor-pointer appearance-none rounded-lg bg-[#1e1e1e] accent-cyan-500 disabled:cursor-not-allowed"
-            />
-
-            <div className="flex justify-between text-[10px] font-black uppercase tracking-tighter text-gray-600">
-              <span>最小</span>
-              <span>最大</span>
-            </div>
-
-            <button
-              type="button"
-              onClick={() => {
-                settingsStore.update("enablePresentationSe", !settingsStore.getState().draft.enablePresentationSe);
-                queueAutosave();
-              }}
-              className={`flex w-full items-center justify-between rounded-xl border p-4 text-left transition-all ${
-                draft.enablePresentationSe
-                  ? "border-cyan-500/50 bg-cyan-500/10 text-cyan-300 shadow-[0_0_15px_rgba(6,182,212,0.15)]"
-                  : "border-white/5 bg-[#1e1e1e] text-gray-400 hover:border-white/20"
-              }`}
-            >
-              <div className="space-y-1">
-                <p className="text-sm font-bold">演出SEを再生する</p>
-                <p className="text-[11px] font-semibold text-gray-500">
-                  ルーム入室時の初期値として使われます。
+              <div className="max-w-[25rem]">
+                <label htmlFor="settings-dj-name" className="text-[10px] font-black uppercase text-gray-400">DJ NAME</label>
+                <input
+                  id="settings-dj-name"
+                  type="text"
+                  value={draft.displayName}
+                  maxLength={DJ_NAME_MAX_LENGTH}
+                  onChange={(event) => {
+                    const nextValue = event.currentTarget.value;
+                    settingsStore.update("displayName", nextValue);
+                    queueAutosave();
+                    if (focusedErrorField === "display_name") {
+                      setFocusedErrorField(null);
+                    }
+                    setDisplayNameError(validateDisplayName(nextValue));
+                  }}
+                  aria-invalid={displayNameError !== null}
+                  aria-describedby={displayNameError ? "settings-dj-name-hint settings-dj-name-error" : "settings-dj-name-hint"}
+                  placeholder="DJNAME"
+                  className={`mt-2 w-full scroll-mt-20 rounded-xl border bg-[#252526] px-3 py-2.5 font-bold text-white outline-hidden transition-all placeholder:text-gray-600 ${
+                    displayNameError
+                      ? focusedErrorField === "display_name"
+                        ? "border-red-500 ring-2 ring-red-500/30"
+                        : "border-red-500"
+                    : nameNeeded ? "border-amber-400/40 focus:border-cyan-500" : "border-white/10 focus:border-cyan-500"
+                  }`}
+                />
+                <p id="settings-dj-name-hint" className="mt-2 text-xs text-gray-400">
+                  半角6文字以内で、英数字と . - * &amp; ! ? # $ が使えます。
                 </p>
+                {displayNameError ? (
+                  <p id="settings-dj-name-error" className="mt-2 text-sm font-semibold text-red-400">{displayNameError}</p>
+                ) : null}
               </div>
-              {draft.enablePresentationSe ? <CheckSquare size={20} /> : <Square size={20} />}
-            </button>
-          </div>
-        </section>
-
-        <section className="space-y-6">
-          <div className="flex items-center gap-3 border-b border-white/5 pb-4">
-            <Database size={20} className="text-cyan-400" />
-            <h2 className="text-sm font-black uppercase tracking-widest text-gray-400">試合履歴</h2>
-          </div>
-
-          <div className="max-w-md space-y-4 rounded-2xl border border-white/5 bg-[#252526] p-8">
-            <p className="text-sm font-semibold leading-relaxed text-gray-300">
-              今回のアプリ起動後に記録された試合履歴を消去します。試合履歴ウィンドウは左サイドバーの「対戦履歴」から開けます。
-            </p>
-            <button
-              type="button"
-              disabled={isResettingMatchHistory}
-              onClick={() => {
-                void handleResetMatchHistory();
-              }}
-              className={`w-full rounded-xl px-4 py-3 text-sm font-black transition-all ${
-                isResettingMatchHistory
-                  ? "cursor-not-allowed bg-gray-700 text-gray-400"
-                  : "bg-red-500/90 text-white hover:bg-red-400"
-              }`}
-            >
-              {isResettingMatchHistory ? "リセット中…" : "試合履歴をリセット"}
-            </button>
-            {matchHistoryReset === "success" ? (
-              <p role="status" className="text-sm font-semibold text-emerald-300">試合履歴をリセットしました。</p>
-            ) : matchHistoryReset ? <SettingsProblemNotice problem={matchHistoryReset} /> : null}
-          </div>
             </section>
-          </div>
-        </CollapsibleSettingsSection>
+          </SettingsCategoryPanel>
 
-        <CollapsibleSettingsSection
-          sectionKey="other"
-          title="その他"
-          description="不具合報告・改善要望・その他の相談"
-          icon={<MessageSquare size={18} />}
-          isOpen={openSections.other}
-          onToggle={toggleSection}
-        >
-          <aside className="w-full rounded-2xl border border-cyan-500/20 bg-cyan-500/5 p-4">
-            <button
-              type="button"
-              onClick={() => {
-                setFeedbackProblem(null);
-                setFeedbackSent(false);
-                setIsFeedbackModalOpen(true);
-              }}
-              className="inline-flex items-center gap-2 rounded-xl border border-cyan-400/40 bg-cyan-500/20 px-4 py-2 text-sm font-black text-cyan-200 transition-all hover:bg-cyan-500/30"
-            >
-              <MessageSquare size={16} />
-              フィードバックを送信
-            </button>
-            {feedbackSent ? (
-              <p role="status" className="mt-3 text-xs font-bold text-emerald-300">送信しました</p>
-            ) : null}
-          </aside>
-        </CollapsibleSettingsSection>
+          <SettingsCategoryPanel category="songs" active={category}>
+            <section aria-label="解禁曲と所持パック" className="space-y-4 rounded-2xl border border-white/10 bg-[#1b1b1f] p-4 sm:p-5">
+              <div className="grid gap-2.5 border-b border-white/10 pb-4 @min-[34rem]:grid-cols-3">
+                <button
+                  type="button"
+                  disabled={roomJoined}
+                  aria-pressed={draft.bitUnlockEnabled}
+                  onClick={() => toggleUnlockSetting("bitUnlockEnabled")}
+                  className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2.5 text-sm transition-all ${
+                    draft.bitUnlockEnabled
+                      ? "border-cyan-500 bg-cyan-500/10 text-cyan-400 shadow-[0_0_15px_rgba(6,182,212,0.15)]"
+                      : "border-white/5 bg-[#1e1e1e] text-gray-400 hover:border-white/20"
+                  } ${roomJoined ? "cursor-not-allowed opacity-70" : ""}`}
+                >
+                  <span className="font-bold">BIT解禁曲</span>
+                  {draft.bitUnlockEnabled ? <CheckSquare size={20} /> : <Square size={20} />}
+                </button>
+                <button
+                  type="button"
+                  disabled={roomJoined}
+                  aria-pressed={draft.djpUnlockEnabled}
+                  onClick={() => toggleUnlockSetting("djpUnlockEnabled")}
+                  className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2.5 text-sm transition-all ${
+                    draft.djpUnlockEnabled
+                      ? "border-cyan-500 bg-cyan-500/10 text-cyan-400 shadow-[0_0_15px_rgba(6,182,212,0.15)]"
+                      : "border-white/5 bg-[#1e1e1e] text-gray-400 hover:border-white/20"
+                  } ${roomJoined ? "cursor-not-allowed opacity-70" : ""}`}
+                >
+                  <span className="font-bold">DJP解禁曲</span>
+                  {draft.djpUnlockEnabled ? <CheckSquare size={20} /> : <Square size={20} />}
+                </button>
+                <button
+                  type="button"
+                  disabled={roomJoined}
+                  aria-pressed={draft.allowLeggendaria}
+                  onClick={() => toggleUnlockSetting("allowLeggendaria")}
+                  className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2.5 text-sm transition-all ${
+                    draft.allowLeggendaria
+                      ? "border-cyan-500 bg-cyan-500/10 text-cyan-400 shadow-[0_0_15px_rgba(6,182,212,0.15)]"
+                      : "border-white/5 bg-[#1e1e1e] text-gray-400 hover:border-white/20"
+                  } ${roomJoined ? "cursor-not-allowed opacity-70" : ""}`}
+                >
+                  <span className="font-bold">LEGGENDARIA譜面</span>
+                  {draft.allowLeggendaria ? <CheckSquare size={20} /> : <Square size={20} />}
+                </button>
+              </div>
 
-        {saveProblem ? (
-          <footer className="pt-4">
-            <SettingsProblemNotice problem={saveProblem} />
-          </footer>
-        ) : null}
+              <div className="space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="text-xs font-bold text-gray-300">所持パック <span className="ml-1 text-gray-400">{packCountLabel}</span></h3>
+                  <div className="flex flex-wrap gap-x-4 gap-y-2">
+                    <button
+                      type="button"
+                      disabled={roomJoined || songPacks.length === 0}
+                      onClick={() => {
+                        const allPackIds = Array.from(new Set(songPacks.map((pack) => pack.inf_pack_id))).sort(
+                          (left, right) => left - right,
+                        );
+                        updateSongSettings("ownedPackIds", allPackIds);
+                      }}
+                      className="text-xs font-bold text-cyan-400 hover:underline disabled:cursor-not-allowed disabled:text-gray-600 disabled:no-underline"
+                    >
+                      すべて選択
+                    </button>
+                    <button
+                      type="button"
+                      disabled={roomJoined || draft.ownedPackIds.length === 0}
+                      onClick={() => updateSongSettings("ownedPackIds", [])}
+                      className="text-xs font-bold text-gray-500 hover:underline disabled:cursor-not-allowed disabled:text-gray-600 disabled:no-underline"
+                    >
+                      すべて解除
+                    </button>
+                  </div>
+                </div>
+
+                {isSongPackLoading ? (
+                  <p className="text-xs font-semibold text-cyan-300">楽曲パック一覧を取得中…</p>
+                ) : null}
+
+                <div className="grid max-h-96 grid-cols-1 gap-2 overflow-y-auto pr-2 custom-scrollbar @min-[34rem]:grid-cols-2">
+                  {songPacks.map((pack) => {
+                    const isOwned = draft.ownedPackIds.includes(pack.inf_pack_id);
+                    return (
+                      <button
+                        key={pack.inf_pack_id}
+                        type="button"
+                        disabled={roomJoined}
+                        aria-pressed={isOwned}
+                        onClick={() => {
+                          togglePack(pack.inf_pack_id);
+                        }}
+                        className={`flex items-center gap-3 rounded-lg border p-3 text-left transition-all ${
+                          isOwned
+                            ? "border-cyan-500/50 bg-cyan-500/10 text-white"
+                            : "border-white/5 bg-[#1e1e1e] text-gray-400 hover:border-white/20"
+                        } ${roomJoined ? "cursor-not-allowed opacity-70" : ""}`}
+                      >
+                        <div
+                          className={`h-5 w-5 shrink-0 rounded-sm border flex items-center justify-center transition-colors ${
+                            isOwned
+                              ? "border-cyan-500 bg-cyan-500 text-black"
+                              : "border-white/20 bg-black/50"
+                          }`}
+                        >
+                          {isOwned ? <Check size={14} strokeWidth={4} /> : null}
+                        </div>
+                        <span className="min-w-0 text-sm font-bold leading-snug [overflow-wrap:anywhere]">{pack.pack_name}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+                {!isSongPackLoading && songPacks.length === 0 ? (
+                  <p className="text-xs font-semibold text-gray-500">楽曲パック一覧を取得できませんでした。</p>
+                ) : null}
+              </div>
+            </section>
+          </SettingsCategoryPanel>
+
+          <SettingsCategoryPanel category="tools" active={category}>
+            <section aria-labelledby="settings-daken-heading" className="space-y-4 rounded-2xl border border-white/10 bg-[#1b1b1f] p-4 sm:p-5">
+              <div className="flex flex-wrap items-center gap-2.5 border-b border-white/10 pb-3">
+                <Database size={18} className="text-cyan-400" aria-hidden="true" />
+                <h3 id="settings-daken-heading" className="text-sm font-bold text-white">打鍵カウンタv3</h3>
+                <span className="rounded-full border border-cyan-400/30 bg-cyan-400/10 px-2 py-0.5 text-[10px] font-bold text-cyan-200">対戦に必須</span>
+                {roomJoined ? <RoomSettingsLock /> : null}
+              </div>
+              <div className="grid gap-3 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] lg:gap-5">
+                <div className="space-y-3">
+                  <ol id="settings-source-hint" className="list-decimal space-y-1 pl-5 text-xs leading-relaxed text-gray-300">
+                    <li>打鍵カウンタv3 を起動してください。</li>
+                    <li>基本設定で「ローカルAPIを有効にする」をオンにしてください。</li>
+                    <li>表示されたポート番号を入力してください。</li>
+                  </ol>
+                  <div role="status" className="rounded-xl border border-white/10 bg-[#252526] px-3 py-2.5">
+                    <p className={`text-sm font-bold ${connectionState === "RUNNING" ? "text-emerald-300" : connectionState === "ERROR" ? "text-amber-300" : "text-gray-200"}`}>
+                      {connectionMessage.title}
+                    </p>
+                    {connectionMessage.help ? <p className="mt-1 text-xs leading-relaxed text-gray-300">{connectionMessage.help}</p> : null}
+                  </div>
+                </div>
+                <div className="min-w-0 space-y-2">
+                  <label htmlFor="settings-source-input" className="mb-2 block text-xs font-bold text-gray-300">
+                    ポート番号
+                  </label>
+                  <input
+                    id="settings-source-input"
+                    type="number"
+                    inputMode="numeric"
+                    min={SOURCE_PORT_MIN}
+                    max={SOURCE_PORT_MAX}
+                    step={1}
+                    value={draft.dakenCounterV3Port}
+                    disabled={roomJoined}
+                    onChange={(event) => {
+                      const parsed = event.currentTarget.valueAsNumber;
+                      settingsStore.update("dakenCounterV3Port", Number.isFinite(parsed) ? parsed : 0);
+                      queueAutosave();
+                      if (focusedErrorField === "source_port") setFocusedErrorField(null);
+                      setValidationProblem(null);
+                    }}
+                    aria-invalid={validationProblem !== null}
+                    aria-describedby={validationProblem ? "settings-source-hint settings-source-error" : "settings-source-hint"}
+                    placeholder={String(DAKEN_COUNTER_V3_DEFAULT_PORT)}
+                    className={`w-full scroll-mt-20 rounded-xl border bg-[#151515] px-3 py-2.5 text-sm font-mono text-gray-300 outline-hidden placeholder:text-gray-600 disabled:cursor-not-allowed disabled:opacity-70 ${
+                      validationProblem
+                        ? focusedErrorField === "source_port"
+                          ? "border-red-500 ring-2 ring-red-500/30"
+                          : "border-red-500"
+                        : "border-white/5 focus:border-cyan-500"
+                    }`}
+                  />
+                  {validationProblem ? (
+                    <div id="settings-source-error"><SettingsProblemNotice problem={validationProblem} /></div>
+                  ) : null}
+                  <details className="rounded-lg border border-white/10 px-3 py-2 text-xs text-gray-300 [overflow-wrap:anywhere]">
+                    <summary className="cursor-pointer">接続先の詳細</summary>
+                    <div className="mt-2 space-y-1">
+                      <p>ローカル API v1 <code>ws://127.0.0.1:{saved.dakenCounterV3Port}/api/v1</code></p>
+                      <p>既定のポート番号 <code>{DAKEN_COUNTER_V3_DEFAULT_PORT}</code></p>
+                    </div>
+                  </details>
+                </div>
+              </div>
+            </section>
+
+            <section aria-labelledby="settings-optional-tools-heading" className="space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 id="settings-optional-tools-heading" className="text-xs font-bold text-gray-300">操作・配信サポート（任意）</h3>
+                {roomJoined ? <p className="text-xs font-semibold text-emerald-300">ルーム参加中も変更できます</p> : null}
+              </div>
+              <GamepadSettings settings={draft} onChange={update => {
+                settingsStore.updateGamepad(update);
+                performAutosave();
+              }} />
+              <OverlaySettings
+                enabled={draft.obsOverlayEnabled === true}
+                layout={draft.obsOverlayLayout ?? "panel"}
+                focus={focusedCategory === "tools"}
+                onEnabled={enabled => {
+                  settingsStore.update("obsOverlayEnabled", enabled);
+                  performAutosave();
+                }}
+                onLayout={layout => {
+                  settingsStore.update("obsOverlayLayout", layout);
+                  performAutosave();
+                }}
+              />
+            </section>
+          </SettingsCategoryPanel>
+
+          <SettingsCategoryPanel category="advanced" active={category}>
+            <section className="space-y-4 rounded-2xl border border-white/10 bg-[#1b1b1f] p-4 sm:p-5">
+              <div className="flex items-center gap-3 border-b border-white/5 pb-4">
+                <Volume2 size={20} className="text-cyan-400" />
+                <h3 className="text-sm font-bold text-white">音声通知</h3>
+              </div>
+
+              <div className="max-w-md space-y-4">
+                <div className="flex items-end justify-between gap-4">
+                  <div className="space-y-1">
+                    <label htmlFor="settings-voice-volume" className="text-xs font-bold text-gray-400">音量</label>
+                    <div className="text-3xl font-black italic text-white">
+                      {draft.voiceMuted ? "MUTE" : draft.voiceVolume}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    aria-label={draft.voiceMuted ? "消音を解除" : "消音"}
+                    onClick={() => {
+                      settingsStore.updateVoiceMuted(!settingsStore.getState().draft.voiceMuted);
+                      queueAutosave();
+                    }}
+                    className={`rounded-xl p-3 transition-all ${
+                      draft.voiceMuted
+                        ? "border border-red-500/30 bg-red-500/20 text-red-400"
+                        : "bg-white/5 text-gray-400 hover:text-white"
+                    }`}
+                  >
+                    {draft.voiceMuted ? <VolumeX size={24} /> : <Volume2 size={24} />}
+                  </button>
+                </div>
+
+                <input
+                  id="settings-voice-volume"
+                  type="range"
+                  min="0"
+                  max="100"
+                  value={draft.voiceVolume}
+                  disabled={draft.voiceMuted}
+                  onChange={(event) => {
+                    settingsStore.updateVoiceVolume(Number(event.currentTarget.value));
+                    queueAutosave();
+                  }}
+                  onPointerUp={playVolumePreviewOnRelease}
+                  className="h-1.5 w-full cursor-pointer appearance-none rounded-lg bg-[#1e1e1e] accent-cyan-500 disabled:cursor-not-allowed"
+                />
+
+                <div className="flex justify-between text-[10px] font-black uppercase tracking-tighter text-gray-600">
+                  <span>最小</span>
+                  <span>最大</span>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    settingsStore.update("enablePresentationSe", !settingsStore.getState().draft.enablePresentationSe);
+                    queueAutosave();
+                  }}
+                  className={`flex w-full items-center justify-between rounded-xl border p-4 text-left transition-all ${
+                    draft.enablePresentationSe
+                      ? "border-cyan-500/50 bg-cyan-500/10 text-cyan-300 shadow-[0_0_15px_rgba(6,182,212,0.15)]"
+                      : "border-white/5 bg-[#1e1e1e] text-gray-400 hover:border-white/20"
+                  }`}
+                >
+                  <div className="space-y-1">
+                    <p className="text-sm font-bold">演出SEを再生する</p>
+                    <p className="text-[11px] font-semibold text-gray-500">
+                      ルーム入室時の初期値として使われます。
+                    </p>
+                  </div>
+                  {draft.enablePresentationSe ? <CheckSquare size={20} /> : <Square size={20} />}
+                </button>
+              </div>
+            </section>
+
+            <section className="space-y-4 rounded-2xl border border-white/10 bg-[#1b1b1f] p-4 sm:p-5">
+              <div className="flex items-center gap-3 border-b border-white/5 pb-4">
+                <Database size={20} className="text-cyan-400" />
+                <h3 className="text-sm font-bold text-white">試合履歴</h3>
+              </div>
+
+              <div className="max-w-md space-y-4">
+                <p className="text-sm font-semibold leading-relaxed text-gray-300">
+                  今回のアプリ起動後に記録された試合履歴を消去します。試合履歴ウィンドウは左サイドバーの「対戦履歴」から開けます。
+                </p>
+                <button
+                  type="button"
+                  disabled={isResettingMatchHistory}
+                  onClick={() => {
+                    void handleResetMatchHistory();
+                  }}
+                  className={`w-full rounded-xl px-4 py-3 text-sm font-black transition-all ${
+                    isResettingMatchHistory
+                      ? "cursor-not-allowed bg-gray-700 text-gray-400"
+                      : "bg-red-500/90 text-white hover:bg-red-400"
+                  }`}
+                >
+                  {isResettingMatchHistory ? "リセット中…" : "試合履歴をリセット"}
+                </button>
+                {matchHistoryReset === "success" ? (
+                  <p role="status" className="text-sm font-semibold text-emerald-300">試合履歴をリセットしました。</p>
+                ) : matchHistoryReset ? <SettingsProblemNotice problem={matchHistoryReset} /> : null}
+              </div>
+            </section>
+          </SettingsCategoryPanel>
+
+          <SettingsCategoryPanel category="other" active={category}>
+            <section className="space-y-4 rounded-2xl border border-white/10 bg-[#1b1b1f] p-4 sm:p-5">
+              <div className="flex items-center gap-2.5 border-b border-white/10 pb-3">
+                <MessageSquare size={18} className="text-cyan-400" aria-hidden="true" />
+                <h3 className="text-sm font-bold text-white">フィードバック送信</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setFeedbackProblem(null);
+                  setFeedbackSent(false);
+                  setIsFeedbackModalOpen(true);
+                }}
+                className="inline-flex items-center gap-2 rounded-xl border border-cyan-400/40 bg-cyan-500/20 px-4 py-2 text-sm font-black text-cyan-200 transition-all hover:bg-cyan-500/30"
+              >
+                <MessageSquare size={16} />
+                フィードバックを送信
+              </button>
+              {feedbackSent ? (
+                <p role="status" className="mt-3 text-xs font-bold text-emerald-300">送信しました</p>
+              ) : null}
+            </section>
+          </SettingsCategoryPanel>
+
+          {saveProblem ? (
+            <footer><SettingsProblemNotice problem={saveProblem} /></footer>
+          ) : null}
+        </div>
       </div>
 
       {isFeedbackModalOpen ? (
@@ -1090,7 +1084,7 @@ export function SettingsPage({ roomJoined, focusSongUnlocks = false, focusObsOve
       {packCatalog.status === "error" && packCatalog !== dismissedPackFailure ? (
         <SongPackErrorDialog error={packCatalog.error} onClose={() => setDismissedPackFailure(packCatalog)} />
       ) : null}
-    </main>
+    </div>
   );
 }
 

@@ -44,10 +44,11 @@ test("初回起動と設定済みでロビー・自動マッチ・設定を行�
     }
   });
   assert.equal(browser.localStorage.length, 0);
-  const [{ App }, { createRoot }, { buildScopedStorageKey }] = await Promise.all([
+  const [{ App }, { createRoot }, { buildScopedStorageKey }, { sourceStore }] = await Promise.all([
     import("./App"),
     import("react-dom/client"),
     import("../runtime/runtime-config"),
+    import("../stores/source-store"),
   ]);
   const settingsKey = buildScopedStorageKey("infinitas.client.settings.v1");
   const container = document.createElement("div");
@@ -58,20 +59,27 @@ test("初回起動と設定済みでロビー・自動マッチ・設定を行�
     const element = Array.from(container.querySelectorAll("button")).find(
       (candidate) => candidate.getAttribute("aria-label") === name ||
         candidate.title === name ||
-        candidate.textContent?.trim() === name ||
-        candidate.querySelector("h2")?.textContent === name,
+        candidate.textContent?.trim() === name,
     );
     assert.ok(element, name);
     return element;
   }
 
+  function tab(category: string) {
+    const element = container.querySelector<HTMLButtonElement>(`#settings-tab-${category}`);
+    assert.ok(element, category);
+    return element;
+  }
+
   function checkInitialSettings() {
+    assert.equal(tab("basic").getAttribute("aria-selected"), "true");
     assert.ok(container.querySelector("#settings-dj-name"));
-    assert.ok(container.querySelector("#settings-source-input"));
-    assert.equal(button("詳細設定").getAttribute("aria-expanded"), "false");
-    assert.ok(container.querySelector("#settings-song-unlocks"));
-    assert.equal(button("BIT解禁曲").disabled, false);
-    assert.equal(button(songPack.pack_name).disabled, false);
+    assert.equal(container.querySelector("#settings-source-input"), null);
+    assert.equal(tab("advanced").getAttribute("aria-selected"), "false");
+    assert.equal(container.querySelectorAll('[aria-labelledby="initial-settings-title"] li').length, 3);
+    assert.match(tab("basic").textContent ?? "", /要設定/);
+    assert.match(tab("songs").textContent ?? "", /未設定/);
+    assert.match(tab("tools").textContent ?? "", /要確認/);
   }
 
   async function click(name: string) {
@@ -86,6 +94,10 @@ test("初回起動と設定済みでロビー・自動マッチ・設定を行�
     await click("基本設定を開く");
     checkInitialSettings();
     assert.equal(browser.localStorage.getItem(settingsKey), null);
+    await click("次へ：連携ツールを確認");
+    assert.equal(tab("tools").getAttribute("aria-selected"), "true");
+    assert.equal(document.activeElement, tab("tools"));
+    assert.ok(container.querySelector("#settings-source-input"));
 
     await click("戻る");
     await click("自動マッチ");
@@ -96,11 +108,14 @@ test("初回起動と設定済みでロビー・自動マッチ・設定を行�
     await click("戻る");
     const scrollIntoView = t.mock.method(browser.HTMLElement.prototype, "scrollIntoView");
     await click("楽曲パック・解禁曲の設定を開く");
-    checkInitialSettings();
+    assert.equal(tab("songs").getAttribute("aria-selected"), "true");
+    assert.equal(button("BIT解禁曲").disabled, false);
+    assert.equal(button(songPack.pack_name).disabled, false);
     const heading = container.querySelector("#settings-song-unlocks");
     assert.equal(document.activeElement, heading);
     assert.ok(scrollIntoView.mock.calls.some((call) => call.this === heading));
 
+    await act(async () => tab("basic").click());
     const name = container.querySelector<HTMLInputElement>("#settings-dj-name");
     assert.ok(name);
     await act(async () => {
@@ -108,6 +123,10 @@ test("初回起動と設定済みでロビー・自動マッチ・設定を行�
       assert.ok(setValue);
       setValue.call(name, "DJTEST");
       name.dispatchEvent(new window.Event("input", { bubbles: true }));
+      tab("songs").click();
+    });
+    assert.match(browser.localStorage.getItem(settingsKey) ?? "", /"displayName":"DJTEST"/);
+    await act(async () => {
       button(songPack.pack_name).click();
       button("BIT解禁曲").click();
       button("戻る").click();
@@ -124,7 +143,14 @@ test("初回起動と設定済みでロビー・自動マッチ・設定を行�
     assert.doesNotMatch(container.textContent ?? "", /基本設定を開く/);
     await click("ロビーへ戻る");
     await click("設定");
-    checkInitialSettings();
+    await act(async () => {
+      sourceStore.setState({ ...sourceStore.getState(), connectionStatus: "RUNNING" });
+    });
+    assert.equal(tab("basic").getAttribute("aria-selected"), "true");
+    assert.equal(container.querySelector("#initial-settings-title"), null);
+    assert.doesNotMatch(tab("basic").textContent ?? "", /要設定/);
+    assert.match(tab("songs").textContent ?? "", /1\/1/);
+    assert.match(tab("tools").textContent ?? "", /接続済/);
     assert.equal(container.querySelector<HTMLInputElement>("#settings-dj-name")?.value, "DJTEST");
     assert.equal(browser.localStorage.getItem(settingsKey), saved);
   } finally {
