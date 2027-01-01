@@ -28,10 +28,72 @@ impl DakenApiClientManager {
                 Event::Play(payload) => app.emit("daken-api-play", &payload),
                 Event::Result(payload) => app.emit("daken-api-result", &payload),
                 Event::Screen(payload) => app.emit("daken-api-screen", &payload),
+                Event::Select(payload) => app.emit("daken-api-select", &payload),
             };
         }));
         Self(sender)
     }
+}
+
+#[tauri::command]
+pub async fn fetch_daken_api_state(port: u16) -> Result<Value, String> {
+    if port == 0 {
+        return Err("Invalid local API port".into());
+    }
+    // The local API is loopback-only, including when the machine uses an HTTP proxy.
+    reqwest::Client::builder()
+        .no_proxy()
+        .redirect(reqwest::redirect::Policy::none())
+        .timeout(CONNECT_TIMEOUT)
+        .build()
+        .map_err(|error| error.to_string())?
+        .get(format!("http://127.0.0.1:{port}/api/v1/state"))
+        .send()
+        .await
+        .and_then(reqwest::Response::error_for_status)
+        .map_err(|error| error.to_string())?
+        .json()
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn fetch_daken_api_snapshot(port: u16) -> Result<Value, String> {
+    if port == 0 {
+        return Err("Invalid local API port".into());
+    }
+    time::timeout(CONNECT_TIMEOUT, read_daken_snapshot(port))
+        .await
+        .map_err(|_| "Local API snapshot timed out".to_string())?
+}
+
+async fn read_daken_snapshot(port: u16) -> Result<Value, String> {
+    let endpoint = format!("ws://127.0.0.1:{port}/api/v1?topics=screen,select");
+    let (mut socket, _) = connect_async(endpoint).await.map_err(|error| error.to_string())?;
+    let mut snapshot = serde_json::Map::new();
+    let mut session = None;
+    while let Some(message) = socket.next().await {
+        let message = message.map_err(|error| error.to_string())?;
+        if let Message::Ping(_) = message {
+            socket.flush().await.map_err(|error| error.to_string())?;
+        }
+        let Message::Text(text) = message else { continue };
+        let Ok(envelope) = serde_json::from_str::<Envelope>(&text) else { continue };
+        if envelope.version != 1 || !envelope.data.is_object()
+            || !matches!(envelope.topic.as_str(), "screen" | "select")
+        {
+            continue;
+        }
+        if session.as_ref() != Some(&envelope.session_id) {
+            snapshot.clear();
+            session = Some(envelope.session_id.clone());
+        }
+        snapshot.insert(envelope.topic.clone(), serde_json::to_value(envelope).map_err(|error| error.to_string())?);
+        if snapshot.len() == 2 {
+            return Ok(Value::Object(snapshot));
+        }
+    }
+    Err("Local API snapshot was incomplete".into())
 }
 
 #[tauri::command]
@@ -86,6 +148,14 @@ struct ScreenUpdate {
 }
 
 #[derive(Debug, Serialize)]
+struct SelectUpdate {
+    revision: String,
+    connection: u64,
+    snapshot: bool,
+    envelope: Envelope,
+}
+
+#[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct PlayUpdate {
     revision: String,
@@ -99,6 +169,7 @@ enum Event {
     Play(PlayUpdate),
     Result(ResultUpdate),
     Screen(ScreenUpdate),
+    Select(SelectUpdate),
 }
 
 #[derive(Default)]
@@ -172,7 +243,7 @@ async fn run(mut settings: watch::Receiver<Configuration>, emit: impl Fn(Event))
 }
 
 async fn reconnect(port: u16, revision: &str, connection: &mut u64, emit: &impl Fn(Event)) {
-    let endpoint = format!("ws://127.0.0.1:{port}/api/v1?topics=play,result,screen");
+    let endpoint = format!("ws://127.0.0.1:{port}/api/v1?topics=play,result,screen,select");
     let mut retry = INITIAL_RETRY;
     loop {
         // The URL-only request adds the WS headers and no Origin.
@@ -188,6 +259,7 @@ async fn reconnect(port: u16, revision: &str, connection: &mut u64, emit: &impl 
             let mut first_note = FirstNote::default();
             let mut first_result = true;
             let mut first_screen = true;
+            let mut first_select = true;
             let mut pending_start = None;
             let mut pending_play = None;
             let mut play_is_usable = false;
@@ -254,6 +326,12 @@ async fn reconnect(port: u16, revision: &str, connection: &mut u64, emit: &impl 
                                         revision: revision.into(), connection: *connection,
                                         snapshot: std::mem::take(&mut first_screen), envelope,
                                     })),
+                                    "select" if envelope.data.get("music").is_some_and(|music| music.is_null() || music.is_object()) => {
+                                        emit(Event::Select(SelectUpdate {
+                                            revision: revision.into(), connection: *connection,
+                                            snapshot: std::mem::take(&mut first_select), envelope,
+                                        }));
+                                    }
                                     _ => {}
                                 }
                             }

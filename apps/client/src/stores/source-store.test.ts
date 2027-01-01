@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { emit } from "@tauri-apps/api/event";
 import { mockIPC } from "@tauri-apps/api/mocks";
-import type { DakenApiPlayUpdate, DakenApiResultUpdate } from "../services/daken-api";
+import { parseDakenApiSelect, parseDakenApiState, type DakenApiPlayUpdate, type DakenApiResultUpdate, type DakenApiScreenUpdate, type DakenApiSelectUpdate } from "../services/daken-api";
 import type { ChartSearchEntry, EventRoomSnapshot } from "@infinitas/shared";
 import { sourceStore } from "./source-store";
 import { roomStore } from "./room-store";
@@ -12,6 +12,158 @@ import { getVisualScenario } from "../dev/visual-scenarios";
 import { getEventVisualScenario } from "../dev/event-visual-scenarios";
 
 const flush = () => new Promise<void>(resolve => setImmediate(resolve));
+
+test("選曲情報の有効な譜面と未認識を読み分ける", () => {
+  const update = {
+    revision: "configured", connection: 1, snapshot: true,
+    envelope: { session_id: "session", sequence: 1, data: {
+      music: { title: " MENDES ", style: "SP", difficulty: "ANOTHER", level: 12, notes: 1831 },
+    } },
+  } satisfies DakenApiSelectUpdate;
+  assert.deepEqual(parseDakenApiSelect(update), { title: "MENDES", playStyle: "SP", difficulty: "ANOTHER", level: 12, notes: 1831 });
+  assert.equal(parseDakenApiSelect({ ...update, envelope: { ...update.envelope, data: { music: null } } }), null);
+  assert.equal(parseDakenApiSelect({ ...update, envelope: { ...update.envelope, data: { music: { style: "SP" } } } }), null);
+  assert.deepEqual(parseDakenApiState({ screen: { mode: "init" }, select: null }), { screenMode: "init", select: null });
+  assert.deepEqual(parseDakenApiState({ screen: { data: { mode: "select" } }, select: update.envelope }), {
+    screenMode: "select", select: parseDakenApiSelect(update),
+  });
+  assert.throws(() => parseDakenApiState({ screen: { mode: "select" } }), /Invalid local API state/);
+});
+
+test("手動再取得と選曲ライブ更新を競合させても新しい曲を保持し、切断・再接続で古い選曲を捨てる", async () => {
+  const oldRoom = roomStore.getState();
+  const oldWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
+  Object.defineProperty(globalThis, "window", { value: { crypto: globalThis.crypto }, configurable: true });
+  let revision = "";
+  let configureCalls = 0;
+  let reply: ((value: unknown) => void) | undefined;
+  let useSnapshotFallback = false;
+  const music = (title: string) => ({ title, style: "SP", difficulty: "ANOTHER", level: 12, notes: null });
+  mockIPC((command, args) => {
+    if (command === "configure_daken_api") {
+      configureCalls++;
+      revision = (args as { revision: string }).revision;
+    }
+    if (command === "fetch_daken_api_state") {
+      if (useSnapshotFallback) throw new Error("HTTP state endpoint unavailable");
+      return new Promise(resolve => { reply = resolve; });
+    }
+    if (command === "fetch_daken_api_snapshot") return { screen: { data: { mode: "select" } }, select: { data: { music: music("Reconnected") } } };
+  }, { shouldMockEvents: true });
+  const status = (connection: number, connected: boolean) => emit("daken-api-status", { revision, connection, connected });
+  const select = (connection: number, sequence: number, title: string | null) => emit("daken-api-select", {
+    revision, connection, snapshot: sequence === 1,
+    envelope: { session_id: "session", sequence, data: { music: title === null ? null : music(title) } },
+  } satisfies DakenApiSelectUpdate);
+  try {
+    const room = getVisualScenario("arena-playing")!.room.snapshot;
+    roomStore.setState({ ...oldRoom, snapshot: { ...room, room_state: "PICKING" } });
+    await sourceStore.start(settingsStore.getState().saved);
+    await flush();
+    await status(1, true);
+    await select(1, 1, "First");
+    const refresh = sourceStore.refreshDakenApiState();
+    await flush();
+    assert.ok(reply);
+    await select(1, 2, "Second");
+    reply({ screen: { mode: "select" }, select: { music: music("Old") } });
+    assert.equal(await refresh, true);
+    assert.equal(sourceStore.getState().dakenSelect?.title, "Second");
+    assert.equal(sourceStore.getState().dakenScreenMode, "select");
+    await select(1, 1, "Late");
+    assert.equal(sourceStore.getState().dakenSelect?.title, "Second");
+    await select(1, 3, null);
+    assert.equal(sourceStore.getState().dakenSelect, null);
+    await status(1, false);
+    assert.equal(sourceStore.getState().dakenScreenMode, null);
+    await status(2, true);
+    await select(1, 4, "Obsolete connection");
+    assert.equal(sourceStore.getState().dakenSelect, null);
+    useSnapshotFallback = true;
+    assert.equal(await sourceStore.refreshDakenApiState(), true);
+    assert.equal(sourceStore.getState().dakenSelect?.title, "Reconnected");
+    assert.equal(sourceStore.getState().connectionStatus, "RUNNING");
+    assert.equal(configureCalls, 1, "接続済みの再取得で既存の購読を再設定しない");
+  } finally {
+    sourceStore.detach();
+    await flush();
+    roomStore.setState(oldRoom);
+    if (oldWindow) Object.defineProperty(globalThis, "window", oldWindow);
+    else Reflect.deleteProperty(globalThis, "window");
+  }
+});
+
+for (const order of ["接続通知が先", "取得応答が先", "ライブ更新が先"] as const) {
+  test(`未接続時の再取得は新しい設定で接続を試す（${order}）`, async () => {
+    const oldRoom = roomStore.getState();
+    const oldWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
+    Object.defineProperty(globalThis, "window", { value: { crypto: globalThis.crypto }, configurable: true });
+    const settings = settingsStore.getState().saved;
+    const configurations: { port: number | null; revision: string }[] = [];
+    const music = (title: string) => ({ title, style: "SP", difficulty: "ANOTHER", level: 12, notes: null });
+    let reply: (() => void) | undefined;
+    mockIPC((command, args) => {
+      if (command === "configure_daken_api") configurations.push(args as typeof configurations[number]);
+      if (command === "fetch_daken_api_state") {
+        return new Promise(resolve => {
+          reply = () => resolve({ screen: { mode: "select" }, select: { music: music("Fetched") } });
+        });
+      }
+    }, { shouldMockEvents: true });
+    try {
+      const room = getVisualScenario("arena-playing")!.room.snapshot;
+      roomStore.setState({ ...oldRoom, snapshot: { ...room, room_state: "PICKING" } });
+      await sourceStore.start(settings);
+      await flush();
+      const first = configurations[0];
+      assert.ok(first);
+      await emit("daken-api-status", { revision: first.revision, connection: 0, connected: false });
+      assert.equal(sourceStore.getState().connectionStatus, "ERROR");
+
+      const refreshed = sourceStore.refreshDakenApiState();
+      await flush();
+      assert.equal(configurations.length, 2, "手動操作でバックオフ中の購読を再設定する");
+      const second = configurations[1];
+      assert.ok(second);
+      assert.equal(second.port, settings.dakenCounterV3Port);
+      assert.notEqual(second.revision, first.revision);
+      assert.ok(reply);
+
+      const connected = (revision: string) => emit("daken-api-status", { revision, connection: 1, connected: true });
+      await connected(first.revision);
+      assert.equal(sourceStore.getState().connectionStatus, "CONNECTING", "旧設定からの接続通知は無視する");
+      if (order !== "取得応答が先") await connected(second.revision);
+      if (order === "ライブ更新が先") {
+        const update = { revision: second.revision, connection: 1, snapshot: true };
+        await emit("daken-api-screen", {
+          ...update, envelope: { session_id: "session", play_id: null, data: { mode: "play", capture_ready: true } },
+        } satisfies DakenApiScreenUpdate);
+        await emit("daken-api-select", {
+          ...update, envelope: { session_id: "session", sequence: 1, data: { music: music("Live") } },
+        } satisfies DakenApiSelectUpdate);
+      }
+
+      reply();
+      assert.equal(await refreshed, true);
+      if (order === "取得応答が先") {
+        assert.equal(sourceStore.getState().connectionStatus, "CONNECTING");
+        assert.equal(sourceStore.getState().dakenSelect?.title, "Fetched");
+        assert.equal(sourceStore.getState().dakenScreenMode, "select");
+        await connected(second.revision);
+      }
+      assert.equal(sourceStore.getState().connectionStatus, "RUNNING");
+      assert.equal(sourceStore.getState().dakenSelect?.title, order === "ライブ更新が先" ? "Live" : "Fetched");
+      assert.equal(sourceStore.getState().dakenScreenMode, order === "ライブ更新が先" ? "play" : "select");
+    } finally {
+      reply?.();
+      sourceStore.detach();
+      await flush();
+      roomStore.setState(oldRoom);
+      if (oldWindow) Object.defineProperty(globalThis, "window", oldWindow);
+      else Reflect.deleteProperty(globalThis, "window");
+    }
+  });
+}
 
 for (const mode of ["NORMAL", "CASUAL", "TOURNAMENT"] as const) {
   test(`v3 ${mode}: submits only new confirmations with matching play, round and catalog evidence`, async (t) => {

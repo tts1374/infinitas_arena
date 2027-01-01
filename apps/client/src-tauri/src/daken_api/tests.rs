@@ -1,6 +1,6 @@
 use super::*;
 use serde_json::json;
-use tokio::{net::TcpListener, sync::mpsc};
+use tokio::{io::{AsyncReadExt, AsyncWriteExt}, net::TcpListener, sync::mpsc};
 use tokio_tungstenite::{
     accept_hdr_async,
     tungstenite::handshake::server::{Request, Response},
@@ -84,12 +84,80 @@ async fn accept(
         .unwrap()
         .unwrap();
     accept_hdr_async(stream, |request: &Request, response: Response| {
-        assert_eq!(request.uri(), "/api/v1?topics=play,result,screen");
+        assert_eq!(request.uri(), "/api/v1?topics=play,result,screen,select");
         assert!(!request.headers().contains_key("origin"));
         Ok(response)
     })
     .await
     .unwrap()
+}
+
+#[tokio::test]
+async fn select_forwards_null_snapshot_and_recognized_chart_without_coalescing() {
+    let (server, port) = listener().await;
+    let (events, mut received) = mpsc::unbounded_channel();
+    let transport = tokio::spawn(async move {
+        reconnect(port, "picker", &mut 0, &|event| { let _ = events.send(event); }).await;
+    });
+    let mut socket = accept(&server).await;
+    assert!(matches!(next(&mut received).await, Event::Status(Status { connected: true, .. })));
+    socket.send(frame("select", 1, json!({"music": 1}))).await.unwrap();
+    socket.send(frame("select", 2, json!({"music": null}))).await.unwrap();
+    assert!(matches!(next(&mut received).await, Event::Select(SelectUpdate {
+        snapshot: true, connection: 1, revision, envelope,
+    }) if revision == "picker" && envelope.sequence == 2 && envelope.data["music"].is_null()));
+    socket.send(frame("select", 3, json!({"music": {
+        "title": "MENDES", "style": "SP", "difficulty": "ANOTHER", "level": 12, "notes": 1831,
+    }}))).await.unwrap();
+    assert!(matches!(next(&mut received).await, Event::Select(SelectUpdate {
+        snapshot: false, envelope, ..
+    }) if envelope.sequence == 3 && envelope.data["music"]["notes"] == 1831));
+    transport.abort();
+}
+
+#[tokio::test]
+async fn fetch_daken_api_state_uses_loopback_get_and_reports_http_failure() {
+    let (server, port) = listener().await;
+    let serve = tokio::spawn(async move {
+        for (status, body) in [
+            ("200 OK", r#"{"screen":{"mode":"select"},"select":null}"#),
+            ("503 Service Unavailable", "{}"),
+        ] {
+            let (mut socket, _) = server.accept().await.unwrap();
+            let mut request = Vec::new();
+            while !request.ends_with(b"\r\n\r\n") {
+                request.push(socket.read_u8().await.unwrap());
+            }
+            assert!(request.starts_with(b"GET /api/v1/state HTTP/1.1\r\n"));
+            let response = format!("HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+            socket.write_all(response.as_bytes()).await.unwrap();
+        }
+    });
+    let state = fetch_daken_api_state(port).await.unwrap();
+    assert_eq!(state["screen"]["mode"], "select");
+    assert!(state["select"].is_null());
+    assert!(fetch_daken_api_state(port).await.is_err());
+    assert!(fetch_daken_api_state(0).await.is_err());
+    serve.await.unwrap();
+}
+
+#[tokio::test]
+async fn fetch_snapshot_reads_screen_and_select_from_the_v1_websocket() {
+    let (server, port) = listener().await;
+    let serve = tokio::spawn(async move {
+        let (stream, _) = server.accept().await.unwrap();
+        let mut socket = accept_hdr_async(stream, |request: &Request, response: Response| {
+            assert_eq!(request.uri(), "/api/v1?topics=screen,select");
+            Ok(response)
+        }).await.unwrap();
+        socket.send(frame("screen", 1, json!({"mode":"select","capture_ready":true}))).await.unwrap();
+        socket.send(frame("select", 2, json!({"music":null}))).await.unwrap();
+    });
+    let state = fetch_daken_api_snapshot(port).await.unwrap();
+    assert_eq!(state["screen"]["data"]["mode"], "select");
+    assert_eq!(state["select"]["sequence"], 2);
+    assert!(state["select"]["data"]["music"].is_null());
+    serve.await.unwrap();
 }
 
 fn configure(sender: &watch::Sender<Configuration>, revision: &str, port: Option<u16>) {

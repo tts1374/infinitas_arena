@@ -77,6 +77,8 @@ pub fn run() {
             overlay_set_enabled,
             overlay_update_snapshot,
             daken_api::configure_daken_api,
+            daken_api::fetch_daken_api_state,
+            daken_api::fetch_daken_api_snapshot,
             gamepad::list_gamepads,
             gamepad::configure_gamepad,
             save_local_result_json,
