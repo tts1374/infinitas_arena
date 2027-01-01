@@ -11,6 +11,12 @@
     background-color: #111116;
     color: #ffffff;
   }
+
+  :lang(ko) {
+    font-family: "Malgun Gothic", "Noto Sans KR", "Apple SD Gothic Neo", "Segoe UI", system-ui, sans-serif;
+    word-break: keep-all;
+    overflow-wrap: break-word;
+  }
 }
 
 .hero-perspective {

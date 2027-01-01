@@ -1,5 +1,6 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
+import { LocaleProvider } from "./i18n/LocaleProvider";
 import { JoinPage } from "./pages/Join";
 import "./styles.css";
 
@@ -11,6 +12,8 @@ if (!container) {
 
 createRoot(container).render(
   <StrictMode>
-    <JoinPage />
+    <LocaleProvider page="join">
+      <JoinPage />
+    </LocaleProvider>
   </StrictMode>,
 );

@@ -23,6 +23,7 @@ const resolveJoinApiEndpointFallback = (): string => {
 };
 
 export const WEB_LINKS = Object.freeze({
+  dakenCounterRelease: "https://github.com/dj-kata/inf_daken_counter_obsw/releases/tag/3.10.0pre",
   download: envOrDefault(
     import.meta.env.VITE_DOWNLOAD_URL,
     "https://github.com/tts1374/infinitas_arena/releases/latest",
