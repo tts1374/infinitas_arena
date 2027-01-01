@@ -1,8 +1,8 @@
 export type OverlayLayout = "panel" | "board";
 
 export const OVERLAY_LAYOUTS = [
-  { id: "panel", label: "本人視点パネル", size: "520×960", use: "プレー画面の横に置く" },
-  { id: "board", label: "大会主催者ボード (16:9)", size: "1920×1080", use: "配信画面全体に重ねる" },
+  { id: "panel", label: "obs.panelLabel", size: "520×960", use: "obs.panelUse" },
+  { id: "board", label: "obs.boardLabel", size: "1920×1080", use: "obs.boardUse" },
 ] as const satisfies readonly { id: OverlayLayout; label: string; size: string; use: string }[];
 
 export function buildOverlayUrl(port: number, layout: OverlayLayout): string {

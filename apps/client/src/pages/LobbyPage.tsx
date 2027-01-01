@@ -1,3 +1,4 @@
+import { translate, useText } from "../i18n";
 import {
   AUTO_REMATCH_RESULT_SECONDS,
   BPL4_ROUNDS,
@@ -24,7 +25,6 @@ import { lobbyRequestError, lobbyStore, useLobbyStore, type LobbyRequestError } 
 import { roomStore } from "../stores/room-store";
 import { isRoomEntryReady, useSettingsStore } from "../stores/settings-store";
 
-const roomEntryRequiredMessage = "ルームの作成や参加の前に、設定で DJ NAME と打鍵カウンタv3 のポート番号を確認してください。";
 
 const defaultCreateDraft: RoomSettings = {
   visibility: "PUBLIC",
@@ -39,7 +39,7 @@ const defaultCreateDraft: RoomSettings = {
 };
 
 const levelLabels: Record<RoomSettings["level_filter"], string> = {
-  ANY: "制限なし",
+  ANY: "",
   LV8_10: "Lv8～10",
   LV10: "Lv10",
   LV11: "Lv11",
@@ -70,11 +70,11 @@ function validateJoinCode(value: string): string | null {
     return null;
   }
   if (value.length !== JOIN_CODE_LENGTH) {
-    return `${JOIN_CODE_LENGTH} 文字で入力してください`;
+    return translate("lobby.codeLength", { length: JOIN_CODE_LENGTH });
   }
   for (const character of value) {
     if (!JOIN_CODE_CHARSET.includes(character)) {
-      return "A-Z / 2-9 を使用してください（I/O/0/1 を除く）";
+      return translate("lobby.codeCharacters");
     }
   }
   return null;
@@ -110,12 +110,13 @@ function ModalPortal({ children }: { children: ReactNode }) {
 }
 
 function LobbyErrorNotice({ error }: { error: LobbyRequestError }) {
+  const t = useText();
   return (
     <div className="min-w-0">
       <p role="alert">{error.message}</p>
       {error.detail ? (
         <details className="mt-1 text-xs font-medium">
-          <summary className="cursor-pointer">トラブルの詳細</summary>
+          <summary className="cursor-pointer">{t("glossary.technicalDetails")}</summary>
           <p className="mt-1 wrap-break-word">{error.detail}</p>
         </details>
       ) : null}
@@ -142,6 +143,8 @@ export function LobbyPage({
   onOpenSettings,
   onOpenSongUnlockSettings,
 }: LobbyPageProps) {
+  const t = useText();
+  const roomEntryRequiredMessage = t("lobby.setupNeeded");
   const savedSettings = useSettingsStore((state) => state.saved);
   const packCatalog = useSongPackCatalog(savedSettings.apiBaseUrl);
   const songUnlockUnset = isLocalSongUnlockUnset(savedSettings);
@@ -335,21 +338,21 @@ export function LobbyPage({
       <header className="mb-10 flex flex-col justify-between gap-5 lg:flex-row lg:items-end">
         <div>
           <h1 className="bg-linear-to-r/srgb from-white to-gray-400 bg-clip-text text-3xl font-bold tracking-tight text-transparent">
-            対戦ロビーを探す
+            {t("lobby.title")}
           </h1>
           <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-2">
-            <p className="font-medium text-gray-500">{visibleRooms.length} 個のロビーがアクティブです</p>
+            <p className="font-medium text-gray-500">{t("lobby.roomsActive", { count: visibleRooms.length })}</p>
             <button
               type="button"
               onClick={onOpenSongUnlockSettings}
-              title="楽曲パック・解禁曲の設定を開く"
+              title={t("lobby.openPacks")}
               className={`inline-flex max-w-full flex-wrap items-center gap-x-2 gap-y-1 rounded-lg border px-2.5 py-1 text-xs font-bold transition-colors focus-visible:outline-2 focus-visible:outline-cyan-400 ${songUnlockUnset
                 ? "border-amber-500/40 bg-amber-500/10 text-amber-200 hover:bg-amber-500/20"
                 : "border-white/10 bg-[#252526] text-gray-300 hover:bg-white/10"}`}
             >
               <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
                 <Package size={13} aria-hidden="true" />
-                楽曲パック {ownedPacks.count}{ownedPacks.total !== null ? ` / ${ownedPacks.total}` : ""}
+                {t("lobby.songPacks")} {ownedPacks.count}{ownedPacks.total !== null ? ` / ${ownedPacks.total}` : ""}
               </span>
               {([
                 ["BIT", savedSettings.bitUnlockEnabled],
@@ -377,7 +380,7 @@ export function LobbyPage({
             onClick={onNavigateToAutoMatch}
           >
             <Zap className="text-yellow-400" size={20} />
-            <span>自動マッチ</span>
+            <span>{t("lobby.autoMatch")}</span>
           </button>
           <button
             type="button"
@@ -387,7 +390,7 @@ export function LobbyPage({
             }}
             className="flex items-center gap-2 rounded-lg border border-white/10 bg-[#2d2d30] px-5 py-2.5 text-sm font-bold transition-all hover:bg-[#353538] active:scale-95 disabled:cursor-not-allowed disabled:opacity-50"
           >
-            <Key size={18} className="text-gray-400" /> IDを手動入力
+            <Key size={18} className="text-gray-400" />  {t("lobby.enterId")}
           </button>
           <button
             type="button"
@@ -395,20 +398,20 @@ export function LobbyPage({
             onClick={() => setShowCreateRoom(true)}
             className="flex items-center gap-2 rounded-lg bg-cyan-500 px-6 py-2.5 font-black text-black shadow-[0_0_20px_rgba(6,182,212,0.4)] transition-all hover:bg-cyan-400 active:scale-95 disabled:cursor-not-allowed disabled:bg-gray-700 disabled:text-gray-400 disabled:shadow-none"
           >
-            <Plus size={22} /> ルーム作成
+            <Plus size={22} />  {t("lobby.createRoom")}
           </button>
         </div>
       </header>
 
       <section className="mb-8 flex flex-col gap-4 rounded-xl border border-white/5 bg-[#252526] p-4 shadow-2xl xl:flex-row xl:items-center xl:gap-6">
         <div className="flex flex-wrap items-center gap-4">
-          <span className="text-[10px] font-black uppercase tracking-widest text-gray-500">Filters</span>
+          <span className="text-[10px] font-black uppercase tracking-widest text-gray-500">{t("lobby.filters")}</span>
           <select
             value={modeFilter}
             className="lobby-native-select cursor-pointer rounded-md border border-white/10 bg-[#1e1e1e] px-3 py-1.5 text-xs font-bold text-white outline-hidden transition-colors focus:border-cyan-500/50"
             onChange={(event) => updateSelectFilter("mode", event.currentTarget.value)}
           >
-            <option value="">モード: すべて</option>
+            <option value="">{t("lobby.allModes")}</option>
             {MODES.map((mode) => (
               <option key={mode} value={mode}>
                 {modeLabels[mode]}
@@ -420,7 +423,7 @@ export function LobbyPage({
             className="lobby-native-select cursor-pointer rounded-md border border-white/10 bg-[#1e1e1e] px-3 py-1.5 text-xs font-bold text-white outline-hidden transition-colors focus:border-cyan-500/50"
             onChange={(event) => updateSelectFilter("playStyle", event.currentTarget.value)}
           >
-            <option value="">プレイスタイル: すべて</option>
+            <option value="">{t("lobby.allStyles")}</option>
             {PLAY_STYLES.map((playStyle) => (
               <option key={playStyle} value={playStyle}>
                 {playStyle}
@@ -432,10 +435,10 @@ export function LobbyPage({
             className="lobby-native-select cursor-pointer rounded-md border border-white/10 bg-[#1e1e1e] px-3 py-1.5 text-xs font-bold text-white outline-hidden transition-colors focus:border-cyan-500/50"
             onChange={(event) => updateSelectFilter("levelFilter", event.currentTarget.value)}
           >
-            <option value="">難易度: すべて</option>
+            <option value="">{t("lobby.allLevels")}</option>
             {LEVEL_FILTERS.map((levelFilter) => (
               <option key={levelFilter} value={levelFilter}>
-                {levelLabels[levelFilter]}
+                {levelFilter === "ANY" ? t("lobby.noLimit") : levelLabels[levelFilter]}
               </option>
             ))}
           </select>
@@ -445,7 +448,7 @@ export function LobbyPage({
           <input
             type="text"
             value={searchDraft}
-            placeholder="ルーム名・ホスト名・Room ID で検索..."
+            placeholder={t("lobby.search")}
             className="w-full rounded-lg border border-white/10 bg-[#1e1e1e] py-2 pl-10 pr-4 text-sm outline-hidden transition-all placeholder:text-gray-700 focus:border-cyan-500/50"
             onChange={(event) => setSearchDraft(event.currentTarget.value)}
           />
@@ -453,7 +456,7 @@ export function LobbyPage({
         <button
           type="button"
           disabled={loading}
-          title="ロビー一覧を更新"
+          title={t("lobby.refresh")}
           onClick={() => {
             void lobbyStore.refresh(savedSettings.apiBaseUrl);
           }}
@@ -464,7 +467,7 @@ export function LobbyPage({
               size={14}
               className={`text-cyan-500/50 transition-colors group-hover/refresh:text-cyan-400 ${loading ? "animate-spin text-cyan-400" : ""}`}
             />
-            RELOAD
+            {t("lobby.reload")}
           </span>
         </button>
       </section>
@@ -480,7 +483,7 @@ export function LobbyPage({
             onClick={onOpenSettings}
             className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-amber-500 px-3 py-2 text-xs font-bold text-black transition-colors hover:bg-amber-400"
           >
-            基本設定を開く <ArrowRight size={14} aria-hidden="true" />
+            {t("common.openBasicSettings")} <ArrowRight size={14} aria-hidden="true" />
           </button>
         </div>
       ) : null}
@@ -489,8 +492,8 @@ export function LobbyPage({
           <div className="flex min-w-0 items-start gap-3">
             <AlertCircle size={18} className="mt-0.5 shrink-0" aria-hidden="true" />
             <div>
-              <p className="text-sm font-bold">楽曲パック・解禁曲が未設定です（初期曲のみ対象）</p>
-              <p className="mt-1 text-xs leading-relaxed">選曲の幅を広げるには、所持パックや解禁曲を設定してください。</p>
+              <p className="text-sm font-bold">{t("lobby.packsUnset")}</p>
+              <p className="mt-1 text-xs leading-relaxed">{t("lobby.packsHint")}</p>
             </div>
           </div>
           <button
@@ -498,14 +501,14 @@ export function LobbyPage({
             onClick={onOpenSongUnlockSettings}
             className="inline-flex items-center gap-1.5 rounded-lg bg-amber-500 px-3 py-2 text-xs font-bold text-black transition-colors hover:bg-amber-400"
           >
-            設定を開く <ArrowRight size={14} aria-hidden="true" />
+            {t("common.openSettings")} <ArrowRight size={14} aria-hidden="true" />
           </button>
         </div>
       ) : null}
       {lobbyError ? (
         <div className="mb-6 flex items-center gap-3 rounded-xl border border-red-500/20 bg-red-500/10 px-4 py-3 text-sm font-bold text-red-300">
           <AlertCircle size={16} />
-          <LobbyErrorNotice error={lobbyError} />
+          <LobbyErrorNotice error={{ ...lobbyError, message: t("lobby.unavailable") }} />
         </div>
       ) : null}
 
@@ -513,7 +516,7 @@ export function LobbyPage({
         <div className="mb-8 grid gap-4">
           {visibleRooms.length === 0 ? (
             <div className="rounded-xl border border-white/5 bg-[#2d2d30] p-8 text-center text-sm font-medium text-gray-500">
-              {loading ? "ロビー一覧を更新中..." : "公開中のロビーがありません。"}
+              {loading ? t("lobby.loading") : t("lobby.noRooms")}
             </div>
           ) : (
             visibleRooms.map((room) => (
@@ -539,7 +542,7 @@ export function LobbyPage({
                     </span>
                     <span className="flex items-center gap-1.5">
                       <span className="h-1 w-1 rounded-full bg-cyan-500" />
-                      {levelLabels[room.levelFilter]}
+                      {room.levelFilter === "ANY" ? t("lobby.noLimit") : levelLabels[room.levelFilter]}
                     </span>
                     <span className="flex items-center gap-1.5">
                       <span className="h-1 w-1 rounded-full bg-cyan-500" />
@@ -561,7 +564,7 @@ export function LobbyPage({
                       onClick={() => requestJoin(room)}
                       className="rounded-lg border border-white/10 bg-white/5 px-6 py-2.5 font-bold transition-all hover:border-cyan-400 hover:bg-cyan-500 hover:text-black disabled:cursor-not-allowed disabled:border-white/5 disabled:bg-transparent disabled:text-gray-600"
                     >
-                      参加
+                      {t("common.join")}
                     </button>
                   </div>
                 </div>
@@ -580,7 +583,7 @@ export function LobbyPage({
                 <div className="flex items-center justify-between border-b border-white/5 bg-white/[0.02] px-8 py-6">
                   <h2 className="flex items-center gap-3 text-xl font-bold text-white">
                     <Key size={22} className="text-cyan-400" />
-                    Room ID を手動入力
+                    {t("lobby.enterRoomId")}
                   </h2>
                   <button
                     type="button"
@@ -592,7 +595,7 @@ export function LobbyPage({
                 </div>
                 <div className="flex flex-col gap-8 bg-[#252526] p-10">
                   <div className="space-y-3">
-                    <label htmlFor="manual-room-id" className="text-[10px] font-black tracking-[0.2em] text-gray-300">Room ID</label>
+                    <label htmlFor="manual-room-id" className="text-[10px] font-black tracking-[0.2em] text-gray-300">{t("match.roomId")}</label>
                     <input
                       id="manual-room-id"
                       type="text"
@@ -606,7 +609,7 @@ export function LobbyPage({
                   </div>
                   <div className="space-y-3">
                     <div className="flex items-end justify-between">
-                      <label className="text-[10px] font-black tracking-[0.2em] text-gray-300">合言葉</label>
+                      <label className="text-[10px] font-black tracking-[0.2em] text-gray-300">{t("lobby.passcode")}</label>
                       {manualJoinCodeError ? <span className="text-[10px] font-bold text-red-500">{manualJoinCodeError}</span> : null}
                     </div>
                     <div className="relative">
@@ -614,7 +617,7 @@ export function LobbyPage({
                         type={showManualJoinCode ? "text" : "password"}
                         value={manualJoinCode}
                         maxLength={JOIN_CODE_LENGTH}
-                        placeholder="例: A2B3C4D5"
+                        placeholder={t("lobby.codeExample")}
                         className={`w-full rounded-xl border bg-[#1e1e1e] p-4 pr-12 text-center font-mono text-lg tracking-[0.3em] uppercase text-white outline-hidden transition-all placeholder:text-gray-700 ${
                           manualJoinCodeError ? "border-red-500" : "border-white/10 focus:border-cyan-500"
                         }`}
@@ -626,7 +629,7 @@ export function LobbyPage({
                         type="button"
                         onClick={() => setShowManualJoinCode((current) => !current)}
                         className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-500 transition-colors hover:text-white"
-                        aria-label={showManualJoinCode ? "合言葉を隠す" : "合言葉を表示"}
+                        aria-label={showManualJoinCode ? t("lobby.hidePasscode") : t("lobby.showPasscode")}
                       >
                         {showManualJoinCode ? <EyeOff size={18} /> : <Eye size={18} />}
                       </button>
@@ -638,7 +641,7 @@ export function LobbyPage({
                       onClick={closeManualJoinModal}
                       className="flex-1 rounded-xl bg-white/5 py-4 font-bold text-white transition-all hover:bg-white/10"
                     >
-                      キャンセル
+                      {t("common.cancel")}
                     </button>
                     <button
                       type="button"
@@ -655,7 +658,7 @@ export function LobbyPage({
                         });
                       }}
                     >
-                      参加を確定
+                      {t("lobby.confirmJoin")}
                     </button>
                   </div>
                 </div>
@@ -674,7 +677,7 @@ export function LobbyPage({
             <div className="flex items-center justify-between border-b border-white/5 bg-cyan-500/5 px-8 py-6">
               <h2 className="flex items-center gap-3 text-xl font-bold text-cyan-400">
                 <Plus size={24} />
-                新規ルーム作成
+                {t("lobby.newRoom")}
               </h2>
               <button
                 type="button"
@@ -688,11 +691,11 @@ export function LobbyPage({
               <section className="space-y-4">
                 <h3 className="flex items-center gap-2 text-[10px] font-black uppercase tracking-[0.2em] text-gray-500">
                   <Trophy size={14} />
-                  Rule Settings
+                  {t("lobby.rules")}
                 </h3>
                 <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
                   <div>
-                    <label className="text-xs font-bold text-gray-400">対戦モード</label>
+                    <label className="text-xs font-bold text-gray-400">{t("lobby.mode")}</label>
                     <select
                       value={createDraft.mode}
                       className="lobby-native-select mt-2 w-full rounded-xl border border-white/10 bg-[#1e1e1e] p-3 text-sm text-white outline-hidden transition-all focus:border-cyan-500"
@@ -713,7 +716,7 @@ export function LobbyPage({
                     </select>
                   </div>
                   <div>
-                    <label className="text-xs font-bold text-gray-400">勝敗基準</label>
+                    <label className="text-xs font-bold text-gray-400">{t("lobby.winMetric")}</label>
                     <select
                       value={createDraft.win_metric}
                       className="lobby-native-select mt-2 w-full rounded-xl border border-white/10 bg-[#1e1e1e] p-3 text-sm text-white outline-hidden transition-all focus:border-cyan-500"
@@ -734,7 +737,7 @@ export function LobbyPage({
                   </div>
                 </div>
                 <div>
-                  <label className="text-xs font-bold text-gray-400">プレイスタイル</label>
+                  <label className="text-xs font-bold text-gray-400">{t("lobby.playStyle")}</label>
                   <div className="mt-2 flex gap-2">
                     {PLAY_STYLES.map((playStyle) => (
                       <button
@@ -758,7 +761,7 @@ export function LobbyPage({
                   </div>
                 </div>
                 <div>
-                  <label className="text-xs font-bold text-gray-400">難易度帯 (目安)</label>
+                  <label className="text-xs font-bold text-gray-400">{t("lobby.levelGuide")}</label>
                   <div className="mt-2 grid grid-cols-3 gap-2 sm:grid-cols-5">
                     {LEVEL_FILTERS.map((levelFilter) => (
                       <button
@@ -776,7 +779,7 @@ export function LobbyPage({
                             : "border-white/5 bg-[#1e1e1e] text-gray-500 hover:border-white/20"
                         }`}
                       >
-                        {levelLabels[levelFilter]}
+                        {levelFilter === "ANY" ? t("lobby.noLimit") : levelLabels[levelFilter]}
                       </button>
                     ))}
                   </div>
@@ -785,17 +788,17 @@ export function LobbyPage({
                   <div className="space-y-2">
                     <label className="flex items-center gap-2 text-xs font-bold text-gray-400">
                       <Users size={14} />
-                      最大人数
+                      {t("lobby.maxPlayers")}
                     </label>
                     <div className="rounded-lg border border-cyan-500/20 bg-cyan-500/10 px-4 py-3 text-xs font-bold text-cyan-400">
-                      BPL は 2P 固定です
+                      {t("lobby.bplTwoPlayers")}
                     </div>
                   </div>
                 ) : (
                   <div className="space-y-2">
                     <label className="flex items-center gap-2 text-xs font-bold text-gray-400">
                       <Users size={14} />
-                      最大人数
+                      {t("lobby.maxPlayers")}
                     </label>
                     <div className="flex gap-2">
                       {MAX_PLAYERS_OPTIONS.map((maxPlayers) => (
@@ -824,7 +827,7 @@ export function LobbyPage({
               <section className="space-y-4">
                 <h3 className="flex items-center gap-2 text-[10px] font-black uppercase tracking-[0.2em] text-gray-500">
                   <Eye size={14} />
-                  Visibility
+                  {t("lobby.visibility")}
                 </h3>
                 <div className="flex gap-1 rounded-xl bg-[#1e1e1e] p-1">
                   {VISIBILITIES.map((visibility) => (
@@ -851,7 +854,7 @@ export function LobbyPage({
                 {createDraft.visibility === "PRIVATE" ? (
                   <div className="space-y-2 rounded-xl border border-cyan-500/20 bg-cyan-500/10 p-3">
                     <label className="flex cursor-pointer items-center justify-between gap-3 text-xs font-bold text-cyan-100">
-                      <span>自動再戦する</span>
+                      <span>{t("lobby.autoRematch")}</span>
                       <button
                         type="button"
                         role="switch"
@@ -872,13 +875,13 @@ export function LobbyPage({
                       </button>
                     </label>
                     <p className="text-[11px] font-medium text-cyan-200/80">
-                      対戦終了の{AUTO_REMATCH_RESULT_SECONDS}秒後に次戦へ進みます。
+                      {t("lobby.rematchDelay", { seconds: AUTO_REMATCH_RESULT_SECONDS })}
                     </p>
                   </div>
                 ) : null}
                 <div>
                   <label htmlFor="create-room-join-code" className="text-xs font-bold text-gray-400">
-                    合言葉
+                    {t("lobby.passcode")}
                   </label>
                   <div className="relative mt-2">
                     <input
@@ -889,7 +892,7 @@ export function LobbyPage({
                       maxLength={JOIN_CODE_LENGTH}
                       aria-invalid={createJoinCodeError !== null}
                       aria-describedby={createJoinCodeError ? "create-room-join-code-error" : undefined}
-                      placeholder={createDraft.visibility === "PUBLIC" ? "任意（空欄なら合言葉なし）" : "空欄なら自動生成"}
+                      placeholder={createDraft.visibility === "PUBLIC" ? t("lobby.optionalPasscode") : t("lobby.generatePasscode")}
                       className={`w-full rounded-xl border bg-[#1e1e1e] p-3 pr-12 font-mono text-sm uppercase text-white outline-hidden transition-all placeholder:text-gray-700 ${
                         createJoinCodeError
                           ? createValidationFocusField === "join_code"
@@ -913,7 +916,7 @@ export function LobbyPage({
                       type="button"
                       onClick={() => setShowCreateJoinCode((current) => !current)}
                       className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-500 transition-colors hover:text-white"
-                      aria-label={showCreateJoinCode ? "合言葉を隠す" : "合言葉を表示"}
+                      aria-label={showCreateJoinCode ? t("lobby.hidePasscode") : t("lobby.showPasscode")}
                     >
                       {showCreateJoinCode ? <EyeOff size={18} /> : <Eye size={18} />}
                     </button>
@@ -928,13 +931,13 @@ export function LobbyPage({
               <section className="space-y-2">
                 <label className="flex items-center gap-2 text-[10px] font-black uppercase tracking-[0.2em] text-gray-500">
                   <MessageSquare size={14} />
-                  Room Comment
+                  {t("lobby.roomComment")}
                 </label>
                   <input
                     type="text"
                     maxLength={ROOM_COMMENT_MAX_LENGTH}
                     value={createDraft.room_comment}
-                    placeholder="例：☆12地力S+ 練習中 / 武器曲投げ合い"
+                    placeholder={t("lobby.roomNameExample")}
                     className="w-full rounded-xl border border-white/10 bg-[#1e1e1e] p-3 text-sm text-white outline-hidden transition-all placeholder:text-gray-700 focus:border-cyan-500"
                     onChange={(event) => {
                       const nextRoomComment = event.currentTarget.value;
@@ -963,7 +966,7 @@ export function LobbyPage({
                   onClick={closeCreateRoomModal}
                   className="flex-1 rounded-xl bg-white/5 py-4 font-bold text-white transition-all hover:bg-white/10"
                 >
-                  キャンセル
+                  {t("common.cancel")}
                 </button>
                 <button
                   type="button"
@@ -983,9 +986,9 @@ export function LobbyPage({
                     }
                     const validationErrors = collectCreateRoomValidationErrors();
                     if (validationErrors.length > 0) {
-                      const summaryPrefix = "入力内容に不備があります。赤枠の項目を確認してください。";
+                      const summaryPrefix = t("lobby.invalidFields");
                       const summaryWithCount =
-                        validationErrors.length > 1 ? `${summaryPrefix} (${validationErrors.length}件)` : summaryPrefix;
+                        validationErrors.length > 1 ? t("lobby.validationSummary", { summary: summaryPrefix, count: validationErrors.length }) : summaryPrefix;
                       setCreateValidationSummary(summaryWithCount);
                       setCreateError(null);
                       focusFirstCreateRoomError(validationErrors);
@@ -1005,7 +1008,7 @@ export function LobbyPage({
                         );
                       })
                       .catch((error) => {
-                        setCreateError(lobbyRequestError("ルームを作成できませんでした。設定を確認して、もう一度お試しください。", error));
+                        setCreateError(lobbyRequestError(t("lobby.createFailed"), error));
                       })
                       .finally(() => {
                         createRoomInFlightRef.current = false;
@@ -1019,7 +1022,7 @@ export function LobbyPage({
                     ) : (
                       <Plus size={18} />
                     )}
-                    {createBusy ? "作成中..." : "ルームを作成する"}
+                    {createBusy ? t("lobby.creating") : t("lobby.submitCreate")}
                   </span>
                 </button>
               </div>
@@ -1052,15 +1055,15 @@ export function LobbyPage({
               <div className="mb-6 inline-flex rounded-2xl border border-amber-500/20 bg-amber-500/10 p-4 text-amber-500">
                 <Lock size={32} strokeWidth={2.5} />
               </div>
-              <h2 className="mb-2 text-2xl font-black tracking-tight text-white">合言葉が必要です</h2>
+              <h2 className="mb-2 text-2xl font-black tracking-tight text-white">{t("lobby.codeRequired")}</h2>
               <p className="px-8 text-sm text-gray-500">
-                「<span className="font-bold text-gray-300">{roomTitle(selectedRoomForJoin)}</span>」に参加するには、ホストが設定した合言葉を入力してください。
+                {t("lobby.passcodeForRoom", { room: roomTitle(selectedRoomForJoin) })}
               </p>
             </div>
             <div className="flex flex-col gap-8 p-8 pt-4">
               <div className="space-y-4">
                 <div className="flex items-end justify-between px-1">
-                  <label className="text-[10px] font-black tracking-[0.2em] text-gray-500">合言葉を入力</label>
+                  <label className="text-[10px] font-black tracking-[0.2em] text-gray-500">{t("lobby.enterPasscode")}</label>
                   {joinModalError ? <span className="text-[10px] font-bold text-red-500">{joinModalError}</span> : null}
                 </div>
                 <div className="group relative">
@@ -1083,7 +1086,7 @@ export function LobbyPage({
                     type="button"
                     onClick={() => setShowRoomJoinCode((current) => !current)}
                     className="absolute right-4 top-1/2 -translate-y-1/2 text-gray-500 transition-colors hover:text-white"
-                    aria-label={showRoomJoinCode ? "合言葉を隠す" : "合言葉を表示"}
+                    aria-label={showRoomJoinCode ? t("lobby.hidePasscode") : t("lobby.showPasscode")}
                   >
                     {showRoomJoinCode ? <EyeOff size={20} /> : <Eye size={20} />}
                   </button>
@@ -1103,7 +1106,7 @@ export function LobbyPage({
                   }}
                   className="rounded-2xl bg-white/5 py-4 font-bold text-gray-400 transition-all hover:bg-white/10"
                 >
-                  キャンセル
+                  {t("common.cancel")}
                 </button>
                 <button
                   type="button"
@@ -1140,13 +1143,13 @@ export function LobbyPage({
                       : "bg-cyan-500 text-black shadow-[0_10px_30px_rgba(6,182,212,0.3)] hover:bg-cyan-400"
                   }`}
                 >
-                  参加する
+                  {t("lobby.submitJoin")}
                 </button>
               </div>
             </div>
             <div className="flex items-center justify-center gap-2 border-t border-white/5 bg-white/[0.02] px-8 py-5 text-[10px] font-black uppercase tracking-widest text-gray-600">
               <Search size={12} />
-              合言葉の確認
+              {t("lobby.checkPasscode")}
             </div>
           </div>
             </div>

@@ -1,3 +1,4 @@
+import type { MessageKey } from "../../i18n";
 import { EVENT_LIVE_SCORE_EXPIRY_MS, type EventParticipantState, type WinMetric } from "@infinitas/shared";
 import type { EventLiveScoreReading } from "../../services/event-live-score";
 import { liveScoreAt, visibleLiveScore } from "../../services/live-score-timeline";
@@ -5,17 +6,17 @@ import { liveBpCeiling } from "../room/live-score-stage";
 
 export const eventLiveStatusLabel = {
   live: "LIVE",
-  "finished-pending": "確定待ち",
-  confirmed: "✓ 確定",
-  stale: "取得停止",
-  disconnected: "切断中",
+  "finished-pending": "liveScore.pending",
+  confirmed: "liveScore.confirmed",
+  stale: "eventLive.stale",
+  disconnected: "eventRoom.disconnected",
   skipped: "SKIP",
-  next: "次曲から参加",
-  waiting: "開始待ち",
-  absent: "欠場",
-  left: "退出",
-  kicked: "Kick済み",
-};
+  next: "eventRoom.nextSongLabel",
+  waiting: "liveScore.waiting",
+  absent: "event.absent",
+  left: "eventRoom.left",
+  kicked: "eventRoom.removed",
+} as const satisfies Record<string, MessageKey | "LIVE" | "SKIP">;
 
 export interface EventLiveCardScore {
   state: keyof typeof eventLiveStatusLabel;

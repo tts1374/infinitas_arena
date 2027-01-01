@@ -5,6 +5,7 @@ import {
 } from "@infinitas/shared";
 import type { EventRoomStoreState } from "../../stores/event-room-store";
 import type { RoomStoreState } from "../../stores/room-store";
+import type { Locale } from "../../i18n/locale";
 import { buildEventLiveScoreStage } from "../event/event-live-score-stage";
 import { buildLiveScoreStage } from "../room/live-score-stage";
 import { getDifficultyShortLabel } from "../room/presentation-shared";
@@ -28,6 +29,7 @@ export interface OverlayPlayer {
 export interface OverlaySnapshot {
   version: 1;
   updatedAt: number;
+  locale?: Locale;
   active: boolean;
   roomMode: OverlayRoomMode;
   rule: OverlayRule;

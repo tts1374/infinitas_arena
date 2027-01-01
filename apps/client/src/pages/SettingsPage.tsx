@@ -1,8 +1,10 @@
+import { translate, useText, type MessageKey } from "../i18n";
+import { LanguageSettingsSection } from "../features/settings/LanguageSettingsSection";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { OverlaySettings } from "../features/overlay/OverlayControls";
 import { GamepadSettings } from "../features/gamepad/GamepadSettings";
 import { isLocalSongUnlockUnset, summarizeSongPacks } from "../features/room/song-unlock-summary";
-import { InitialSettingsGuide } from "../features/settings/InitialSettingsGuide";
+import { InitialSettingsGuide, TrackerReleaseLink } from "../features/settings/InitialSettingsGuide";
 import {
   SettingsBadge,
   SettingsCategoryPanel,
@@ -51,11 +53,11 @@ interface SettingsPageProps {
 const DJ_NAME_PATTERN = /^[a-zA-Z0-9.\-*&!?#$]*$/;
 const DJ_NAME_MAX_LENGTH = 6;
 const CONNECTION_MESSAGES = {
-  IDLE: { title: "接続を確認しています", help: null },
-  CONNECTING: { title: "接続を確認しています", help: null },
-  RUNNING: { title: "接続済み", help: null },
-  ERROR: { title: "未接続", help: "打鍵カウンタv3 の起動、ローカルAPIの有効化、ポート番号を確認してください。" },
-  UNAVAILABLE: { title: "接続を確認できません", help: "デスクトップアプリの設定画面で確認してください。" },
+  IDLE: { title: "settings.checkingConnection", help: null },
+  CONNECTING: { title: "settings.checkingConnection", help: null },
+  RUNNING: { title: "settings.connected", help: null },
+  ERROR: { title: "settings.disconnected", help: "settings.trackerTroubleshooting" },
+  UNAVAILABLE: { title: "settings.connectionUnknown", help: "settings.checkInDesktop" },
 } as const;
 
 const VOLUME_PREVIEW_SE_URL = "/se/count_beep.mp3";
@@ -119,12 +121,13 @@ function saveValidSettings() {
 }
 
 export function SettingsProblemNotice({ problem }: { problem: SettingsProblem }) {
+  const t = useText();
   return (
     <div className="space-y-2 [overflow-wrap:anywhere]">
       <p role="alert" className="text-sm font-semibold text-red-300">{problem.text}</p>
       {problem.detail ? (
         <details key={problem.detail} className="rounded-lg border border-white/10 px-3 py-2 text-xs text-gray-300">
-          <summary className="cursor-pointer">トラブルの詳細</summary>
+          <summary className="cursor-pointer">{t("glossary.technicalDetails")}</summary>
           <p className="mt-2 max-h-32 overflow-y-auto whitespace-pre-wrap">{problem.detail}</p>
         </details>
       ) : null}
@@ -133,16 +136,18 @@ export function SettingsProblemNotice({ problem }: { problem: SettingsProblem })
 }
 
 function RoomSettingsLock() {
+  const t = useText();
   return (
     <span className="rounded-full bg-amber-500/20 px-3 py-1 text-xs font-bold text-amber-300">
-      ルーム参加中は変更できません
+      {t("settings.roomLocked")}
     </span>
   );
 }
 
 export function SongPackErrorDialog({ error, onClose }: { error: unknown; onClose: () => void }) {
+  const t = useText();
   const problem = createSettingsProblem(
-    "インターネット接続を確認し、ロビーに戻ってから設定画面を開き直してください。",
+    t("settings.checkConnectionAndReopen"),
     error,
   );
   return (
@@ -155,7 +160,7 @@ export function SongPackErrorDialog({ error, onClose }: { error: unknown; onClos
           aria-labelledby="song-pack-error-title"
           className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-amber-500/25 bg-[#252526] p-7 shadow-[0_25px_70px_rgba(0,0,0,0.8)]"
         >
-          <h2 id="song-pack-error-title" className="text-xl font-black text-white">楽曲パック一覧の取得に失敗しました</h2>
+          <h2 id="song-pack-error-title" className="text-xl font-black text-white">{t("settings.packsLoadFailed")}</h2>
           <div className="mt-4">
             <SettingsProblemNotice problem={problem} />
           </div>
@@ -165,7 +170,7 @@ export function SongPackErrorDialog({ error, onClose }: { error: unknown; onClos
               onClick={onClose}
               className="rounded-xl bg-cyan-500 px-6 py-3 text-sm font-black text-black transition-all hover:bg-cyan-400"
             >
-              閉じる
+              {t("common.close")}
             </button>
           </div>
         </div>
@@ -174,27 +179,28 @@ export function SongPackErrorDialog({ error, onClose }: { error: unknown; onClos
   );
 }
 
-const categoryDescriptions: Record<SettingsCategory, string> = {
-  basic: "対戦画面やロビーに表示されるプレイヤー情報を設定します。",
-  songs: "所持している楽曲パックと解禁状況を設定します。",
-  tools: "打鍵カウンタv3 の接続を確認し、ゲームパッドや OBS を設定できます。",
-  advanced: "音声通知や試合履歴を管理します。",
-  other: "不具合の報告や改善要望を送信できます。",
-};
+const categoryDescriptions = {
+  basic: "settings.basicDescription",
+  songs: "settings.songsDescription",
+  tools: "settings.toolsDescription",
+  advanced: "settings.advancedDescription",
+  other: "settings.otherDescription",
+} as const;
 
 export function SettingsPage({ roomJoined, focusSongUnlocks = false, focusObsOverlay = false, onNavigateToLobby }: SettingsPageProps) {
+  const t = useText();
   const draft = useSettingsStore((state) => state.draft);
   const saved = useSettingsStore((state) => state.saved);
   const savedConnectionState = useSourceStore((state) => state.connectionStatus);
   const connectionState = draft.dakenCounterV3Port === saved.dakenCounterV3Port ? savedConnectionState : null;
   const connectionMessage = connectionState !== null
     ? CONNECTION_MESSAGES[connectionState]
-    : { title: "ポート番号が未保存です", help: "保存後に新しいポート番号で接続を確認します。" };
+    : { title: "settings.portUnsaved", help: "settings.portCheckAfterSave" } as const;
   const savedApiBaseUrl = saved.apiBaseUrl;
   const previewAudioRef = useRef<HTMLAudioElement | null>(null);
   const autosaveDebounceTimerRef = useRef<number | null>(null);
   const autosaveSavedTimerRef = useRef<number | null>(null);
-  const [displayNameError, setDisplayNameError] = useState<string | null>(null);
+  const [displayNameError, setDisplayNameError] = useState<MessageKey | null>(null);
   const [validationProblem, setValidationProblem] = useState<SettingsProblem | null>(null);
   const [saveProblem, setSaveProblem] = useState<SettingsProblem | null>(null);
   const [focusedErrorField, setFocusedErrorField] = useState<SettingsErrorField | null>(null);
@@ -216,13 +222,13 @@ export function SettingsPage({ roomJoined, focusSongUnlocks = false, focusObsOve
   const [saveStatus, setSaveStatus] = useState<SaveStatus>("idle");
   const saveStatusLabel =
     saveStatus === "saving"
-      ? "保存中"
+      ? t("settings.saving")
       : saveStatus === "saved"
-        ? "保存しました"
+        ? t("settings.saved")
         : saveStatus === "save_error"
-          ? "保存できませんでした"
+          ? t("settings.saveFailed")
           : saveStatus === "validation_error"
-            ? "未保存（入力エラー）"
+            ? t("settings.notSavedInvalid")
             : null;
   const saveStatusToneClass =
     saveStatus === "saving"
@@ -237,7 +243,7 @@ export function SettingsPage({ roomJoined, focusSongUnlocks = false, focusObsOve
   const requestedCategory = focusObsOverlay ? "tools" : focusSongUnlocks ? "songs" : null;
   const [category, setCategory] = useState<SettingsCategory>(requestedCategory ?? "basic");
   const [focusedCategory, setFocusedCategory] = useState<SettingsCategory | null>(requestedCategory);
-  const { label: categoryLabel, icon: CategoryIcon } = settingsCategories[category];
+  const { label: categoryKey, icon: CategoryIcon } = settingsCategories[category];
   const nameNeeded = validateDisplayName(saved.displayName) !== null;
   const songsUnset = isLocalSongUnlockUnset(saved);
   const toolsNeedCheck = !isValidPortNumber(saved.dakenCounterV3Port) || connectionState !== "RUNNING";
@@ -246,7 +252,7 @@ export function SettingsPage({ roomJoined, focusSongUnlocks = false, focusObsOve
     packCatalog.status === "ready" ? packCatalog.packs : null,
   );
   const packCountLabel = packTotal === null ? String(packCount) : `${packCount}/${packTotal}`;
-  const inputWarning = { label: "入力を確認", tone: "warning" } as const;
+  const inputWarning = { label: t("settings.checkInput"), tone: "warning" } as const;
 
   const togglePack = (packId: number) => {
     const currentOwnedPackIds = settingsStore.getState().draft.ownedPackIds;
@@ -368,15 +374,15 @@ export function SettingsPage({ roomJoined, focusSongUnlocks = false, focusObsOve
     const { displayNameError: nameError, portInvalid, result } = saveValidSettings();
     setDisplayNameError(nameError);
     setValidationProblem(portInvalid
-      ? { text: `ポート番号は ${SOURCE_PORT_MIN}〜${SOURCE_PORT_MAX} の整数で入力してください。` }
+      ? { text: t("settings.invalidPort", { min: SOURCE_PORT_MIN, max: SOURCE_PORT_MAX }) }
       : null);
     setFocusedErrorField(nameError !== null ? "display_name" : portInvalid ? "source_port" : null);
 
     if (result !== null && result.status !== "saved") {
       setSaveProblem(createSettingsProblem(
         result.status === "malformed"
-          ? "設定を読み込めず、変更を保存できませんでした。元の設定はこの端末に残っています。アプリを起動し直し、解決しなければフィードバックでお知らせください。"
-          : "設定を保存できませんでした。空き容量や保存先へのアクセス権を確認し、設定を入力し直してください。",
+          ? t("settings.readFailed")
+          : t("settings.writeFailed"),
         result.status === "error" ? result.reason : null,
       ));
       setSaveStatus("save_error");
@@ -435,7 +441,7 @@ export function SettingsPage({ roomJoined, focusSongUnlocks = false, focusObsOve
       setFeedbackSent(true);
     } catch (error) {
       setFeedbackProblem(createSettingsProblem(
-        "フィードバックを送信できませんでした。インターネット接続を確認し、もう一度送信してください。",
+        t("settings.feedbackFailed"),
         error,
       ));
     } finally {
@@ -450,8 +456,8 @@ export function SettingsPage({ roomJoined, focusSongUnlocks = false, focusObsOve
       const result = await matchHistoryOverlayService.resetHistory();
       setMatchHistoryReset(result.status === "saved" ? "success" : createSettingsProblem(
         result.status === "malformed"
-          ? "試合履歴を読み込めず、消去できませんでした。元の履歴はこの端末に残っています。アプリを起動し直し、解決しなければフィードバックでお知らせください。"
-          : "試合履歴をリセットできませんでした。時間をおいてもう一度お試しください。",
+          ? t("settings.historyReadFailed")
+          : t("settings.historyResetFailed"),
         result.status === "error" ? result.reason : null,
       ));
     } finally {
@@ -465,22 +471,22 @@ export function SettingsPage({ roomJoined, focusSongUnlocks = false, focusObsOve
         active={category}
         status={{
           basic: {
-            summary: "DJ NAME・プロフィール",
-            badge: displayNameError ? inputWarning : nameNeeded ? { label: "要設定", tone: "warning" } : undefined,
+            summary: t("settings.playerSummary"),
+            badge: displayNameError ? inputWarning : nameNeeded ? { label: t("settings.required"), tone: "warning" } : undefined,
           },
           songs: {
-            summary: songsUnset ? "初期曲のみ対象" : `所持 ${packCountLabel} パック`,
-            badge: roomJoined ? { label: "ロック", tone: "warning" }
-              : songsUnset ? { label: "未設定", tone: "warning" }
+            summary: songsUnset ? t("settings.baseSongs") : t("settings.ownedPacksCount", { count: packCountLabel }),
+            badge: roomJoined ? { label: t("settings.locked"), tone: "warning" }
+              : songsUnset ? { label: t("settings.notConfigured"), tone: "warning" }
               : { label: packCountLabel, tone: "neutral" },
           },
           tools: {
-            summary: `パッド ${draft.gamepadEnabled ? "ON" : "OFF"} · OBS ${draft.obsOverlayEnabled ? "ON" : "OFF"}`,
+            summary: t("settings.padObsSummary", { gamepad: draft.gamepadEnabled ? "ON" : "OFF", obs: draft.obsOverlayEnabled ? "ON" : "OFF" }),
             badge: validationProblem ? inputWarning
-              : toolsNeedCheck ? { label: "要確認", tone: "warning" } : { label: "接続済", tone: "success" },
+              : toolsNeedCheck ? { label: t("settings.checkRequired"), tone: "warning" } : { label: t("settings.connectedShort"), tone: "success" },
           },
-          advanced: { summary: "音声通知・試合履歴" },
-          other: { summary: "フィードバック送信" },
+          advanced: { summary: t("settings.advancedSummary") },
+          other: { summary: t("settings.feedback") },
         }}
         onSelect={selectCategory}
         onBack={() => {
@@ -501,13 +507,13 @@ export function SettingsPage({ roomJoined, focusSongUnlocks = false, focusObsOve
                   tabIndex={category === "songs" ? -1 : undefined}
                   className="text-xl font-black text-white"
                 >
-                  {categoryLabel}
+                  {t(categoryKey)}
                 </h2>
                 {category === "songs" ? (
-                  roomJoined ? <RoomSettingsLock /> : songsUnset ? <SettingsBadge label="未設定（初期曲のみ対象）" tone="warning" /> : null
+                  roomJoined ? <RoomSettingsLock /> : songsUnset ? <SettingsBadge label={t("settings.noPacksSet")} tone="warning" /> : null
                 ) : null}
               </div>
-              <p className="text-xs leading-relaxed text-gray-300">{categoryDescriptions[category]}</p>
+              <p className="text-xs leading-relaxed text-gray-300">{t(categoryDescriptions[category])}</p>
             </div>
             <div className="shrink-0" aria-live="polite" aria-atomic="true">
               <div className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-bold ${saveStatusToneClass}`}>
@@ -520,7 +526,7 @@ export function SettingsPage({ roomJoined, focusSongUnlocks = false, focusObsOve
                 ) : (
                   <Save size={14} aria-hidden="true" />
                 )}
-                {saveStatusLabel ?? "自動保存"}
+                {saveStatusLabel ?? t("settings.autosave")}
               </div>
             </div>
           </header>
@@ -538,8 +544,8 @@ export function SettingsPage({ roomJoined, focusSongUnlocks = false, focusObsOve
             <section className="space-y-4 rounded-2xl border border-white/10 bg-[#1b1b1f] p-4 sm:p-5">
               <div className="flex flex-wrap items-center gap-2.5 border-b border-white/10 pb-3">
                 <User size={18} className="text-cyan-400" aria-hidden="true" />
-                <h3 className="text-sm font-bold text-white">プレイヤー情報</h3>
-                <span className="rounded-full border border-cyan-400/30 bg-cyan-400/10 px-2 py-0.5 text-[10px] font-bold text-cyan-200">対戦に必須</span>
+                <h3 className="text-sm font-bold text-white">{t("settings.player")}</h3>
+                <span className="rounded-full border border-cyan-400/30 bg-cyan-400/10 px-2 py-0.5 text-[10px] font-bold text-cyan-200">{t("settings.requiredForMatch")}</span>
               </div>
 
               <div className="max-w-[25rem]">
@@ -570,17 +576,18 @@ export function SettingsPage({ roomJoined, focusSongUnlocks = false, focusObsOve
                   }`}
                 />
                 <p id="settings-dj-name-hint" className="mt-2 text-xs text-gray-400">
-                  半角6文字以内で、英数字と . - * &amp; ! ? # $ が使えます。
+                  {t("settings.nameHint")}
                 </p>
                 {displayNameError ? (
-                  <p id="settings-dj-name-error" className="mt-2 text-sm font-semibold text-red-400">{displayNameError}</p>
+                  <p id="settings-dj-name-error" className="mt-2 text-sm font-semibold text-red-400">{t(displayNameError)}</p>
                 ) : null}
               </div>
             </section>
+            <LanguageSettingsSection />
           </SettingsCategoryPanel>
 
           <SettingsCategoryPanel category="songs" active={category}>
-            <section aria-label="解禁曲と所持パック" className="space-y-4 rounded-2xl border border-white/10 bg-[#1b1b1f] p-4 sm:p-5">
+            <section aria-label={t("settings.unlocksAndPacks")} className="space-y-4 rounded-2xl border border-white/10 bg-[#1b1b1f] p-4 sm:p-5">
               <div className="grid gap-2.5 border-b border-white/10 pb-4 @min-[34rem]:grid-cols-3">
                 <button
                   type="button"
@@ -593,7 +600,7 @@ export function SettingsPage({ roomJoined, focusSongUnlocks = false, focusObsOve
                       : "border-white/5 bg-[#1e1e1e] text-gray-400 hover:border-white/20"
                   } ${roomJoined ? "cursor-not-allowed opacity-70" : ""}`}
                 >
-                  <span className="font-bold">BIT解禁曲</span>
+                  <span className="font-bold">{t("settings.bitUnlocks")}</span>
                   {draft.bitUnlockEnabled ? <CheckSquare size={20} /> : <Square size={20} />}
                 </button>
                 <button
@@ -607,7 +614,7 @@ export function SettingsPage({ roomJoined, focusSongUnlocks = false, focusObsOve
                       : "border-white/5 bg-[#1e1e1e] text-gray-400 hover:border-white/20"
                   } ${roomJoined ? "cursor-not-allowed opacity-70" : ""}`}
                 >
-                  <span className="font-bold">DJP解禁曲</span>
+                  <span className="font-bold">{t("settings.djpUnlocks")}</span>
                   {draft.djpUnlockEnabled ? <CheckSquare size={20} /> : <Square size={20} />}
                 </button>
                 <button
@@ -621,14 +628,14 @@ export function SettingsPage({ roomJoined, focusSongUnlocks = false, focusObsOve
                       : "border-white/5 bg-[#1e1e1e] text-gray-400 hover:border-white/20"
                   } ${roomJoined ? "cursor-not-allowed opacity-70" : ""}`}
                 >
-                  <span className="font-bold">LEGGENDARIA譜面</span>
+                  <span className="font-bold">{t("settings.leggendaria")}</span>
                   {draft.allowLeggendaria ? <CheckSquare size={20} /> : <Square size={20} />}
                 </button>
               </div>
 
               <div className="space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h3 className="text-xs font-bold text-gray-300">所持パック <span className="ml-1 text-gray-400">{packCountLabel}</span></h3>
+                  <h3 className="text-xs font-bold text-gray-300">{t("settings.ownedPacks")} <span className="ml-1 text-gray-400">{packCountLabel}</span></h3>
                   <div className="flex flex-wrap gap-x-4 gap-y-2">
                     <button
                       type="button"
@@ -641,7 +648,7 @@ export function SettingsPage({ roomJoined, focusSongUnlocks = false, focusObsOve
                       }}
                       className="text-xs font-bold text-cyan-400 hover:underline disabled:cursor-not-allowed disabled:text-gray-600 disabled:no-underline"
                     >
-                      すべて選択
+                      {t("settings.selectAll")}
                     </button>
                     <button
                       type="button"
@@ -649,13 +656,13 @@ export function SettingsPage({ roomJoined, focusSongUnlocks = false, focusObsOve
                       onClick={() => updateSongSettings("ownedPackIds", [])}
                       className="text-xs font-bold text-gray-500 hover:underline disabled:cursor-not-allowed disabled:text-gray-600 disabled:no-underline"
                     >
-                      すべて解除
+                      {t("settings.clearAll")}
                     </button>
                   </div>
                 </div>
 
                 {isSongPackLoading ? (
-                  <p className="text-xs font-semibold text-cyan-300">楽曲パック一覧を取得中…</p>
+                  <p className="text-xs font-semibold text-cyan-300">{t("settings.loadingPacks")}</p>
                 ) : null}
 
                 <div className="grid max-h-96 grid-cols-1 gap-2 overflow-y-auto pr-2 custom-scrollbar @min-[34rem]:grid-cols-2">
@@ -691,7 +698,7 @@ export function SettingsPage({ roomJoined, focusSongUnlocks = false, focusObsOve
                   })}
                 </div>
                 {!isSongPackLoading && songPacks.length === 0 ? (
-                  <p className="text-xs font-semibold text-gray-500">楽曲パック一覧を取得できませんでした。</p>
+                  <p className="text-xs font-semibold text-gray-500">{t("settings.noPacksLoaded")}</p>
                 ) : null}
               </div>
             </section>
@@ -701,27 +708,28 @@ export function SettingsPage({ roomJoined, focusSongUnlocks = false, focusObsOve
             <section aria-labelledby="settings-daken-heading" className="space-y-4 rounded-2xl border border-white/10 bg-[#1b1b1f] p-4 sm:p-5">
               <div className="flex flex-wrap items-center gap-2.5 border-b border-white/10 pb-3">
                 <Database size={18} className="text-cyan-400" aria-hidden="true" />
-                <h3 id="settings-daken-heading" className="text-sm font-bold text-white">打鍵カウンタv3</h3>
-                <span className="rounded-full border border-cyan-400/30 bg-cyan-400/10 px-2 py-0.5 text-[10px] font-bold text-cyan-200">対戦に必須</span>
+                <h3 id="settings-daken-heading" className="text-sm font-bold text-white">{t("glossary.dakenCounter")}</h3>
+                <span className="rounded-full border border-cyan-400/30 bg-cyan-400/10 px-2 py-0.5 text-[10px] font-bold text-cyan-200">{t("settings.requiredForMatch")}</span>
                 {roomJoined ? <RoomSettingsLock /> : null}
               </div>
               <div className="grid gap-3 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] lg:gap-5">
                 <div className="space-y-3">
                   <ol id="settings-source-hint" className="list-decimal space-y-1 pl-5 text-xs leading-relaxed text-gray-300">
-                    <li>打鍵カウンタv3 を起動してください。</li>
-                    <li>基本設定で「ローカルAPIを有効にする」をオンにしてください。</li>
-                    <li>表示されたポート番号を入力してください。</li>
+                    <li>{t("settings.launchTracker")}</li>
+                    <li>{t("settings.enableLocalApi")}</li>
+                    <li>{t("settings.enterShownPort")}</li>
                   </ol>
+                  <TrackerReleaseLink />
                   <div role="status" className="rounded-xl border border-white/10 bg-[#252526] px-3 py-2.5">
                     <p className={`text-sm font-bold ${connectionState === "RUNNING" ? "text-emerald-300" : connectionState === "ERROR" ? "text-amber-300" : "text-gray-200"}`}>
-                      {connectionMessage.title}
+                      {t(connectionMessage.title)}
                     </p>
-                    {connectionMessage.help ? <p className="mt-1 text-xs leading-relaxed text-gray-300">{connectionMessage.help}</p> : null}
+                    {connectionMessage.help ? <p className="mt-1 text-xs leading-relaxed text-gray-300">{t(connectionMessage.help)}</p> : null}
                   </div>
                 </div>
                 <div className="min-w-0 space-y-2">
                   <label htmlFor="settings-source-input" className="mb-2 block text-xs font-bold text-gray-300">
-                    ポート番号
+                    {t("settings.port")}
                   </label>
                   <input
                     id="settings-source-input"
@@ -754,10 +762,10 @@ export function SettingsPage({ roomJoined, focusSongUnlocks = false, focusObsOve
                     <div id="settings-source-error"><SettingsProblemNotice problem={validationProblem} /></div>
                   ) : null}
                   <details className="rounded-lg border border-white/10 px-3 py-2 text-xs text-gray-300 [overflow-wrap:anywhere]">
-                    <summary className="cursor-pointer">接続先の詳細</summary>
+                    <summary className="cursor-pointer">{t("settings.connectionDetails")}</summary>
                     <div className="mt-2 space-y-1">
-                      <p>ローカル API v1 <code>ws://127.0.0.1:{saved.dakenCounterV3Port}/api/v1</code></p>
-                      <p>既定のポート番号 <code>{DAKEN_COUNTER_V3_DEFAULT_PORT}</code></p>
+                      <p>{t("settings.localApi")} <code>ws://127.0.0.1:{saved.dakenCounterV3Port}/api/v1</code></p>
+                      <p>{t("settings.defaultPort")} <code>{DAKEN_COUNTER_V3_DEFAULT_PORT}</code></p>
                     </div>
                   </details>
                 </div>
@@ -766,8 +774,8 @@ export function SettingsPage({ roomJoined, focusSongUnlocks = false, focusObsOve
 
             <section aria-labelledby="settings-optional-tools-heading" className="space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <h3 id="settings-optional-tools-heading" className="text-xs font-bold text-gray-300">操作・配信サポート（任意）</h3>
-                {roomJoined ? <p className="text-xs font-semibold text-emerald-300">ルーム参加中も変更できます</p> : null}
+                <h3 id="settings-optional-tools-heading" className="text-xs font-bold text-gray-300">{t("settings.controlAndStreaming")}</h3>
+                {roomJoined ? <p className="text-xs font-semibold text-emerald-300">{t("settings.changeDuringMatch")}</p> : null}
               </div>
               <GamepadSettings settings={draft} onChange={update => {
                 settingsStore.updateGamepad(update);
@@ -793,20 +801,20 @@ export function SettingsPage({ roomJoined, focusSongUnlocks = false, focusObsOve
             <section className="space-y-4 rounded-2xl border border-white/10 bg-[#1b1b1f] p-4 sm:p-5">
               <div className="flex items-center gap-3 border-b border-white/5 pb-4">
                 <Volume2 size={20} className="text-cyan-400" />
-                <h3 className="text-sm font-bold text-white">音声通知</h3>
+                <h3 className="text-sm font-bold text-white">{t("settings.voice")}</h3>
               </div>
 
               <div className="max-w-md space-y-4">
                 <div className="flex items-end justify-between gap-4">
                   <div className="space-y-1">
-                    <label htmlFor="settings-voice-volume" className="text-xs font-bold text-gray-400">音量</label>
+                    <label htmlFor="settings-voice-volume" className="text-xs font-bold text-gray-400">{t("settings.volume")}</label>
                     <div className="text-3xl font-black italic text-white">
                       {draft.voiceMuted ? "MUTE" : draft.voiceVolume}
                     </div>
                   </div>
                   <button
                     type="button"
-                    aria-label={draft.voiceMuted ? "消音を解除" : "消音"}
+                    aria-label={draft.voiceMuted ? t("settings.unmute") : t("settings.mute")}
                     onClick={() => {
                       settingsStore.updateVoiceMuted(!settingsStore.getState().draft.voiceMuted);
                       queueAutosave();
@@ -837,8 +845,8 @@ export function SettingsPage({ roomJoined, focusSongUnlocks = false, focusObsOve
                 />
 
                 <div className="flex justify-between text-[10px] font-black uppercase tracking-tighter text-gray-600">
-                  <span>最小</span>
-                  <span>最大</span>
+                  <span>{t("settings.min")}</span>
+                  <span>{t("settings.max")}</span>
                 </div>
 
                 <button
@@ -854,9 +862,9 @@ export function SettingsPage({ roomJoined, focusSongUnlocks = false, focusObsOve
                   }`}
                 >
                   <div className="space-y-1">
-                    <p className="text-sm font-bold">演出SEを再生する</p>
+                    <p className="text-sm font-bold">{t("settings.soundEffects")}</p>
                     <p className="text-[11px] font-semibold text-gray-500">
-                      ルーム入室時の初期値として使われます。
+                      {t("settings.soundEffectsDefault")}
                     </p>
                   </div>
                   {draft.enablePresentationSe ? <CheckSquare size={20} /> : <Square size={20} />}
@@ -867,12 +875,12 @@ export function SettingsPage({ roomJoined, focusSongUnlocks = false, focusObsOve
             <section className="space-y-4 rounded-2xl border border-white/10 bg-[#1b1b1f] p-4 sm:p-5">
               <div className="flex items-center gap-3 border-b border-white/5 pb-4">
                 <Database size={20} className="text-cyan-400" />
-                <h3 className="text-sm font-bold text-white">試合履歴</h3>
+                <h3 className="text-sm font-bold text-white">{t("settings.matchHistory")}</h3>
               </div>
 
               <div className="max-w-md space-y-4">
                 <p className="text-sm font-semibold leading-relaxed text-gray-300">
-                  今回のアプリ起動後に記録された試合履歴を消去します。試合履歴ウィンドウは左サイドバーの「対戦履歴」から開けます。
+                  {t("settings.clearHistoryHint")}
                 </p>
                 <button
                   type="button"
@@ -886,10 +894,10 @@ export function SettingsPage({ roomJoined, focusSongUnlocks = false, focusObsOve
                       : "bg-red-500/90 text-white hover:bg-red-400"
                   }`}
                 >
-                  {isResettingMatchHistory ? "リセット中…" : "試合履歴をリセット"}
+                  {isResettingMatchHistory ? t("settings.resettingHistory") : t("settings.resetHistory")}
                 </button>
                 {matchHistoryReset === "success" ? (
-                  <p role="status" className="text-sm font-semibold text-emerald-300">試合履歴をリセットしました。</p>
+                  <p role="status" className="text-sm font-semibold text-emerald-300">{t("settings.resetHistoryDone")}</p>
                 ) : matchHistoryReset ? <SettingsProblemNotice problem={matchHistoryReset} /> : null}
               </div>
             </section>
@@ -899,7 +907,7 @@ export function SettingsPage({ roomJoined, focusSongUnlocks = false, focusObsOve
             <section className="space-y-4 rounded-2xl border border-white/10 bg-[#1b1b1f] p-4 sm:p-5">
               <div className="flex items-center gap-2.5 border-b border-white/10 pb-3">
                 <MessageSquare size={18} className="text-cyan-400" aria-hidden="true" />
-                <h3 className="text-sm font-bold text-white">フィードバック送信</h3>
+                <h3 className="text-sm font-bold text-white">{t("settings.feedback")}</h3>
               </div>
               <button
                 type="button"
@@ -911,10 +919,10 @@ export function SettingsPage({ roomJoined, focusSongUnlocks = false, focusObsOve
                 className="inline-flex items-center gap-2 rounded-xl border border-cyan-400/40 bg-cyan-500/20 px-4 py-2 text-sm font-black text-cyan-200 transition-all hover:bg-cyan-500/30"
               >
                 <MessageSquare size={16} />
-                フィードバックを送信
+                {t("settings.sendFeedback")}
               </button>
               {feedbackSent ? (
-                <p role="status" className="mt-3 text-xs font-bold text-emerald-300">送信しました</p>
+                <p role="status" className="mt-3 text-xs font-bold text-emerald-300">{t("settings.feedbackSent")}</p>
               ) : null}
             </section>
           </SettingsCategoryPanel>
@@ -936,16 +944,16 @@ export function SettingsPage({ roomJoined, focusSongUnlocks = false, focusObsOve
               className="flex max-h-[90vh] w-full max-w-[680px] flex-col overflow-hidden rounded-2xl border border-white/10 bg-[#252526] shadow-[0_25px_70px_rgba(0,0,0,0.8)]"
             >
               <div className="flex items-center justify-between border-b border-white/5 bg-white/[0.02] px-8 py-6">
-                <h2 id="settings-feedback-title" className="text-xl font-black text-white">フィードバック送信</h2>
+                <h2 id="settings-feedback-title" className="text-xl font-black text-white">{t("settings.feedback")}</h2>
               </div>
               <div className="flex flex-col gap-5 overflow-y-auto p-8">
                 <div className="rounded-xl border border-amber-500/20 bg-amber-500/5 p-4 text-xs leading-relaxed text-amber-100">
-                  <p>送信内容は、不具合報告や改善要望として誰でも閲覧できる場所に公開される場合があります。</p>
-                  <p>個人情報、ルームの合言葉、自分や他の人のDJ NAME、端末内のファイルの場所は入力しないでください。</p>
+                  <p>{t("settings.feedbackPublic")}</p>
+                  <p>{t("settings.feedbackPrivacy")}</p>
                 </div>
 
                 <div className="space-y-2">
-                  <label htmlFor="settings-feedback-category" className="text-[10px] font-black uppercase tracking-[0.2em] text-gray-300">種別</label>
+                  <label htmlFor="settings-feedback-category" className="text-[10px] font-black uppercase tracking-[0.2em] text-gray-300">{t("settings.feedbackType")}</label>
                   <select
                     id="settings-feedback-category"
                     value={feedbackDraft.category}
@@ -956,14 +964,14 @@ export function SettingsPage({ roomJoined, focusSongUnlocks = false, focusObsOve
                     }}
                     className="w-full rounded-xl border border-white/10 bg-[#1e1e1e] p-3 text-sm font-bold text-white outline-hidden transition-all focus:border-cyan-500"
                   >
-                    <option value="bug">不具合報告</option>
-                    <option value="feature">改善要望</option>
-                    <option value="other">その他</option>
+                    <option value="bug">{t("settings.feedbackBug")}</option>
+                    <option value="feature">{t("settings.feedbackSuggestion")}</option>
+                    <option value="other">{t("settings.feedbackOther")}</option>
                   </select>
                 </div>
 
                 <div className="space-y-2">
-                  <label htmlFor="settings-feedback-subject" className="text-[10px] font-black uppercase tracking-[0.2em] text-gray-300">件名</label>
+                  <label htmlFor="settings-feedback-subject" className="text-[10px] font-black uppercase tracking-[0.2em] text-gray-300">{t("settings.feedbackSubject")}</label>
                   <input
                     id="settings-feedback-subject"
                     type="text"
@@ -981,7 +989,7 @@ export function SettingsPage({ roomJoined, focusSongUnlocks = false, focusObsOve
                 {feedbackDraft.category === "bug" ? (
                   <>
                     <FeedbackTextarea
-                      label="何が起きましたか？"
+                      label={t("settings.feedbackWhatHappened")}
                       value={feedbackDraft.summary}
                       maxLength={FEEDBACK_SUMMARY_MAX_LENGTH}
                       onChange={(value) => {
@@ -990,7 +998,7 @@ export function SettingsPage({ roomJoined, focusSongUnlocks = false, focusObsOve
                       }}
                     />
                     <FeedbackTextarea
-                      label="その前に何をしていましたか？（任意）"
+                      label={t("settings.feedbackBefore")}
                       value={feedbackDraft.steps}
                       maxLength={FEEDBACK_STEPS_MAX_LENGTH}
                       onChange={(value) => {
@@ -999,7 +1007,7 @@ export function SettingsPage({ roomJoined, focusSongUnlocks = false, focusObsOve
                       }}
                     />
                     <FeedbackTextarea
-                      label="補足（任意）"
+                      label={t("settings.feedbackExtra")}
                       value={feedbackDraft.supplement}
                       maxLength={FEEDBACK_SUPPLEMENT_MAX_LENGTH}
                       onChange={(value) => {
@@ -1013,7 +1021,7 @@ export function SettingsPage({ roomJoined, focusSongUnlocks = false, focusObsOve
                 {feedbackDraft.category === "feature" ? (
                   <>
                     <FeedbackTextarea
-                      label="困っていること"
+                      label={t("settings.feedbackProblem")}
                       value={feedbackDraft.problem}
                       maxLength={FEEDBACK_PROBLEM_MAX_LENGTH}
                       onChange={(value) => {
@@ -1022,7 +1030,7 @@ export function SettingsPage({ roomJoined, focusSongUnlocks = false, focusObsOve
                       }}
                     />
                     <FeedbackTextarea
-                      label="こうしてほしい"
+                      label={t("settings.feedbackProposal")}
                       value={feedbackDraft.proposal}
                       maxLength={FEEDBACK_PROPOSAL_MAX_LENGTH}
                       onChange={(value) => {
@@ -1035,7 +1043,7 @@ export function SettingsPage({ roomJoined, focusSongUnlocks = false, focusObsOve
 
                 {feedbackDraft.category === "other" ? (
                   <FeedbackTextarea
-                    label="内容"
+                    label={t("settings.feedbackContent")}
                     value={feedbackDraft.content}
                     maxLength={FEEDBACK_CONTENT_MAX_LENGTH}
                     onChange={(value) => {
@@ -1058,7 +1066,7 @@ export function SettingsPage({ roomJoined, focusSongUnlocks = false, focusObsOve
                     }}
                     className="flex-1 rounded-xl bg-white/5 py-4 font-bold text-white transition-all hover:bg-white/10 disabled:cursor-not-allowed disabled:opacity-50"
                   >
-                    キャンセル
+                    {t("common.cancel")}
                   </button>
                   <button
                     type="button"
@@ -1072,7 +1080,7 @@ export function SettingsPage({ roomJoined, focusSongUnlocks = false, focusObsOve
                         : "bg-cyan-500 text-black shadow-[0_10px_20px_rgba(6,182,212,0.2)] hover:bg-cyan-400"
                     }`}
                   >
-                    {isFeedbackSubmitting ? "送信中…" : "送信"}
+                    {isFeedbackSubmitting ? t("settings.sending") : t("settings.send")}
                   </button>
                 </div>
               </div>
@@ -1093,18 +1101,18 @@ function createSettingsProblem(text: string, error: unknown): SettingsProblem {
   return detail.trim().length > 0 ? { text, detail } : { text };
 }
 
-function validateDisplayName(value: string): string | null {
+function validateDisplayName(value: string): MessageKey | null {
   const trimmed = value.trim();
   if (trimmed.length === 0) {
-    return "DJ NAME を入力してください。";
+    return "settings.nameRequired";
   }
 
   if (Array.from(trimmed).length > DJ_NAME_MAX_LENGTH) {
-    return "DJ NAME は6文字以内で入力してください。";
+    return "settings.nameTooLong";
   }
 
   if (!DJ_NAME_PATTERN.test(trimmed)) {
-    return "DJ NAME に使用できない文字が含まれています。";
+    return "settings.nameInvalid";
   }
 
   return null;
@@ -1126,49 +1134,49 @@ function createInitialFeedbackDraft(): FeedbackDraft {
 function validateFeedbackDraft(draft: FeedbackDraft): string | null {
   const title = draft.title.trim();
   if (title.length === 0) {
-    return "件名は必須です。";
+    return translate("settings.feedbackSubjectRequired");
   }
   if (Array.from(title).length > FEEDBACK_TITLE_MAX_LENGTH) {
-    return "件名は100文字以内で入力してください。";
+    return translate("settings.feedbackSubjectTooLong");
   }
 
   if (draft.category === "bug") {
     if (draft.summary.trim().length === 0) {
-      return "何が起きましたか？は必須です。";
+      return translate("settings.feedbackWhatRequired");
     }
     if (Array.from(draft.summary.trim()).length > FEEDBACK_SUMMARY_MAX_LENGTH) {
-      return "何が起きましたか？は2000文字以内で入力してください。";
+      return translate("settings.feedbackWhatTooLong");
     }
     if (Array.from(draft.steps.trim()).length > FEEDBACK_STEPS_MAX_LENGTH) {
-      return "その前に何をしていましたか？は2000文字以内で入力してください。";
+      return translate("settings.feedbackBeforeTooLong");
     }
     if (Array.from(draft.supplement.trim()).length > FEEDBACK_SUPPLEMENT_MAX_LENGTH) {
-      return "補足は2000文字以内で入力してください。";
+      return translate("settings.feedbackExtraTooLong");
     }
     return null;
   }
 
   if (draft.category === "feature") {
     if (draft.problem.trim().length === 0) {
-      return "困っていることは必須です。";
+      return translate("settings.feedbackProblemRequired");
     }
     if (draft.proposal.trim().length === 0) {
-      return "こうしてほしいは必須です。";
+      return translate("settings.feedbackProposalRequired");
     }
     if (Array.from(draft.problem.trim()).length > FEEDBACK_PROBLEM_MAX_LENGTH) {
-      return "困っていることは2000文字以内で入力してください。";
+      return translate("settings.feedbackProblemTooLong");
     }
     if (Array.from(draft.proposal.trim()).length > FEEDBACK_PROPOSAL_MAX_LENGTH) {
-      return "こうしてほしいは2000文字以内で入力してください。";
+      return translate("settings.feedbackProposalTooLong");
     }
     return null;
   }
 
   if (draft.content.trim().length === 0) {
-    return "内容は必須です。";
+    return translate("settings.feedbackContentRequired");
   }
   if (Array.from(draft.content.trim()).length > FEEDBACK_CONTENT_MAX_LENGTH) {
-    return "内容は3000文字以内で入力してください。";
+    return translate("settings.feedbackContentTooLong");
   }
 
   return null;

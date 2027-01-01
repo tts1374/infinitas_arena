@@ -302,3 +302,20 @@ fn rejects_extra_and_missing_required_fields_at_the_native_boundary() {
         assert!(serde_json::from_value::<OverlaySnapshot>(missing).is_err());
     }
 }
+
+#[test]
+fn overlay_locale_is_optional_and_survives_sanitizing_an_idle_snapshot() {
+    let legacy = serde_json::to_value(OverlaySnapshot::idle()).unwrap();
+    assert!(legacy.get("locale").is_none());
+    assert!(serde_json::from_value::<OverlaySnapshot>(legacy.clone()).is_ok());
+
+    for locale in ["ja", "en", "ko"] {
+        let mut payload = legacy.clone();
+        payload["locale"] = json!(locale);
+        let snapshot: OverlaySnapshot = serde_json::from_value(payload).unwrap();
+        assert_eq!(
+            serde_json::to_value(snapshot.sanitize().unwrap()).unwrap()["locale"],
+            json!(locale),
+        );
+    }
+}

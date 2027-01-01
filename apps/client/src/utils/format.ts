@@ -1,3 +1,5 @@
+import { currentLocale } from "../i18n";
+
 export function formatDateTime(value: string | null | undefined): string {
   if (!value) {
     return "-";
@@ -8,7 +10,7 @@ export function formatDateTime(value: string | null | undefined): string {
     return value;
   }
 
-  return new Intl.DateTimeFormat("ja-JP", {
+  return new Intl.DateTimeFormat(currentLocale(), {
     month: "2-digit",
     day: "2-digit",
     hour: "2-digit",

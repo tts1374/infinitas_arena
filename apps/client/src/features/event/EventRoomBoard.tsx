@@ -1,3 +1,4 @@
+import { translate, useText } from "../../i18n";
 import type { EventOverallResultEntry, EventRoundResult, WinMetric } from "@infinitas/shared";
 import type { ReactNode } from "react";
 import { liveBpCeiling } from "../room/live-score-stage";
@@ -9,19 +10,21 @@ type ScoreStatus = EventLiveCardScore["state"];
 type RenderAction = (id: string) => ReactNode;
 
 export function eventTrackHeading(metric: string, meta: string) {
-  return <p className="event-board-column-heading" aria-hidden="true"><span>順位 · DJ NAME</span><span>{metric} / 1位差 / {meta}</span></p>;
+  return <p className="event-board-column-heading" aria-hidden="true"><span>{translate("event.rankAndName")}</span><span>{metric}  {translate("event.leaderGap")} {meta}</span></p>;
 }
 
 function Name({ name, self }: { name: string; self: boolean }) {
+  const t = useText();
   return <>
     <span className="truncate" title={name}>{name}</span>
-    {self && <span className="event-board-you" aria-label="あなた">YOU</span>}
+    {self && <span className="event-board-you" aria-label={t("event.self")}>{t("event.self")}</span>}
   </>;
 }
 
 function EventBoardStatus({ status, detail }: { status: ScoreStatus; detail?: string }) {
+  const t = useText();
   return <span className="event-board-status" data-status={status} title={detail}>
-    {detail === "締切まで未提出" ? "未提出" : detail === "開始時に不在" ? "開始時不在" : eventLiveStatusLabel[status]}
+    {detail === t("event.missedDeadline") ? t("event.notSubmitted") : detail === t("event.notPresentAtStart") ? t("event.notPresentShort") : status === "live" || status === "skipped" ? eventLiveStatusLabel[status] : t(eventLiveStatusLabel[status])}
   </span>;
 }
 
@@ -34,11 +37,12 @@ export function EventRoomTrackRow({ name, self, score, bp, action, meta, statusD
   meta?: ReactNode;
   statusDetail?: string;
 }) {
+  const t = useText();
   const { rank, state, gap, fill, elapsedMs, scoreConfirmed } = score;
-  const metaText = scoreConfirmed ? "確定" : elapsedMs !== null ? eventLiveTime(elapsedMs) : "—";
+  const metaText = scoreConfirmed ? t("event.confirmed") : elapsedMs !== null ? eventLiveTime(elapsedMs) : "—";
   return <article className="board-event-card" data-rank={rank} data-live-state={state} data-self={self}>
     <div className="event-board-track-top" data-action={Boolean(action)}>
-      <BoardRank rank={rank} label={rank === null ? "順位なし" : `${rank}位`} />
+      <BoardRank rank={rank} label={rank === null ? t("event.unranked") : t("event.rank", { rank })} />
       <h3 className="board-event-name"><Name name={name} self={self} /></h3>
       <EventBoardStatus status={state} {...(statusDetail ? { detail: statusDetail } : {})} />
       <span className="event-board-value mono" data-missing={score.score === null}>
@@ -63,14 +67,15 @@ export function EventRoundBoard({ result, overall, selfId, metric, renderAction 
   metric: WinMetric;
   renderAction: RenderAction;
 }) {
-  if (!result?.results.length) return <p className="text-sm text-zinc-400">確定した曲はありません。</p>;
+  const t = useText();
+  if (!result?.results.length) return <p className="text-sm text-zinc-400">{t("event.noConfirmedSongs")}</p>;
   const pointsById = overall ? new Map(overall.map(entry => [entry.player_id, entry.total_points])) : null;
   const values = result.results.flatMap(entry => entry.status === "SUBMITTED" ? [entry.metric_value] : []);
   const bp = metric === "MISSCOUNT";
   const leader = values.length ? (bp ? Math.min(...values) : Math.max(...values)) : 0;
   const ceiling = bp ? liveBpCeiling(Math.max(0, ...values)) : Math.max(1, leader);
-  return <div className="event-board-app" aria-label="曲別スコアと総合ポイント">
-    <BoardGrid entries={result.results} columnHeading={eventTrackHeading(bp ? "BP" : "EX SCORE", overall ? "TOTAL PT" : "提出")} renderRow={entry => {
+  return <div className="event-board-app" aria-label={t("event.scoresAndPoints")}>
+    <BoardGrid entries={result.results} columnHeading={eventTrackHeading(bp ? "BP" : "EX SCORE", overall ? "TOTAL PT" : t("event.submission"))} renderRow={entry => {
       const confirmed = entry.status === "SUBMITTED";
       return <EventRoomTrackRow key={entry.player_id} name={entry.display_name} self={entry.player_id === selfId}
         bp={bp} action={renderAction(entry.player_id)}
@@ -95,13 +100,14 @@ export function EventTotalBoard({ entries, selfId, highlight, renderAction, stat
   renderAction: RenderAction;
   statusFor: (id: string) => ScoreStatus | undefined;
 }) {
-  if (!entries.length) return <p className="text-sm text-zinc-400">確定済み曲の総合結果はありません。</p>;
-  return <div className="event-board-app space-y-2" aria-label="総合順位 TOTAL PT">
-    {highlight && <div className="event-board-highlights" aria-label="上位の総合順位">
+  const t = useText();
+  if (!entries.length) return <p className="text-sm text-zinc-400">{t("event.noOverallResults")}</p>;
+  return <div className="event-board-app space-y-2" aria-label={t("event.standingsTotal")}>
+    {highlight && <div className="event-board-highlights" aria-label={t("event.topStandings")}>
       {entries.slice(0, 3).map(entry => <BoardPointsRow key={entry.player_id} rank={entry.rank}
         name={<Name name={entry.display_name} self={entry.player_id === selfId} />} points={entry.total_points} />)}
     </div>}
-    <BoardGrid entries={entries} columnHeading={<p className="event-board-column-heading" aria-hidden="true"><span>順位 · DJ NAME</span><span>TOTAL PT</span></p>} renderRow={entry => {
+    <BoardGrid entries={entries} columnHeading={<p className="event-board-column-heading" aria-hidden="true"><span>{t("event.rankAndName")}</span><span>TOTAL PT</span></p>} renderRow={entry => {
       const status = statusFor(entry.player_id);
       return <BoardPointsRow key={entry.player_id} rank={entry.rank}
         name={<Name name={entry.display_name} self={entry.player_id === selfId} />}

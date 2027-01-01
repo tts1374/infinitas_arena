@@ -1,3 +1,4 @@
+import { useText } from "../../i18n";
 import { useId, useState, type FormEvent, type ReactNode } from "react";
 import { ArrowLeft, Eye, EyeOff, TriangleAlert } from "lucide-react";
 import { JOIN_CODE_LENGTH } from "@infinitas/shared";
@@ -19,6 +20,7 @@ export function EventForm({ title, intro, submitLabel, canSubmit, onSubmit, onBa
   onBack: () => void;
   children: ReactNode;
 }) {
+  const t = useText();
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (canSubmit) onSubmit();
@@ -27,7 +29,7 @@ export function EventForm({ title, intro, submitLabel, canSubmit, onSubmit, onBa
   return (
     <div className="mx-auto max-w-3xl space-y-5 pb-4 text-white">
       <button type="button" onClick={onBack} className="inline-flex min-h-10 items-center gap-2 text-sm font-bold text-cyan-300 hover:text-cyan-100">
-        <ArrowLeft size={17} aria-hidden="true" /> 合同・大会へ戻る
+        <ArrowLeft size={17} aria-hidden="true" />  {t("event.backToEntry")}
       </button>
       <header>
         <h1 className="text-2xl font-black sm:text-3xl">{title}</h1>
@@ -52,15 +54,16 @@ export function EventJoinCodeField({ value, onChange, hint, optional = false, di
   optional?: boolean;
   disabled?: boolean;
 }) {
+  const t = useText();
   const [showCode, setShowCode] = useState(false);
   const id = useId();
   const VisibilityIcon = showCode ? EyeOff : Eye;
-  const toggleLabel = showCode ? "参加コードを隠す" : "参加コードを表示";
+  const toggleLabel = showCode ? t("event.hideCode") : t("event.showCode");
 
   return (
     <div className="min-w-0">
       <label htmlFor={id} className={eventFieldLabelClass}>
-        {optional ? "参加コード（空欄なら自動生成）" : "参加コード"}
+        {optional ? t("event.optionalPasscode") : t("event.passcode")}
       </label>
       <div className="relative mt-2">
         <input
@@ -92,6 +95,7 @@ export function EventJoinCodeField({ value, onChange, hint, optional = false, di
 }
 
 export function EventFormNotice({ message, detail, urgent = false }: EventFormError & { urgent?: boolean }) {
+  const t = useText();
   return (
     <div className="flex min-w-0 items-start gap-3 rounded-xl border border-amber-400/25 bg-amber-400/10 p-3 text-sm leading-relaxed text-amber-100">
       <TriangleAlert size={17} aria-hidden="true" className="mt-0.5 shrink-0 text-amber-300" />
@@ -99,7 +103,7 @@ export function EventFormNotice({ message, detail, urgent = false }: EventFormEr
         <p role={urgent ? "alert" : undefined}>{message}</p>
         {detail ? (
           <details key={detail} className="mt-2 text-xs">
-            <summary className="cursor-pointer underline decoration-amber-200/50 underline-offset-4">トラブルの詳細</summary>
+            <summary className="cursor-pointer underline decoration-amber-200/50 underline-offset-4">{t("glossary.technicalDetails")}</summary>
             <p className="mt-2 whitespace-pre-wrap wrap-break-word">{detail}</p>
           </details>
         ) : null}

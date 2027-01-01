@@ -1,12 +1,13 @@
+import { useText } from "../../i18n";
 import { useEffect, useState, type KeyboardEvent, type ReactNode } from "react";
 import { ChevronLeft, MessageSquare, Package, Plug, Settings, User } from "lucide-react";
 
 export const settingsCategories = {
-  basic: { label: "基本設定", icon: User },
-  songs: { label: "楽曲パック・解禁曲", icon: Package },
-  tools: { label: "連携ツール", icon: Plug },
-  advanced: { label: "詳細設定", icon: Settings },
-  other: { label: "その他", icon: MessageSquare },
+  basic: { label: "settings.basic", icon: User },
+  songs: { label: "settings.songs", icon: Package },
+  tools: { label: "glossary.toolsCategory", icon: Plug },
+  advanced: { label: "settings.advanced", icon: Settings },
+  other: { label: "settings.other", icon: MessageSquare },
 } as const;
 
 export type SettingsCategory = keyof typeof settingsCategories;
@@ -40,6 +41,7 @@ interface SettingsNavigationProps {
 }
 
 export function SettingsNavigation({ active, status, onSelect, onBack }: SettingsNavigationProps) {
+  const t = useText();
   const [vertical, setVertical] = useState(() =>
     typeof window !== "undefined" && (window.matchMedia?.(desktopQuery).matches ?? false),
   );
@@ -87,15 +89,15 @@ export function SettingsNavigation({ active, status, onSelect, onBack }: Setting
           onClick={onBack}
           className="inline-flex items-center gap-1 text-xs font-bold text-gray-400 hover:text-white lg:mb-2.5"
         >
-          <ChevronLeft size={15} aria-hidden="true" /> 戻る
+          <ChevronLeft size={15} aria-hidden="true" />  {t("common.back")}
         </button>
         <h1 className="flex items-center gap-2 text-sm font-black italic tracking-tight text-white uppercase lg:text-lg">
-          <Settings size={18} className="text-cyan-400" aria-hidden="true" /> System Settings
+          <Settings size={18} className="text-cyan-400" aria-hidden="true" /> {t("settings.title")}
         </h1>
       </header>
       <div
         role="tablist"
-        aria-label="設定カテゴリ"
+        aria-label={t("settings.categories")}
         aria-orientation={vertical ? "vertical" : "horizontal"}
         onKeyDown={handleKeyDown}
         className="flex flex-wrap gap-1.5 lg:flex-col lg:gap-1"
@@ -124,7 +126,7 @@ export function SettingsNavigation({ active, status, onSelect, onBack }: Setting
               <Icon size={16} className={`shrink-0 lg:mt-0.5 ${selected ? "text-cyan-400" : "text-gray-400"}`} aria-hidden="true" />
               <span className="contents lg:block lg:min-w-0 lg:flex-1">
                 <span className="contents lg:flex lg:items-center lg:justify-between lg:gap-1">
-                  <span id={`${tabId}-label`} className="whitespace-nowrap">{label}</span>
+                  <span id={`${tabId}-label`}>{t(label)}</span>
                   {badge ? (
                     <>
                       <span className="sr-only lg:not-sr-only" aria-hidden="true"><SettingsBadge {...badge} /></span>
@@ -144,7 +146,7 @@ export function SettingsNavigation({ active, status, onSelect, onBack }: Setting
         })}
       </div>
       <footer className="mt-auto hidden pt-4 text-[11px] font-medium text-gray-400 lg:block">
-        <p className="border-t border-white/10 px-1.5 pt-2.5">変更は自動保存</p>
+        <p className="border-t border-white/10 px-1.5 pt-2.5">{t("settings.changesAutosave")}</p>
       </footer>
     </aside>
   );

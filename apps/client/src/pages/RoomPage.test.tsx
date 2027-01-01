@@ -3,6 +3,7 @@ import test from "node:test";
 import type { RoomStateSnapshot, SongUnlockSettings } from "@infinitas/shared";
 import { renderToStaticMarkup } from "react-dom/server";
 import { getVisualScenario } from "../dev/visual-scenarios";
+import { i18n } from "../i18n";
 import { roomStore } from "../stores/room-store";
 import { sourceStore } from "../stores/source-store";
 import { settingsStore } from "../stores/settings-store";
@@ -31,6 +32,33 @@ function renderScenario(
     roomStore.setState(previous);
   }
 }
+
+test("ARENA と BPL のチャットログと吹き出しは選択言語で受信フレーズを表示する", async (t) => {
+  const postedAt = "2026-12-24T12:00:00.000Z";
+  t.mock.method(Date, "now", () => Date.parse(postedAt));
+  t.after(async () => { await i18n.changeLanguage("ja"); });
+
+  for (const [locale, expected] of [["ja", "ありがとうよろしく"], ["en", "Thanks Good luck"], ["ko", "고마워요 잘 부탁해"]]) {
+    await i18n.changeLanguage(locale);
+    for (const id of ["arena-lobby", "bpl-lobby"]) {
+      const markup = renderScenario(id, (snapshot) => ({
+        ...snapshot,
+        players: snapshot.players.map((player) => player.player_id === snapshot.host_player_id
+          ? { ...player, display_name: "SENDER" }
+          : player),
+        quick_chat_messages: [{
+          message_id: "received",
+          player_id: snapshot.host_player_id,
+          phrase_ids: ["a-002", "ya-001"],
+          message: "ありがとうよろしく",
+          posted_at: postedAt,
+        }],
+      }));
+      assert.ok(markup.includes(`>SENDER: ${expected}<`), `${id} ${locale}: log`);
+      assert.ok(markup.includes(`>${expected}<div `), `${id} ${locale}: bubble`);
+    }
+  }
+});
 
 test("ゲームパッドが有効なルームだけに初期フォーカス、インラインチャットと割り当てガイドを表示する", () => {
   const previous = settingsStore.getState();

@@ -1,3 +1,4 @@
+import { useText } from "../../i18n";
 import { useEffect, useState, type ReactNode } from "react";
 import { Board } from "./overlay-board";
 import {
@@ -42,11 +43,12 @@ function SmallRoom({ snapshot, showTrack, max }: {
   showTrack: boolean;
   max: number;
 }) {
+  const t = useText();
   const { players, live, phase, rule } = snapshot;
   return <>
     {showTrack && <section className="track-section" data-zone="this-track-live">
       <Caption title={`THIS TRACK — ${ruleLabels[rule]}`} tag={live.shutterHeld || phase === "RESULT" ? "FINAL TRACK" : "LIVE"} />
-      {live.spoilerProtected ? <p className="waiting">プレー開始を待っています</p> :
+      {live.spoilerProtected ? <p className="waiting">{t("overlay.waitingToPlay")}</p> :
         <div className="bars-grid" data-columns={players.length <= 2 ? 2 : 4}>
           {sortTrack(players).map(player =>
             <div className="bar-column" data-self={player.isSelf} key={player.id}>
@@ -83,6 +85,7 @@ function EventRoom({ snapshot, showTrack, max }: {
   showTrack: boolean;
   max: number;
 }) {
+  const t = useText();
   const { players, rule, live, phase } = snapshot;
   const hasSelf = players.some(player => player.isSelf);
   const waiting = showTrack && live.spoilerProtected;
@@ -105,7 +108,7 @@ function EventRoom({ snapshot, showTrack, max }: {
     <section className="event-section" data-zone={showTrack ? "event-track" : "event-overall"}>
       <Caption title={showTrack ? `THIS TRACK — ${ruleText} (2s AGG)` : "OVERALL STANDINGS — TOTAL PT"}
         tag={showTrack ? tag : "TOTAL PT (NO BAR)"} overall={!showTrack} />
-      {waiting ? <p className="waiting">プレー開始を待っています</p> : <div className="rows">
+      {waiting ? <p className="waiting">{t("overlay.waitingToPlay")}</p> : <div className="rows">
         {fixed.map(renderRow)}
         {caption && <div className="event-separator">{caption}</div>}
         {rest.map(renderRow)}
@@ -149,8 +152,9 @@ function Panel({ snapshot }: { snapshot: OverlaySnapshot }) {
 }
 
 export function OverlayView({ snapshot, options }: { snapshot: OverlaySnapshot | null; options: URLSearchParams }) {
+  const t = useText();
   if (!snapshot?.active || snapshot.phase === "IDLE") {
-    return options.get("debug") === "1" ? <p className="overlay-note">対戦の開始を待っています</p> : null;
+    return options.get("debug") === "1" ? <p className="overlay-note">{t("overlay.waitingToStart")}</p> : null;
   }
   if (options.get("layout") === "board") return <Board snapshot={snapshot} />;
   return <Panel snapshot={snapshot} />;

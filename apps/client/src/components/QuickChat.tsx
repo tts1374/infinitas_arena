@@ -1,3 +1,4 @@
+import { useText } from "../i18n";
 import { MessageSquare, Send, X } from "lucide-react";
 import { useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type Ref } from "react";
 import type { GamepadInput } from "../features/gamepad/gamepad-bridge";
@@ -8,8 +9,10 @@ import {
   QUICK_CHAT_CATEGORIES,
   QUICK_CHAT_MAX_MESSAGE_LENGTH,
   canAppendQuickChatPhrase,
+  formatQuickChatMessage,
   getQuickChatMessageLength,
   getQuickChatPhrase,
+  getQuickChatPresetLabel,
   joinQuickChatPhrases,
   removeLastQuickChatPhrase,
   validateQuickChatPhraseIds,
@@ -30,6 +33,7 @@ export interface QuickChatPad {
 }
 
 export function QuickChat({ available, disabledReason, inlineTriggerOnNarrowScreen, messages, onSubmit, padRef }: QuickChatProps) {
+  const t = useText();
   const pad = useRoomPad();
   const [mouseOpen, setMouseOpen] = useState(false);
   const isOpen = pad?.chatOpen ?? mouseOpen;
@@ -108,7 +112,7 @@ export function QuickChat({ available, disabledReason, inlineTriggerOnNarrowScre
 
   function submit(): boolean {
     if (!available) {
-      setSubmitError(disabledReason ?? "現在は送信できません。");
+      setSubmitError(disabledReason ?? t("chat.unavailableError"));
       return false;
     }
     if (!validation.ok) {
@@ -118,7 +122,7 @@ export function QuickChat({ available, disabledReason, inlineTriggerOnNarrowScre
 
     const sent = onSubmit({ phraseIds, message: validation.message });
     if (!sent) {
-      setSubmitError("送信できませんでした。接続状態を確認してください。");
+      setSubmitError(t("chat.sendFailed"));
       return false;
     }
 
@@ -184,14 +188,14 @@ export function QuickChat({ available, disabledReason, inlineTriggerOnNarrowScre
         type="button"
         onClick={() => setIsOpen(true)}
         className={`${pad?.inlineChat ? "gp-chat-inline" : "fixed bottom-6 right-6 z-50 p-4"} ${pad && !pad.inlineChat ? "gp-chat-wait-trigger" : ""} ${triggerFocused ? "gp-focused" : ""} flex items-center justify-center rounded-full border border-cyan-500 bg-[#252526] text-cyan-500 shadow-[0_0_15px_rgba(6,182,212,0.3)] transition-all hover:bg-cyan-500/10 ${!pad && inlineTriggerOnNarrowScreen ? "max-lg:relative max-lg:inset-auto max-lg:shrink-0 max-lg:self-center max-lg:p-2.5" : ""}`}
-        title="クイックチャットを開く"
-        aria-label="クイックチャットを開く"
+        title={t("chat.open")}
+        aria-label={t("chat.open")}
       >
         <MessageSquare size={24} />
         {triggerFocused && <PadBadge />}
         {messages.length > 0 ? (
           <span className="absolute -right-2 -top-2 rounded-full bg-red-500 px-2 py-0.5 text-[10px] font-bold text-white animate-bounce">
-            NEW
+            {t("chat.new")}
           </span>
         ) : null}
       </button>
@@ -203,15 +207,15 @@ export function QuickChat({ available, disabledReason, inlineTriggerOnNarrowScre
       <div className="flex shrink-0 items-center justify-between border-b border-white/5 bg-[#252526] px-4 py-3">
         <div className="gp-chat-title relative flex items-center gap-2">
           <MessageSquare size={16} className="text-cyan-500" />
-          <span className="text-sm font-black italic tracking-wider text-white">ROOM CHAT</span>
+          <span className="text-sm font-black italic tracking-wider text-white">{t("chat.room")}</span>
           {chatFocused && <PadBadge />}
         </div>
         <button
           type="button"
           onClick={() => setIsOpen(false)}
           className="text-gray-400 transition-colors hover:text-white"
-          title="クイックチャットを閉じる"
-          aria-label="クイックチャットを閉じる"
+          title={t("chat.close")}
+          aria-label={t("chat.close")}
         >
           <X size={18} />
         </button>
@@ -221,14 +225,14 @@ export function QuickChat({ available, disabledReason, inlineTriggerOnNarrowScre
         {messages.length === 0 ? (
           <div className="flex h-full flex-col items-center justify-center text-xs font-bold italic text-gray-500">
             <MessageSquare size={32} className="mb-2 opacity-20" />
-            まだメッセージはありません
+            {t("chat.noMessages")}
           </div>
         ) : (
           messages.map((entry) => (
             <div key={entry.id} className="flex flex-col items-start">
               <span className="mb-0.5 px-1 text-[10px] font-bold text-gray-500">{entry.displayName}</span>
               <div className="rounded-2xl rounded-tl-sm border border-white/10 bg-[#252526] px-3 py-2 text-sm text-white">
-                {entry.message}
+                {formatQuickChatMessage(entry, t)}
               </div>
             </div>
           ))
@@ -241,7 +245,7 @@ export function QuickChat({ available, disabledReason, inlineTriggerOnNarrowScre
           <div className="flex h-10 flex-1 items-center justify-between overflow-hidden rounded-xl border border-white/10 bg-[#1a1a1b] px-3 py-2 text-sm font-bold text-white">
             <div className="flex flex-1 flex-wrap items-center gap-1 overflow-hidden pr-2">
               {phraseIds.length === 0 ? (
-                <span className="text-gray-600">下のフレーズから選択…</span>
+                <span className="text-gray-600">{t("chat.selectPhrase")}</span>
               ) : (
                 phraseIds.map((phraseId, index) => {
                   const phrase = getQuickChatPhrase(phraseId);
@@ -250,7 +254,7 @@ export function QuickChat({ available, disabledReason, inlineTriggerOnNarrowScre
                       key={`${phraseId}-${index}`}
                       className="whitespace-nowrap rounded-sm bg-cyan-500/20 px-1.5 py-0.5 text-[11px] text-cyan-400"
                     >
-                      {phrase.text}
+                      {getQuickChatPresetLabel(phrase.id, phrase.text, t)}
                     </span>
                   ) : null;
                 })
@@ -265,8 +269,8 @@ export function QuickChat({ available, disabledReason, inlineTriggerOnNarrowScre
                   type="button"
                   onClick={removeLastPhrase}
                   className={`text-gray-400 hover:text-red-400 ${chatFocused && zone === "actions" && action === "remove" ? "gp-focused" : ""}`}
-                  title="1つ戻す"
-                  aria-label="1つ戻す"
+                  title={t("chat.undo")}
+                  aria-label={t("chat.undo")}
                 >
                   <X size={14} />
                 </button>
@@ -278,15 +282,15 @@ export function QuickChat({ available, disabledReason, inlineTriggerOnNarrowScre
             onClick={() => submit()}
             disabled={!canSubmit}
             className={`gp-chat-send shrink-0 rounded-xl bg-cyan-500 p-2.5 text-black transition-colors hover:bg-cyan-400 disabled:cursor-not-allowed disabled:opacity-50 ${chatFocused && zone === "actions" && action === "send" ? "gp-focused" : ""}`}
-            title="送信"
-            aria-label="送信"
+            title={t("settings.send")}
+            aria-label={t("settings.send")}
           >
             <Send size={18} />
           </button>
         </div>
 
         {submitError ? <p className="px-3 pt-2 text-[10px] font-bold text-red-400">{submitError}</p> : null}
-        {!available ? <p className="px-3 pt-2 text-[10px] font-bold text-gray-500">{disabledReason ?? "現在は送信できません"}</p> : null}
+        {!available ? <p className="px-3 pt-2 text-[10px] font-bold text-gray-500">{disabledReason ?? t("chat.unavailable")}</p> : null}
 
         <div className="flex h-40">
           <div ref={categoriesRef} className="w-1/3 overflow-y-auto border-r border-white/5 bg-[#1a1a1b] custom-scrollbar">
@@ -301,7 +305,7 @@ export function QuickChat({ available, disabledReason, inlineTriggerOnNarrowScre
                     : "border-transparent text-gray-400 hover:bg-white/5"
                 } ${chatFocused && zone === "categories" && category.id === activeCategory.id ? "gp-focused" : ""}`}
               >
-                {category.label}
+                {getQuickChatPresetLabel(category.id, category.label, t)}
               </button>
             ))}
           </div>
@@ -318,7 +322,7 @@ export function QuickChat({ available, disabledReason, inlineTriggerOnNarrowScre
                     disabled={disabled}
                     className={`rounded-lg border border-white/5 bg-[#252526] px-2.5 py-1.5 text-[11px] font-bold text-white transition-colors hover:border-cyan-500/50 hover:bg-cyan-500/20 disabled:cursor-not-allowed disabled:opacity-30 ${chatFocused && zone === "phrases" && index === focusedPhrase ? "gp-focused" : ""}`}
                   >
-                    {phrase.text}
+                    {getQuickChatPresetLabel(phrase.id, phrase.text, t)}
                   </button>
                 );
               })}

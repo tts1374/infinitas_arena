@@ -1,3 +1,4 @@
+import { translate, useText } from "../../i18n";
 import React, { createContext, useContext, useEffect, useEffectEvent, useRef, useState, type ComponentPropsWithoutRef, type ReactNode } from "react";
 import { LockKeyhole } from "lucide-react";
 import { listGamepads, listenToGamepadDevices, listenToGamepadInput, type GamepadInput, type GamepadSnapshot } from "../gamepad/gamepad-bridge";
@@ -228,39 +229,40 @@ interface RoomPadGuideProps {
 
 function guideCopy(props: RoomPadGuideProps): RoomPadGuideCopy {
   const { phase, target, dialog, blocked, chat, isHost, primaryDisabled, canRematch, picker } = props;
-  if (blocked) return { phase: "ルーム", hint: "画面の案内を確認してください" };
-  if (dialog) return { phase: "退出確認", move: "選択", moveKey: "← →", confirm: target === "confirm-leave" ? "退出する" : "キャンセル", cancel: "閉じる" };
+  if (blocked) return { phase: translate("pad.room"), hint: translate("pad.checkScreen") };
+  if (dialog) return { phase: translate("pad.leaveConfirm"), move: translate("pad.select"), moveKey: "← →", confirm: target === "confirm-leave" ? translate("match.leaveRoom") : translate("common.cancel"), cancel: translate("common.close") };
   if (chat) return getChatPadGuide(chat, phase);
   if (phase === "picker") {
     const copy = getPickerPadGuide(picker.card, picker.selectedCandidate);
     return { ...copy, moveKey: "↑ ↓", confirm: picker.canSubmit ? copy.confirm : undefined, refresh: picker.refreshing ? undefined : copy.refresh };
   }
   if (phase === "lobby") return {
-    phase: "ロビー待機", move: "フォーカス移動",
-    confirm: target === "chat" ? "チャットを開く" : target === "leave" ? "退出" : primaryDisabled ? undefined : isHost ? "試合開始" : "READY 切替",
+    phase: translate("pad.lobby"), move: translate("pad.moveFocus"),
+    confirm: target === "chat" ? translate("pad.openChat") : target === "leave" ? translate("match.leave") : primaryDisabled ? undefined : isHost ? translate("pad.startMatch") : translate("pad.toggleReady"),
   };
-  if (phase === "submitted") return { phase: "提出済み待機", confirm: "チャットを開く" };
-  if (phase === "closed") return { phase: "最終リザルト", move: canRematch ? "ボタン切替" : undefined, moveKey: "← →", confirm: target === "rematch" ? "同じルームで再戦" : "ロビー一覧へ戻る" };
-  return { phase: "ルーム" };
+  if (phase === "submitted") return { phase: translate("pad.submittedWaiting"), confirm: translate("pad.openChat") };
+  if (phase === "closed") return { phase: translate("pad.finalResult"), move: canRematch ? translate("pad.switchButton") : undefined, moveKey: "← →", confirm: target === "rematch" ? translate("match.rematch") : translate("match.backToRoomList") };
+  return { phase: translate("pad.room") };
 }
 
 export function RoomPadGuide(props: RoomPadGuideProps) {
+  const t = useText();
   const { locked, skipAvailable, bindings, deviceName, counterConnected } = props;
   const copy = guideCopy(props);
   const key = (action: keyof GamepadBindings, label: string | undefined, suffix = "") => label && (
     <span className="gp-guide-action"><kbd>{padButtonLabel(bindings[action])}{suffix}</kbd>{label}</span>
   );
   return (
-    <aside className={`gp-guide-bar${locked ? " gp-guide-locked" : ""}`} aria-label="ゲームパッド操作ガイド">
-      <span className="gp-guide-phase">{locked ? <><LockKeyhole size={13} />演奏中自動ロック</> : copy.phase}</span>
+    <aside className={`gp-guide-bar${locked ? " gp-guide-locked" : ""}`} aria-label={t("pad.guide")}>
+      <span className="gp-guide-phase">{locked ? <><LockKeyhole size={13} />{t("pad.lockedPlaying")}</> : copy.phase}</span>
       <div className="gp-guide-actions">
         {locked ? <>
-          <span>通常入力を自動ロック中</span>
+          <span>{t("pad.inputsLocked")}</span>
           {skipAvailable
-            ? <span className="gp-guide-action"><kbd>{padButtonLabel(bindings.skip)} 長押し 1.5s</kbd>SKIP 実行</span>
-            : <span>SKIP は現在使えません</span>}
+            ? <span className="gp-guide-action"><kbd>{padButtonLabel(bindings.skip)}  {t("pad.hold")}</kbd>{t("match.skipNow")}</span>
+            : <span>{t("pad.skipUnavailable")}</span>}
         </> : <>
-          {copy.move && <span className="gp-guide-action"><kbd>{copy.moveKey ?? "十字"}</kbd>{copy.move}</span>}
+          {copy.move && <span className="gp-guide-action"><kbd>{copy.moveKey ?? t("pad.dpadShort")}</kbd>{copy.move}</span>}
           {key("confirm", copy.confirm, copy.confirmKeySuffix)}
           {key("cancel", copy.cancel)}
           {copy.hint && <span>{copy.hint}</span>}
@@ -269,10 +271,10 @@ export function RoomPadGuide(props: RoomPadGuideProps) {
       </div>
       <div className="gp-guide-status">
         <span className="gp-status-pill" data-status={deviceName ? "connected" : "offline"} title={deviceName}>
-          PAD: {deviceName ?? "未接続"}
+          PAD: {deviceName ?? t("match.disconnected")}
         </span>
         <span className="gp-status-pill" data-status={!counterConnected ? "offline" : locked ? "playing" : "counter"}>
-          打鍵カウンタ: {!counterConnected ? "未接続" : locked ? "演奏中" : "接続済み"}
+          {t("pad.tracker")} {!counterConnected ? t("match.disconnected") : locked ? t("pad.playing") : t("match.connected")}
         </span>
       </div>
     </aside>

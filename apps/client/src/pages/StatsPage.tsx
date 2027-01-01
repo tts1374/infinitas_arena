@@ -1,3 +1,4 @@
+import { translate, useText } from "../i18n";
 import type { PlayStyle } from "@infinitas/shared";
 import { useState, type ReactNode } from "react";
 import { Activity, BarChart3, ChevronLeft, History, TrendingUp, ZapOff } from "lucide-react";
@@ -67,11 +68,11 @@ function getDisplayedMatchPoints(entry: Pick<DetailedMatchHistoryEntry, "display
 }
 
 function getPrimaryMetricLabel(entry: Pick<DetailedMatchHistoryEntry, "win_metric">): string {
-  return entry.win_metric === "MISSCOUNT" ? "合計ミスカウント" : "合計EXスコア";
+  return entry.win_metric === "MISSCOUNT" ? translate("stats.totalBp") : translate("stats.totalExScore");
 }
 
 function getSecondaryMetricLabel(entry: Pick<DetailedMatchHistoryEntry, "win_metric">): string {
-  return entry.win_metric === "MISSCOUNT" ? "合計EXスコア" : "合計ミスカウント";
+  return entry.win_metric === "MISSCOUNT" ? translate("stats.totalExScore") : translate("stats.totalBp");
 }
 
 function getPrimaryMetricValue(entry: Pick<DetailedMatchHistoryEntry, "win_metric" | "total_bp" | "total_ex_score">): number | null {
@@ -229,6 +230,7 @@ function RatingTrendGraph(props: {
   battleType: RuleFilter;
   entries: DetailedMatchHistoryEntry[];
 }) {
+  const t = useText();
   const { battleType, entries } = props;
   const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
   const plotData = entries
@@ -267,11 +269,11 @@ function RatingTrendGraph(props: {
     <div className="relative border-b border-white/5 bg-[#1a1a1e] p-4" onMouseLeave={() => setHoveredIndex(null)}>
       <div className="mb-4 flex items-center justify-between px-2">
         <span className="text-[10px] font-black uppercase tracking-widest text-gray-500">
-          レーティング推移（直近{plotData.length}戦）
+          {translate("stats.ratingHistory", { count: plotData.length })}
         </span>
         <div className="flex items-center gap-1.5 text-[9px] font-bold text-gray-600">
           <div className="h-2 w-2 rounded-full bg-cyan-500" />
-          RATING
+          {t("stats.rating")}
         </div>
       </div>
 
@@ -382,6 +384,7 @@ interface StatsPageProps {
 }
 
 export function StatsPage({ onNavigateToLobby }: StatsPageProps) {
+  const t = useText();
   const archive = useStatsArchiveStore((state) => state.archive);
   const [ruleFilter, setRuleFilter] = useState<RuleFilter>("ARENA");
   const [playMode, setPlayMode] = useState<PlayStyle>("SP");
@@ -406,12 +409,12 @@ export function StatsPage({ onNavigateToLobby }: StatsPageProps) {
             className="group mb-4 flex items-center gap-2 text-sm font-bold text-gray-500 transition-colors hover:text-white"
           >
             <ChevronLeft size={18} className="transition-transform group-hover:-translate-x-1" />
-            戻る
+            {t("common.back")}
           </button>
 
           <h1 className="flex items-center gap-3 text-4xl font-black italic uppercase tracking-tighter text-white">
             <BarChart3 className="h-8 w-8 text-cyan-500" />
-            Battle Statistics
+            {t("stats.title")}
           </h1>
 
           <div className="flex flex-wrap gap-2">
@@ -458,7 +461,7 @@ export function StatsPage({ onNavigateToLobby }: StatsPageProps) {
         </div>
 
         <div className="text-left md:text-right">
-          <span className="mb-1 block text-xs font-black uppercase tracking-widest text-gray-500">Current Rating</span>
+          <span className="mb-1 block text-xs font-black uppercase tracking-widest text-gray-500">{t("stats.currentRating")}</span>
           <div className="flex items-baseline gap-4 md:justify-end">
             <span className={`text-2xl font-mono font-black ${getDeltaColor(lastDelta)}`}>{formatDelta(lastDelta)}</span>
             <span className="text-6xl font-mono font-black leading-none text-white">{formatRating(currentRating)}</span>
@@ -472,10 +475,10 @@ export function StatsPage({ onNavigateToLobby }: StatsPageProps) {
             <div className="flex items-center justify-between border-b border-white/5 bg-white/5 px-6 py-4">
               <h2 className="flex items-center gap-2 text-lg font-black italic uppercase tracking-tight">
                 <History className="h-5 w-5 text-cyan-400" />
-                Match History
+                {t("history.title")}
               </h2>
               <div className="text-[10px] font-bold uppercase tracking-widest text-gray-500">
-                直近{MATCH_HISTORY_LIMIT}戦を表示
+                {t("stats.showRecent", { count: MATCH_HISTORY_LIMIT })}
               </div>
             </div>
 
@@ -496,7 +499,7 @@ export function StatsPage({ onNavigateToLobby }: StatsPageProps) {
                         <div className="flex items-center gap-4">
                           {ruleFilter === "ARENA" ? (
                             <div className={`rounded-sm px-2 py-1 text-[10px] font-black uppercase italic ${getRankColor(getDisplayedRank(entry))}`}>
-                              Rank {getRankText(getDisplayedRank(entry))}
+                              {t("event.rankLabel")} {getRankText(getDisplayedRank(entry))}
                             </div>
                           ) : (
                             <div className={`rounded-sm px-2 py-1 text-[10px] font-black uppercase italic ${getResultBadgeColor(entry.match_result)}`}>
@@ -525,7 +528,7 @@ export function StatsPage({ onNavigateToLobby }: StatsPageProps) {
                           <div className={`text-xl font-mono font-black ${getDeltaColor(entry.rating_delta)}`}>
                             {formatDelta(entry.rating_delta)}
                           </div>
-                          <div className="text-[10px] font-bold uppercase italic text-gray-500">レート変動</div>
+                          <div className="text-[10px] font-bold uppercase italic text-gray-500">{t("stats.ratingChange")}</div>
                         </div>
                       </div>
 
@@ -545,7 +548,7 @@ export function StatsPage({ onNavigateToLobby }: StatsPageProps) {
                               </span>
                             </div>
                             <div className="rounded-xl border border-white/5 bg-white/5 p-3">
-                              <span className="mb-1 block text-[10px] font-bold uppercase text-gray-500">合計ポイント</span>
+                              <span className="mb-1 block text-[10px] font-bold uppercase text-gray-500">{t("stats.totalPoints")}</span>
                               <span className="text-lg font-mono font-black text-cyan-400">
                                 {getDisplayedMatchPoints(entry)}
                               </span>
@@ -563,7 +566,7 @@ export function StatsPage({ onNavigateToLobby }: StatsPageProps) {
                                   <span className="font-bold text-gray-300">{game.chart_title}</span>
                                 </div>
                                 <div className="flex gap-4 font-mono">
-                                  <span className="text-gray-400">EX {game.my_ex_score === null ? "--" : game.my_ex_score.toLocaleString()}</span>
+                                  <span className="text-gray-400">{t("glossary.exScore")} {game.my_ex_score === null ? "--" : game.my_ex_score.toLocaleString()}</span>
                                   <span className="text-red-400/70">BP {game.my_bp === null ? "--" : game.my_bp}</span>
                                 </div>
                               </div>
@@ -581,9 +584,9 @@ export function StatsPage({ onNavigateToLobby }: StatsPageProps) {
                   <History size={32} />
                 </div>
                 <div className="space-y-1">
-                  <h3 className="text-sm font-black uppercase tracking-widest text-gray-400">対戦履歴がありません</h3>
+                  <h3 className="text-sm font-black uppercase tracking-widest text-gray-400">{t("stats.noHistory")}</h3>
                   <p className="max-w-[260px] text-[10px] font-bold uppercase italic text-gray-600">
-                    まだ対戦履歴がありません。ARENA または BPL の対戦を完了すると、ここに表示されます。
+                    {t("stats.playFirst")}
                   </p>
                 </div>
                 <button
@@ -591,7 +594,7 @@ export function StatsPage({ onNavigateToLobby }: StatsPageProps) {
                   onClick={onNavigateToLobby}
                   className="rounded-lg border border-cyan-500/50 bg-cyan-500/10 px-6 py-2 text-[10px] font-black uppercase tracking-widest text-cyan-400 transition-all hover:bg-cyan-500/20"
                 >
-                  ロビー一覧へ
+                  {t("stats.openLobby")}
                 </button>
               </div>
             )}
@@ -605,11 +608,11 @@ export function StatsPage({ onNavigateToLobby }: StatsPageProps) {
             </div>
 
             <div className="relative space-y-6">
-              <h2 className="text-lg font-black italic uppercase tracking-tighter text-white">Stability Analysis</h2>
+              <h2 className="text-lg font-black italic uppercase tracking-tighter text-white">{t("stats.stabilityTitle")}</h2>
 
               <div className="space-y-3">
                 <div className="flex items-end justify-between">
-                  <span className="text-[10px] font-black uppercase tracking-widest text-gray-400">スコア安定度</span>
+                  <span className="text-[10px] font-black uppercase tracking-widest text-gray-400">{t("stats.scoreStability")}</span>
                   <span className="text-xl font-mono font-black text-cyan-400">
                     {stability.scoreStability === null ? "--" : `${stability.scoreStability.toFixed(1)}%`}
                   </span>
@@ -620,11 +623,11 @@ export function StatsPage({ onNavigateToLobby }: StatsPageProps) {
                     style={{ width: `${scoreStabilityWidth}%` }}
                   />
                 </div>
-                <p className="text-[10px] italic text-gray-600">自己ベスト比（直近20曲平均）</p>
+                <p className="text-[10px] italic text-gray-600">{t("stats.scoreAgainstBest")}</p>
               </div>
 
               <div>
-                <span className="text-[10px] font-black uppercase tracking-widest text-gray-400">ミス安定度</span>
+                <span className="text-[10px] font-black uppercase tracking-widest text-gray-400">{t("stats.bpStability")}</span>
                 <div className="mt-1 flex items-baseline gap-2">
                   <span
                     className={`text-3xl font-mono font-black ${
@@ -635,19 +638,19 @@ export function StatsPage({ onNavigateToLobby }: StatsPageProps) {
                   </span>
                   <span className="text-xs font-black uppercase italic text-gray-600">BP</span>
                 </div>
-                <p className="mt-1 text-[10px] italic text-gray-600">自己ベストBPとの差（直近平均）</p>
+                <p className="mt-1 text-[10px] italic text-gray-600">{t("stats.bpAgainstBest")}</p>
               </div>
 
               <div className="flex items-center justify-between border-t border-white/5 pt-4 text-[10px] font-bold uppercase tracking-widest text-gray-600">
-                <span>集計対象</span>
+                <span>{t("stats.sample")}</span>
                 {stability.comparedCount > 0 ? (
                   <span>
-                    {stability.comparedCount} / {stability.recentCount}曲
+                    {t("stats.songsCompared", { compared: stability.comparedCount, recent: stability.recentCount })}
                   </span>
                 ) : (
                   <span className="flex items-center gap-1 text-red-500/50">
                     <ZapOff size={10} />
-                    データなし
+                    {t("stats.noData")}
                   </span>
                 )}
               </div>
@@ -659,14 +662,14 @@ export function StatsPage({ onNavigateToLobby }: StatsPageProps) {
               <div className="border-b border-white/5 bg-white/[0.02] px-5 py-3">
                 <h2 className="flex items-center gap-2 text-[11px] font-black italic tracking-widest text-cyan-400">
                   <TrendingUp className="h-3.5 w-3.5" />
-                  Top Performing Songs
+                  {t("stats.topSongs")}
                 </h2>
               </div>
               <RankingList
                 entries={ranking.highest}
                 accentClassName="text-cyan-400"
                 hoverClassName="group-hover:text-cyan-400"
-                emptyMessage="3戦以上のデータが必要です"
+                emptyMessage={t("stats.requiresThree")}
               />
             </section>
 
@@ -674,14 +677,14 @@ export function StatsPage({ onNavigateToLobby }: StatsPageProps) {
               <div className="border-b border-white/5 bg-white/[0.02] px-5 py-3">
                 <h2 className="flex items-center gap-2 text-[11px] font-black italic tracking-widest text-red-400">
                   <TrendingUp className="h-3.5 w-3.5 rotate-180" />
-                  Challenging Songs
+                  {t("stats.challengingSongs")}
                 </h2>
               </div>
               <RankingList
                 entries={ranking.lowest}
                 accentClassName="text-red-400"
                 hoverClassName="group-hover:text-red-400"
-                emptyMessage="3戦以上のデータが必要です"
+                emptyMessage={t("stats.requiresThree")}
               />
             </section>
           </div>

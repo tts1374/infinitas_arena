@@ -1,3 +1,4 @@
+import { useText } from "../i18n";
 import { lazy, Suspense, useEffect, useState } from "react";
 import { UpdaterGateDialog } from "../components/UpdaterGateDialog";
 import { useAppUpdater } from "../hooks/useAppUpdater";
@@ -11,6 +12,7 @@ const DevControlWindow = import.meta.env.MODE === "dev-control"
   : null;
 
 export function AppBootstrap() {
+  const t = useText();
   const [identity, setIdentity] = useState<DevControlIdentity | null | undefined>(undefined);
   const [identityError, setIdentityError] = useState<string | null>(null);
   useEffect(() => {
@@ -26,7 +28,7 @@ export function AppBootstrap() {
     if (identity === undefined) return <main role="status">専用の開発起動を確認しています…</main>;
     if (identity?.role === "controller" && DevControlWindow) return <Suspense fallback={<p>操作窓を読み込んでいます…</p>}><DevControlWindow identity={identity} /></Suspense>;
   }
-  return <Suspense fallback={<p>アプリを読み込んでいます…</p>}><NormalAppBootstrap /></Suspense>;
+  return <Suspense fallback={<p>{t("app.loading")}</p>}><NormalAppBootstrap /></Suspense>;
 }
 
 function NormalAppBootstrap() {

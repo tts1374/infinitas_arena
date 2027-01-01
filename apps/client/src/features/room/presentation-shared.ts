@@ -1,3 +1,4 @@
+import { translate } from "../../i18n";
 import type { ChartDifficulty } from "@infinitas/shared";
 
 export type RoomSong = {
@@ -88,23 +89,23 @@ export function maskJoinCode(joinCode: string): string {
 export function formatCloseReasonLabel(closeReason: string | null | undefined): string {
   switch (closeReason) {
     case "ALL_ROUNDS_COMPLETED":
-      return "全ラウンドが完了しました";
+      return translate("match.finished");
     case "MATCH_TTL_EXPIRED":
-      return "対戦の制限時間を超過しました";
+      return translate("match.ttlExpired");
     case "READY_CHECK_TTL_EXPIRED":
-      return "待機時間が終了しました";
+      return translate("match.readyTtlExpired");
     case "HOST_DISCONNECTED":
-      return "ホストとの接続が切れました";
+      return translate("match.hostDisconnected");
     case "HOST_ABORTED":
-      return "ホストが対戦を中断しました";
+      return translate("match.hostAborted");
     case "PICKING_ABORTED":
-      return "選曲が中断されました";
+      return translate("match.pickingAborted");
     case "FORCE_CLOSED":
-      return "ルームが強制終了されました";
+      return translate("match.forceClosed");
     case "ROOM_STATE_LOST":
-      return "ルームの状態を復元できませんでした";
+      return translate("match.restoreFailed");
     default:
-      return "終了理由は不明です";
+      return translate("match.closeReasonUnknown");
   }
 }
 
