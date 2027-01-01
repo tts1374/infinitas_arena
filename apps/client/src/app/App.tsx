@@ -1,4 +1,5 @@
 import { useText, type MessageKey } from "../i18n";
+import { eventErrorKey, httpFailure } from "../i18n/notices";
 import { LOBBY_POLL_INTERVAL_MS, PING_INTERVAL_SECONDS, type EventRoomSettings } from "@infinitas/shared";
 import { startTransition, useEffect, useRef, useState } from "react";
 import { startOverlayPublisher } from "../features/overlay/overlay-publisher";
@@ -81,6 +82,7 @@ export function App() {
   const eventConnectionStatus = useEventRoomStore((state) => state.connectionStatus);
   const eventRoomId = useEventRoomStore((state) => state.roomId);
   const eventRoomError = useEventRoomStore((state) => state.errorMessage);
+  const eventRoomErrorCode = useEventRoomStore((state) => state.errorCode);
   const [eventCreateDraft, setEventCreateDraft] = useState<EventRoomSettings>(INITIAL_EVENT_DRAFT);
   const [eventJoinDraft, setEventJoinDraft] = useState<EventJoinDraft>({ roomId: "", joinCode: "" });
   const [eventCreateError, setEventCreateError] = useState<EventFormError | null>(null);
@@ -176,18 +178,16 @@ export function App() {
     if (eventSnapshot !== null) {
       setJoiningEvent(false);
       if (activeView === "event-join") setActiveView("event-room");
-    } else if (eventRoomError !== null) {
+    } else if (eventRoomError !== null || eventRoomErrorCode) {
       setJoiningEvent(false);
       setEventJoinError({
-        message: eventConnectionStatus === "ERROR" || eventConnectionStatus === "DISCONNECTED"
-          ? t("app.eventConnectFailed")
-          : t("app.eventJoinFailed"),
-        detail: eventRoomError,
+        messageKey: eventErrorKey(eventRoomErrorCode),
+        detail: [eventRoomErrorCode, eventRoomError].filter(Boolean).join("\n"),
       });
       eventRoomStore.disconnect();
       if (activeView === "event-room") setActiveView("event-join");
     }
-  }, [activeView, eventConnectionStatus, eventRoomError, eventSnapshot, joiningEvent]);
+  }, [activeView, eventRoomError, eventRoomErrorCode, eventSnapshot, joiningEvent]);
 
   useEffect(() => {
     if (
@@ -527,12 +527,12 @@ export function App() {
   function joinHostEvent(): void {
     if (joiningEvent) return;
     if (creatingEventRef.current) {
-      setEventJoinError({ message: t("app.eventBeingCreated") });
+      setEventJoinError({ messageKey: "app.eventBeingCreated" });
       return;
     }
     setEventJoinError(null);
     if (connectToHostEvent(eventJoinDraft)) setJoiningEvent(true);
-    else setEventJoinError({ message: t("app.alreadyInRoom") });
+    else setEventJoinError({ messageKey: "app.alreadyInRoom" });
   }
 
   function returnFromEventJoin(): void {
@@ -551,12 +551,9 @@ export function App() {
     try {
       const response = await createEventRoom(savedSettings.apiBaseUrl, { host_player_id: savedSettings.playerId, host_display_name: savedSettings.displayName, settings: eventCreateDraft });
       if (connectToHostEvent({ roomId: response.room_id, joinCode: response.join_code })) navigate("event-room");
-      else setEventCreateError({ message: t("app.createdButNotJoined") });
+      else setEventCreateError({ messageKey: "app.createdButNotJoined" });
     } catch (error) {
-      setEventCreateError({
-        message: t("app.eventCreateFailed"),
-        ...(error instanceof Error && error.message ? { detail: error.message } : {}),
-      });
+      setEventCreateError(httpFailure(error, "app.eventCreateFailed"));
     } finally {
       creatingEventRef.current = false;
       setCreatingEvent(false);

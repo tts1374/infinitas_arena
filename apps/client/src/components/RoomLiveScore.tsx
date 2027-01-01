@@ -1,4 +1,5 @@
 import { useText } from "../i18n";
+import { skipReasonKey } from "../i18n/notices";
 import type { CSSProperties } from "react";
 import type { RoomPlayerSnapshot } from "@infinitas/shared";
 import { buildLiveScoreStage } from "../features/room/live-score-stage";
@@ -109,7 +110,11 @@ export function RoomLiveScoreGraph({ stage, isBpl, onSkip }: {
                     <span className="room-live-value">{formatScore(score)}{isBp && score !== null && <small> BP</small>}</span>
                   </div>
                   <div className="room-live-bar" aria-hidden="true" hidden={hideBar} />
-                  {badge && <span className="room-live-status">{badge}</span>}
+                  {badge && (
+                    <span className="room-live-status" title={column.skipReason ? t(skipReasonKey(column.skipReason)) : undefined}>
+                      {badge}
+                    </span>
+                  )}
                 </div>
                 <div className="room-live-pedestal">
                   <div className="room-live-nameplate" title={name}>

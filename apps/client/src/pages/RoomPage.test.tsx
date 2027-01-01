@@ -60,6 +60,22 @@ test("ARENA と BPL のチャットログと吹き出しは選択言語で受信
   }
 });
 
+test("ARENA と BPL の確定結果はサーバーが返した非レート理由を選択言語で表示する", async (t) => {
+  t.after(() => i18n.changeLanguage("ja"));
+  for (const [locale, expected] of [
+    ["ja", "非公開ルームのため、この対戦はレートに反映されません。"],
+    ["en", "This private match does not affect your rating."],
+    ["ko", "비공개 방에서 열린 대전이므로 레이팅에 반영되지 않습니다."],
+  ] as const) {
+    await i18n.changeLanguage(locale);
+    for (const id of ["arena-result", "bpl-final"]) {
+      const markup = renderScenario(id, snapshot => snapshot);
+      assert.ok(markup.includes(expected), `${locale}: ${id}`);
+      assert.doesNotMatch(markup, /private_room/);
+    }
+  }
+});
+
 test("ゲームパッドが有効なルームだけに初期フォーカス、インラインチャットと割り当てガイドを表示する", () => {
   const previous = settingsStore.getState();
   try {

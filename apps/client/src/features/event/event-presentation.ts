@@ -1,4 +1,5 @@
 import { translate } from "../../i18n";
+import { eventErrorKey, noticeValues } from "../../i18n/notices";
 import { HOST_EVENT_DISCONNECT_GRACE_SECONDS, type EventParticipantState, type EventRoomSnapshot, type EventRoundResult, type EventRoundResultEntry } from "@infinitas/shared";
 import { getDifficultyShortLabel } from "../room/presentation-shared";
 
@@ -24,54 +25,10 @@ export function buildEventInviteText(eventName: string, roomId: string, joinCode
   return translate("event.inviteText", { name: eventName, eventId: roomId, passcode: joinCode });
 }
 
-const eventErrorGuidance = new Map<string, string>([
-  ["ROOM_STATE_LOST", "開催の状態を復元できませんでした。保存済みの結果は開催履歴で確認してください。"],
-  ["EVENT_CLEANED_UP", "この開催の閲覧期限が過ぎました。保存済みの結果は開催履歴で確認してください。"],
-  ["EVENT_ENDED", "この開催は終了しました。保存済みの結果は開催履歴で確認してください。"],
-  ["STORAGE_FAILURE", "開催の変更を保存できませんでした。画面の状態を確認してから、もう一度お試しください。"],
-  ["HISTORY_SAVE_FAILED", "開催履歴を保存できませんでした。端末の空き容量や保存先を確認してください。"],
-  ["STALE_SOCKET", "この接続は無効になりました。合同・大会画面に戻り、開催へ接続し直してください。"],
-  ["EVENT_JOIN_REJECTED", "開催に参加できませんでした。開催IDと参加コードを確認してください。"],
-  ["NORMAL_ROOM_ACTIVE", "通常対戦への参加中は開催へ参加できません。通常対戦から退出してからお試しください。"],
-  ["EVENT_JOIN_REQUIRED", "開催への参加を確認できませんでした。合同・大会画面から接続し直してください。"],
-  ["ROOM_FULL", "この開催は満員です。空きができてから参加してください。"],
-  ["SOURCE_REQUIRED", "参加するには連携ツールの設定が必要です。設定を確認してください。"],
-  ["PLAYER_KICKED", "この開催には再参加できません。"],
-  ["TOURNAMENT_ALREADY_STARTED", "開始済みの大会には新しく参加できません。"],
-  ["HOST_EVENT_ACCEPT_NEW_DISABLED", "現在、新規参加の受付は停止しています。"],
-  ["HOST_DISCONNECTED", "Hostが切断中です。再接続を待ってから進行してください。"],
-  ["CHART_NOT_AVAILABLE_TO_ALL", "全員が遊べる譜面ではありません。別の譜面を選んでください。"],
-  ["SELECTION_CHANGED", "選曲状況が変わりました。楽曲を確認して選び直してください。"],
-  ["NO_ELIGIBLE_PLAYERS", "この曲の参加対象者がいません。参加者の状況を確認してください。"],
-  ["START_REQUIRES_ELIGIBLE_PLAYER", "この曲の参加対象者がいません。参加者の状況を確認してください。"],
-  ["START_REQUIRES_MIN_PLAYERS", "参加者が1人以上そろってから開催を開始してください。"],
-  ["ROUND_ALREADY_CONFIRMED", "この曲の結果はすでに確定しています。画面の提出状況を確認してください。"],
-  ["RESULT_KEY_MISMATCH", "プレーした譜面が選曲と一致しません。曲名と難易度を確認してください。"],
-  ["INVALID_METRIC", "結果を受け付けられませんでした。連携ツールの状態を確認してください。"],
-  ["ROUND_LOCKED", "すでに次の曲が始まっているため、この曲を無効にできません。"],
-  ["INVALID_ROUND", "対象の曲が変わりました。現在の開催状況を確認してください。"],
-  ["EVENT_MISMATCH", "開催の状態が変わりました。画面の状態を確認し、必要なら接続し直してください。"],
-  ["ROOM_MISMATCH", "開催を確認できませんでした。開催IDを確認して接続し直してください。"],
-  ["PROTOCOL_MISMATCH", "アプリを最新版に更新してから、開催へ接続し直してください。"],
-  ["IDEMPOTENCY_CONFLICT", "操作の内容が競合しました。現在の開催状況を確認してから、もう一度お試しください。"],
-  ["ACTION_REJECTED", "操作を受け付けられませんでした。現在の開催状況を確認してください。"],
-  ["INVALID_ACTION", "操作を受け付けられませんでした。現在の開催状況を確認してください。"],
-  ["SEND_FAILED", "操作を送信できませんでした。接続が戻ってから、もう一度お試しください。"],
-  ["TRANSPORT_ERROR", "開催との通信に失敗しました。ネットワークの状態を確認してください。"],
-  ["RECONNECTING", "開催との接続が切れました。再接続を待っています。"],
-]);
-
-export function isEventVersionMismatch(message: string): boolean {
-  return /対応バージョンが一致しません/.test(message);
-}
-
-export function describeEventRoomError(code: string | null | undefined, message: string) {
-  // Older display state contains only the message. Keep its text available for troubleshooting.
-  const fallbackCode = /開催履歴を保存|Failed to save event history/i.test(message) ? "HISTORY_SAVE_FAILED"
-    : isEventVersionMismatch(message) ? "PROTOCOL_MISMATCH" : null;
+export function describeEventRoomError(code: string | null | undefined, message: string, t = translate) {
   return {
-    guidance: eventErrorGuidance.get(code ?? fallbackCode ?? "") ?? "開催の操作を完了できませんでした。画面の状態を確認してから、もう一度お試しください。",
-    details: code ? `${code}\n${message}` : message,
+    guidance: t(eventErrorKey(code), noticeValues(t)),
+    details: [code, message].filter(Boolean).join("\n"),
   };
 }
 
@@ -160,6 +117,7 @@ export function eventAbsenceReasonLabel(reason: string): string {
     case "SKIP": return translate("match.skipped");
     case "LEFT": return translate("eventRoom.left");
     case "KICKED": return translate("eventRoom.removed");
+    case "DISCONNECTED": return translate("eventRoom.disconnected");
     default: return translate("event.absenceReasonUnavailable");
   }
 }

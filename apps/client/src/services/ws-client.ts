@@ -39,7 +39,7 @@ interface RoomSocketClientOptions {
   getCurrentGeneration?: () => number | null;
   onMessage: (message: ServerMessage) => void;
   onStateChange?: (state: SocketConnectionState, detail: string) => void;
-  onError?: (error: Error) => void;
+  onError?: (error: Error, code: "TRANSPORT_ERROR" | "INVALID_MESSAGE") => void;
   onClose?: (event: CloseEvent) => void;
 }
 
@@ -121,7 +121,7 @@ export class RoomSocketClient {
 
     socket.addEventListener("error", () => {
       if (this.socket !== socket) return;
-      this.options.onError?.(new Error("WebSocket transport error."));
+      this.options.onError?.(new Error("WebSocket transport error."), "TRANSPORT_ERROR");
     });
 
     socket.addEventListener("close", (event) => {
@@ -182,7 +182,7 @@ export class RoomSocketClient {
 
   private handleMessage(event: MessageEvent): void {
     if (typeof event.data !== "string") {
-      this.options.onError?.(new Error("Received non-text WebSocket message."));
+      this.options.onError?.(new Error("Received non-text WebSocket message."), "INVALID_MESSAGE");
       return;
     }
 
@@ -190,7 +190,7 @@ export class RoomSocketClient {
     try {
       parsed = JSON.parse(event.data);
     } catch {
-      this.options.onError?.(new Error("Failed to parse WebSocket message."));
+      this.options.onError?.(new Error("Failed to parse WebSocket message."), "INVALID_MESSAGE");
       return;
     }
 
@@ -200,7 +200,7 @@ export class RoomSocketClient {
       typeof (parsed as { type?: unknown }).type !== "string" ||
       !isServerMessageType((parsed as { type: string }).type)
     ) {
-      this.options.onError?.(new Error("Unknown server message received."));
+      this.options.onError?.(new Error("Unknown server message received."), "INVALID_MESSAGE");
       return;
     }
 

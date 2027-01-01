@@ -15,6 +15,8 @@ import { readMatchHistory } from "./match-history-overlay";
 import { selectActiveMatchHistory } from "./match-history-view-model";
 import { statsArchiveService } from "./stats-archive";
 import { eventHistoryService, isReadableEventHistory } from "./event-history";
+import { translate } from "../i18n";
+import { noticeValues } from "../i18n/notices";
 
 type GetView = () => string;
 
@@ -434,7 +436,8 @@ async function maybeCaptureFailure(activeView: string): Promise<void> {
     return;
   }
 
-  const signature = `${dialog.code ?? "blocking"}|${dialog.description}|${activeView}`;
+  const description = translate(dialog.descriptionKey, { ...noticeValues(translate), ...dialog.values });
+  const signature = `${dialog.code ?? "blocking"}|${description}|${activeView}`;
   if (lastFailureSignature === signature) {
     return;
   }
@@ -442,7 +445,7 @@ async function maybeCaptureFailure(activeView: string): Promise<void> {
   lastFailureSignature = signature;
   await logE2EEvent("blocking_error_dialog", {
     code: dialog.code ?? null,
-    description: dialog.description,
+    description,
     roomState: roomState.snapshot?.room_state ?? null,
   });
   const captureTarget =

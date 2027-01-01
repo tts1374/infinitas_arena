@@ -1,4 +1,5 @@
-import { translate, useText } from "../i18n";
+import { translate, useText, type MessageKey } from "../i18n";
+import { httpFailure } from "../i18n/notices";
 import {
   MATCHMAKING_ARENA_MAX_PLAYERS,
   MATCHMAKING_ARENA_MIN_PLAYERS,
@@ -39,20 +40,20 @@ const queueFailureMessages = {
 
 interface QueueFailure {
   action: keyof typeof queueFailureMessages;
-  detail: string;
+  messageKey?: MessageKey;
+  detail?: string;
 }
 
 function describeQueueFailure(action: QueueFailure["action"], error: unknown): QueueFailure {
-  const detail = error instanceof Error ? error.message : typeof error === "string" ? error : "";
-  return { action, detail };
+  return { action, ...httpFailure(error, queueFailureMessages[action]) };
 }
 
 export function AutoMatchFailureNotice({ failure }: { failure: QueueFailure }) {
   const t = useText();
   return (
     <div className="mt-4 w-full max-w-3xl rounded-xl border border-rose-400/30 bg-rose-950/30 px-4 py-3 text-sm text-rose-100">
-      <p role="alert" className="font-semibold">{t(queueFailureMessages[failure.action])}</p>
-      {failure.detail.trim() ? (
+      <p role="alert" className="font-semibold">{t(failure.messageKey ?? queueFailureMessages[failure.action])}</p>
+      {failure.detail?.trim() ? (
         <details className="mt-2 text-xs text-gray-300">
           <summary className="cursor-pointer">{t("glossary.technicalDetails")}</summary>
           <p className="mt-2 whitespace-pre-wrap wrap-break-word">{failure.detail}</p>
@@ -123,7 +124,7 @@ export function AutoMatchPage({ onNavigate }: AutoMatchProps) {
   const [waitingCount, setWaitingCount] = useState<number | null>(null);
   const [queueTimeSeconds, setQueueTimeSeconds] = useState(0);
   const [busy, setBusy] = useState(false);
-  const [statusMessage, setStatusMessage] = useState<string | QueueFailure | null>(null);
+  const [statusMessage, setStatusMessage] = useState<MessageKey | QueueFailure | null>(null);
   const [displayedPlayers, setDisplayedPlayers] = useState(1);
   const [playerIncreasePulse, setPlayerIncreasePulse] = useState(false);
   const previousFoundPlayersRef = useRef(1);
@@ -184,7 +185,7 @@ export function AutoMatchPage({ onNavigate }: AutoMatchProps) {
     }
 
     setMatchState("IN_QUEUE");
-    setStatusMessage(t("autoMatch.joinRetry"));
+    setStatusMessage("autoMatch.joinRetry");
   }, [matchState, roomConnectionStatus, roomSnapshot, ticket]);
 
   useEffect(() => {
@@ -306,7 +307,7 @@ export function AutoMatchPage({ onNavigate }: AutoMatchProps) {
           const connected = connectToMatchedRoom(nextTicket.room_id);
           if (!connected) {
             setMatchState("IN_QUEUE");
-            setStatusMessage(t("autoMatch.joinRetry"));
+            setStatusMessage("autoMatch.joinRetry");
           }
           return;
         }
@@ -314,7 +315,7 @@ export function AutoMatchPage({ onNavigate }: AutoMatchProps) {
           setMatchState("CONFIG");
           setQueueTimeSeconds(0);
           setTicket(null);
-          setStatusMessage(t("autoMatch.wasCancelled"));
+          setStatusMessage("autoMatch.wasCancelled");
         }
       } catch (error) {
         if (disposed) {
@@ -364,7 +365,7 @@ export function AutoMatchPage({ onNavigate }: AutoMatchProps) {
         const connected = connectToMatchedRoom(nextTicket.room_id);
         if (!connected) {
           setMatchState("IN_QUEUE");
-          setStatusMessage(t("autoMatch.joinRetry"));
+          setStatusMessage("autoMatch.joinRetry");
         }
       } else {
         setMatchState("IN_QUEUE");
@@ -391,7 +392,7 @@ export function AutoMatchPage({ onNavigate }: AutoMatchProps) {
       setMatchState("CONFIG");
       setQueueTimeSeconds(0);
       setTicket(null);
-      const message = t("autoMatch.cancelled");
+      const message = "autoMatch.cancelled";
       setStatusMessage(message);
       if (statusMessageTimerIdRef.current !== null) {
         window.clearTimeout(statusMessageTimerIdRef.current);
@@ -677,7 +678,7 @@ export function AutoMatchPage({ onNavigate }: AutoMatchProps) {
           {typeof statusMessage === "string" ? (
             <div className="absolute bottom-8 left-1/2 w-full max-w-3xl -translate-x-1/2 px-4">
               <div className="rounded-xl border border-white/10 bg-black/70 px-4 py-3 text-sm font-semibold text-gray-100 backdrop-blur-sm">
-                {statusMessage}
+                {t(statusMessage)}
               </div>
             </div>
           ) : null}

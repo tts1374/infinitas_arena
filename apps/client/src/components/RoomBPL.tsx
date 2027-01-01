@@ -55,6 +55,7 @@ export interface RoomBPLControlledState {
     roomStatus: 'WAITING' | 'SELECTING' | 'PLAYING' | 'RESULT' | 'CLOSED';
     isReady: boolean;
     closeReason: string;
+    ratingNotice?: string;
     resultTimer: number;
     currentTurn: number;
     roundCount: number;
@@ -118,6 +119,7 @@ export default function RoomBPL({
     roomStatus,
     isReady,
     closeReason,
+    ratingNotice,
     resultTimer,
     currentTurn,
     roundCount,
@@ -695,6 +697,7 @@ export default function RoomBPL({
                                             <span className={`${getDifficultyBadgeClass(currentResultSongDifficulty)} px-3 py-1 rounded-full text-xs font-black italic tracking-[0.2em]`}>{getDifficultyBadgeLabel(currentResultSongDifficulty)}</span>
                                             <span className="text-2xl font-black italic tracking-tighter text-cyan-500">Lv{currentResultSongLevel}</span>
                                         </div>
+                                        {ratingNotice ? <p className="mt-3 text-sm text-gray-300">{ratingNotice}</p> : null}
                                     </div>
                                 </div>
                                 <div className="flex flex-col items-end gap-2">
@@ -782,6 +785,7 @@ export default function RoomBPL({
                                         <span className="text-xl font-bold text-gray-500 tracking-[0.4em] uppercase">{closeReason}</span>
                                     </div>
                                     <h2 className="text-5xl font-black italic tracking-tighter text-transparent bg-clip-text bg-linear-to-b/srgb from-white to-gray-600 leading-tight uppercase">{t("match.finalResultHeading")}</h2>
+                                    {ratingNotice ? <p className="text-sm text-gray-300">{ratingNotice}</p> : null}
                                 </div>
                                 <div className="text-right">
                                     <p className="text-[10px] font-black text-cyan-500 uppercase tracking-[0.5em] mb-2">{t("match.leagueRecord")}</p>

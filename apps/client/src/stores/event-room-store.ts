@@ -203,19 +203,20 @@ function handleMessage(message: ServerMessage): void {
     return;
   }
   if (message.type === "EVENT_ERROR") {
-    const payload = message.payload as ServerMessagePayloadMap["EVENT_ERROR"];
-    if (payload.request_id) {
-      activeClient?.acknowledge(payload.request_id);
+    const payload = message.payload as ServerMessagePayloadMap["EVENT_ERROR"] | null | undefined;
+    const requestId = typeof payload?.request_id === "string" ? payload.request_id : undefined;
+    if (requestId) {
+      activeClient?.acknowledge(requestId);
     }
     internalStore.setState((state) => ({
       ...state,
-      pendingMutationRequestIds: payload.request_id
-        ? releaseEventMutation(payload.request_id, state.pendingMutationRequestIds)
+      pendingMutationRequestIds: requestId
+        ? releaseEventMutation(requestId, state.pendingMutationRequestIds)
         : state.pendingMutationRequestIds,
-      errorMessage: payload.message,
-      errorCode: payload.code,
+      errorMessage: typeof payload?.message === "string" ? payload.message : "Invalid EVENT_ERROR payload.",
+      errorCode: typeof payload?.code === "string" ? payload.code : null,
     }));
-    if (payload.request_id === pendingLeaveRequestId) {
+    if (requestId === pendingLeaveRequestId) {
       pendingLeaveRequestId = null;
       queuedLeave = false;
       internalStore.setState((state) => ({ ...state, leavePending: false }));
@@ -318,12 +319,12 @@ export const eventRoomStore = {
         internalStore.setState((state) => ({ ...state, connectionStatus, connectionDetail,
           liveScores: connectionStatus === "CONNECTED" ? state.liveScores : emptyLiveScores }));
       },
-      onError: (error) => internalStore.setState((state) => ({
+      onError: (error, code) => internalStore.setState((state) => ({
         ...state,
         connectionStatus: "ERROR",
         liveScores: emptyLiveScores,
         errorMessage: error.message,
-        errorCode: error.message.startsWith("開催の対応バージョン") ? "PROTOCOL_MISMATCH" : "TRANSPORT_ERROR",
+        errorCode: code,
       })),
       onClose: () => {
         if (activeClient !== client) return;

@@ -125,7 +125,7 @@ export interface EventSocketClientOptions {
   join: Omit<EventJoinPayload, "host_event_protocol" | "client_version">;
   onMessage: (message: ServerMessage) => void;
   onStateChange?: (state: EventSocketState, detail: string) => void;
-  onError?: (error: Error) => void;
+  onError?: (error: Error, code: "TRANSPORT_ERROR" | "INVALID_MESSAGE" | "PROTOCOL_MISMATCH") => void;
   onClose?: (event: CloseEvent) => void;
 }
 
@@ -159,7 +159,13 @@ export class EventSocketClient {
     if (this.socket !== null) return;
     this.intentionallyClosed = false;
     this.options.onStateChange?.("CONNECTING", "Opening event WebSocket.");
-    const socket = new WebSocket(buildWebSocketUrl(this.options.apiBaseUrl, this.options.roomId));
+    let socket: WebSocket;
+    try {
+      socket = new WebSocket(buildWebSocketUrl(this.options.apiBaseUrl, this.options.roomId));
+    } catch (error) {
+      this.options.onError?.(error instanceof Error ? error : new Error("Could not open event connection."), "TRANSPORT_ERROR");
+      return;
+    }
     this.socket = socket;
     socket.addEventListener("open", () => {
       if (this.socket !== socket) return;
@@ -179,7 +185,9 @@ export class EventSocketClient {
       socket.send(JSON.stringify(message));
     });
     socket.addEventListener("message", (event) => this.handleMessage(socket, event));
-    socket.addEventListener("error", () => this.options.onError?.(new Error("Event WebSocket transport error.")));
+    socket.addEventListener("error", () => {
+      if (this.socket === socket) this.options.onError?.(new Error("Event WebSocket transport error."), "TRANSPORT_ERROR");
+    });
     socket.addEventListener("close", (event) => {
       if (this.socket !== socket) return;
       this.stopHeartbeat();
@@ -267,19 +275,19 @@ export class EventSocketClient {
     if (this.socket !== socket) return;
     this.lastServerTrafficAtMs = Date.now();
     if (typeof event.data !== "string") {
-      this.options.onError?.(new Error("Received non-text event message."));
+      this.options.onError?.(new Error("Received non-text event message."), "INVALID_MESSAGE");
       return;
     }
     let parsed: unknown;
     try {
       parsed = JSON.parse(event.data);
     } catch {
-      this.options.onError?.(new Error("Failed to parse event message."));
+      this.options.onError?.(new Error("Failed to parse event message."), "INVALID_MESSAGE");
       return;
     }
     const type = typeof parsed === "object" && parsed !== null ? (parsed as { type?: unknown }).type : null;
     if (typeof type !== "string" || !isServerMessageType(type) || !EVENT_SERVER_TYPES.has(type)) {
-      this.options.onError?.(new Error("Unknown event server message received."));
+      this.options.onError?.(new Error("Unknown event server message received."), "INVALID_MESSAGE");
       return;
     }
     if (type === "PONG") return;
@@ -290,7 +298,7 @@ export class EventSocketClient {
       if (!isRecord(payload) || !isSupportedEventSnapshot(payload.event_room_snapshot) ||
         (type === "EVENT_JOIN_ACCEPTED" && payload.session_role !== "HOST" && payload.session_role !== "PLAYER")) {
         this.disconnect();
-        this.options.onError?.(new Error("開催の対応バージョンが一致しません。アプリを最新版に更新してから、開催へ接続し直してください。"));
+        this.options.onError?.(new Error("Unsupported event snapshot or session role."), "PROTOCOL_MISMATCH");
         return;
       }
     }
