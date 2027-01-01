@@ -1,3 +1,4 @@
+import { useText, type MessageKey } from "../i18n";
 import { RoomPadButton } from "../features/room/RoomGamepad";
 import { RoomSkipButton } from "./RoomSkipButton";
 import { useEffect, useRef, type ReactNode } from 'react';
@@ -19,12 +20,12 @@ import { SongUnlockUnsetBadge } from './SongUnlockSummary';
 export type Song = RoomSong;
 export type HistoryItem = RoomHistoryItem;
 
-export const PLAYER_STATUS_LABELS: Record<RoomPlayerStatusLabel, string> = {
-    UNCONFIRMED: '結果待ち',
-    PLAYED: '確定済み',
-    SKIPPED: 'スキップ',
-    TIMEOUT: 'タイムアウト',
-};
+export const PLAYER_STATUS_LABELS = {
+    UNCONFIRMED: "match.resultPending",
+    PLAYED: "match.resultConfirmed",
+    SKIPPED: "match.skipped",
+    TIMEOUT: "match.timedOut",
+} as const satisfies Record<RoomPlayerStatusLabel, MessageKey>;
 export type RoomSearchModalContent = Exclude<ReactNode, null | undefined | boolean>;
 
 export interface RoomArenaPlayer {
@@ -184,6 +185,7 @@ export default function RoomArena({
     onLeaveRoom,
     onRemakeStage,
 }: RoomArenaControlledState) {
+  const t = useText();
     const players = allPlayers.slice(0, currentPlayers);
     const showStartBlockedReason = roomStatus === 'WAITING' && isHost && Boolean(startBlockedReason);
     const resolvedSelfPlayerId = selfPlayerId ?? (isHost ? '1' : '2');
@@ -222,7 +224,7 @@ export default function RoomArena({
     const currentRoundPlayer = players[roundCount - 1] ?? players[0] ?? null;
     const resolvedSelectedByName = selectedByName ?? currentRoundPlayer?.name ?? '';
     const currentRoundSong = currentRoundPlayer ? playerPicks[currentRoundPlayer.id] ?? null : null;
-    const currentRoundTitle = currentRoundSong?.title ?? 'Unknown Track';
+    const currentRoundTitle = currentRoundSong?.title ?? t("match.unknownTrack");
     const currentRoundVersion = resolveSongVersionLabel(currentRoundSong?.version);
     const currentRoundPlayStyle = currentRoundSong?.playStyle ?? '-';
     const currentRoundDifficulty = currentRoundSong?.difficulty ?? '-';
@@ -269,12 +271,12 @@ export default function RoomArena({
                                     playingPhase === 'PLAY_START' ? 'bg-amber-500/10 border-amber-500 text-amber-500' :
                                         'bg-red-500/10 border-red-500 text-red-500 animate-pulse'
                                     }`}>
-                                    {playingPhase === 'MUSIC_SELECT' ? 'MUSIC SELECT' :
-                                        playingPhase === 'PLAY_START' ? 'PLAY START' : 'IN PLAY'}
+                                    {playingPhase === 'MUSIC_SELECT' ? t("match.musicSelect") :
+                                        playingPhase === 'PLAY_START' ? t("match.playStart") : t("match.inPlay")}
                                 </div>
                                 <div className="flex flex-col">
                                     <span className="room-live-arena-seconds text-4xl font-black italic tracking-tighter font-mono">{resolvedPlayingCountdownSeconds}</span>
-                                    <span className="room-live-arena-countdown text-[10px] font-black text-gray-500 uppercase tracking-widest">Countdown</span>
+                                    <span className="room-live-arena-countdown text-[10px] font-black text-gray-500 uppercase tracking-widest">{t("match.countdown")}</span>
                                 </div>
                             </div>
 
@@ -294,13 +296,13 @@ export default function RoomArena({
                                     <span className={`${getDifficultyBadgeClass(currentRoundDifficulty)} rounded-full px-3 py-1 text-[11px] tracking-[0.2em]`}>{getDifficultyBadgeLabel(currentRoundDifficulty)}</span>
                                     <span className="text-cyan-500">Lv{currentRoundLevel}</span>
                                 </div>
-                                <p className="text-xs font-bold text-gray-400 uppercase tracking-widest">Selected By {resolvedSelectedByName}</p>
+                                <p className="text-xs font-bold text-gray-400 uppercase tracking-widest">{t("match.selectedBy")} {resolvedSelectedByName}</p>
                             </div>
 
                             <div className="room-live-arena-stage flex items-center gap-4">
                                 <div className="text-right">
-                                    <p className="text-[10px] font-black text-cyan-500 uppercase tracking-widest mb-1 italic text-shadow-glow">Stage</p>
-                                    <h2 className="text-2xl font-black italic tracking-tighter text-white">ROUND {roundCount} / {resolvedTotalRounds}</h2>
+                                    <p className="text-[10px] font-black text-cyan-500 uppercase tracking-widest mb-1 italic text-shadow-glow">{t("match.stage")}</p>
+                                    <h2 className="text-2xl font-black italic tracking-tighter text-white">{t("match.round")} {roundCount} / {resolvedTotalRounds}</h2>
                                 </div>
                                 <div className="room-live-arena-stage-icon w-12 h-12 bg-white/5 border border-white/10 rounded-xl flex items-center justify-center text-cyan-500">
                                     <Zap size={24} />
@@ -329,7 +331,7 @@ export default function RoomArena({
                                                 playerStatus[p.id] === 'TIMEOUT' ? 'bg-red-900 text-white' :
                                                     'bg-white/10 text-gray-300'
                                             }`}>
-                                            {PLAYER_STATUS_LABELS[playerStatus[p.id] ?? 'UNCONFIRMED']}
+                                            {t(PLAYER_STATUS_LABELS[playerStatus[p.id] ?? "UNCONFIRMED"])}
                                         </div>
                                     </div>
 
@@ -340,7 +342,7 @@ export default function RoomArena({
                                                     <RoomSkipButton onSkip={() => onSkip?.(p.id)} className="flex-1 bg-white/5 hover:bg-white/10 border border-white/10 py-3 rounded-xl font-black italic text-sm transition-all" />
                                                 ) : (
                                                     <div className="flex-1 h-12 bg-white/5 rounded-xl border border-white/5 flex items-center justify-center">
-                                                        <span className="text-[10px] font-black text-gray-400 uppercase animate-pulse">リザルト待ち</span>
+                                                        <span className="text-[10px] font-black text-gray-400 uppercase animate-pulse">{t("match.waitingForResults")}</span>
                                                     </div>
                                                 )}
                                             </>
@@ -365,7 +367,7 @@ export default function RoomArena({
                                     onClick={() => onProceedToResult?.()}
                                     className="px-12 py-3 bg-red-600/10 hover:bg-red-600 border border-red-500/30 text-red-500 hover:text-white rounded-full font-black italic tracking-widest text-xs transition-all uppercase"
                                 >
-                                    強制進行
+                                    {t("match.forceAdvance")}
                                 </button>
                             </div>
                         )}
@@ -374,11 +376,11 @@ export default function RoomArena({
 
                 {roomStatus === 'RESULT' && (
                     <div className="gp-room-overlay fixed inset-0 top-0 left-0 w-full h-full z-[100] bg-[#0f0f10] flex flex-col p-12 animate-in fade-in duration-500">
-                        <header className="flex justify-between items-end mb-16">
+                        <header className="flex justify-between items-end gap-4 mb-16">
                             <div className="flex flex-col">
                                 <div className="flex items-center gap-4">
-                                    <span className="bg-cyan-500 text-black px-4 py-1 font-black italic text-2xl tracking-tighter uppercase">Match Result</span>
-                                    <span className="text-xl font-bold text-gray-500 tracking-widest uppercase">Round {roundCount} Summary</span>
+                                    <span className="bg-cyan-500 text-black px-4 py-1 font-black italic text-2xl tracking-tighter uppercase">{t("match.result")}</span>
+                                    <span className="text-xl font-bold text-gray-500 tracking-widest uppercase">{t("match.roundSummary", { round: roundCount })}</span>
                                 </div>
                                 <div className="mt-6">
                                     <div className="mb-0.5 min-h-4">
@@ -388,8 +390,8 @@ export default function RoomArena({
                                             </span>
                                         )}
                                     </div>
-                                    <h2 className={`max-w-[56rem] text-6xl font-black italic tracking-tighter text-white leading-tight whitespace-normal ${resolvedResultSong?.title && resolvedResultSong.title.length > 45 ? 'line-clamp-2 break-all' : 'break-all'}`}>
-                                        {resolvedResultSong?.title || 'Unknown Track'}
+                                    <h2 className={`max-w-[56rem] text-4xl font-black italic tracking-tighter text-white leading-tight whitespace-normal wrap-break-word xl:text-6xl ${resolvedResultSong?.title && resolvedResultSong.title.length > 45 ? 'line-clamp-2' : ''}`}>
+                                        {resolvedResultSong?.title || t("match.unknownTrack")}
                                     </h2>
                                 </div>
                                 <div className="mt-3 flex flex-wrap items-center gap-3 text-lg font-black italic tracking-[0.2em] text-gray-300">
@@ -398,14 +400,14 @@ export default function RoomArena({
                                     <span className="text-cyan-500">Lv{resultSongLevel}</span>
                                 </div>
                             </div>
-                            <div className="flex flex-col items-end">
+                            <div className="flex shrink-0 flex-col items-end">
                                 <div className="flex items-center gap-4 mb-4">
-                                    <span className="text-xs font-black text-gray-500 uppercase tracking-widest italic font-mono">Auto-proceeding in</span>
-                                    <span className="text-4xl font-black italic text-cyan-500 font-mono w-12 text-center">{resultTimer}s</span>
+                                    <span className="text-xs font-black text-gray-500 uppercase tracking-widest italic font-mono">{t("match.autoProceed")}</span>
+                                    <span className="text-4xl font-black italic text-cyan-500 font-mono whitespace-nowrap">{t("match.countdownSeconds", { seconds: resultTimer })}</span>
                                 </div>
                                 <div className="flex items-center gap-4 bg-white/5 px-8 py-4 rounded-2xl border border-white/10">
                                     <Zap className="text-amber-500" />
-                                    <span className="text-2xl font-black italic tracking-tighter">SCOREBOARD</span>
+                                    <span className="text-2xl font-black italic tracking-tighter">{t("match.scoreboard")}</span>
                                 </div>
                             </div>
                         </header>
@@ -421,7 +423,7 @@ export default function RoomArena({
                                         <div className={`h-full rounded-3xl border-4 p-8 flex flex-col items-center justify-between transition-all transform hover:-translate-y-2 ${isWinner ? 'bg-cyan-500/10 border-cyan-500 shadow-[0_0_50px_rgba(6,182,212,0.3)]' : 'bg-white/5 border-white/10'
                                             }`}>
                                             <div className="absolute -top-6 bg-black px-6 py-1 border-2 border-inherit rounded-full font-black italic text-lg z-10">
-                                                {rank === null ? 'RANK -' : `RANK ${rank}`}
+                                                {rank === null ? t("match.noRank") : t("match.rank", { rank })}
                                             </div>
 
                                             <div className={`p-8 rounded-full ${isWinner ? 'bg-cyan-500 text-black' : 'bg-gray-800 text-white'}`}>
@@ -434,7 +436,7 @@ export default function RoomArena({
 
                                             <div className="mt-8 flex flex-col items-center gap-6">
                                                 <div className="flex flex-col items-center">
-                                                    <span className="text-[10px] font-black text-amber-500 uppercase tracking-widest mb-1 font-mono">Arena Pts</span>
+                                                    <span className="text-[10px] font-black text-amber-500 uppercase tracking-widest mb-1 font-mono">{t("match.arenaPoints")}</span>
                                                     <div className={`text-5xl font-black italic tracking-tighter text-amber-500`}>
                                                         +{summary?.stagePoints ?? 0}
                                                     </div>
@@ -460,21 +462,21 @@ export default function RoomArena({
                         <header className="flex justify-between items-start mb-12 relative">
                             <div className="flex flex-col gap-4">
                                 <div className="flex items-center gap-4">
-                                    <span className="bg-red-600 text-white px-6 py-1 font-black italic text-2xl tracking-tighter uppercase shadow-[0_0_30px_rgba(220,38,38,0.5)]">Result Settled</span>
+                                    <span className="bg-red-600 text-white px-6 py-1 font-black italic text-2xl tracking-tighter uppercase shadow-[0_0_30px_rgba(220,38,38,0.5)]">{t("match.resultSettled")}</span>
                                     <div className="h-10 w-1 bg-white/20" />
                                     <span className="text-xl font-bold text-gray-500 tracking-[0.3em] uppercase">{closeReason}</span>
                                 </div>
-                                <h2 className="text-6xl font-black italic tracking-tighter text-white uppercase mt-2">MATCH FINALIZED</h2>
+                                <h2 className="text-6xl font-black italic tracking-tighter text-white uppercase mt-2">{t("match.finalized")}</h2>
                             </div>
                             <div className="flex flex-col items-end">
                                 <div className="bg-white/5 p-8 rounded-3xl border border-white/10 flex items-center gap-8 backdrop-blur-xl">
                                     <div className="text-right">
-                                        <p className="text-[10px] font-black text-cyan-500 uppercase tracking-widest mb-1 italic">Arena Mode</p>
+                                        <p className="text-[10px] font-black text-cyan-500 uppercase tracking-widest mb-1 italic">{t("match.arenaMode")}</p>
                                         <h2 className="text-2xl font-black italic tracking-tighter">{battleModeLabel}</h2>
                                     </div>
                                     <div className="w-[1px] h-12 bg-white/10" />
                                     <div className="text-left font-sans">
-                                        <p className="text-xs font-black text-gray-500 uppercase">Duration</p>
+                                        <p className="text-xs font-black text-gray-500 uppercase">{t("match.duration")}</p>
                                         <p className="text-2xl font-black italic tracking-tighter text-cyan-400">{resolvedDurationLabel}</p>
                                     </div>
                                 </div>
@@ -499,7 +501,7 @@ export default function RoomArena({
                                         </div>
                                         <div className="w-full h-[1px] bg-white/10 mt-2" />
                                         <div className="flex flex-col items-center">
-                                            <span className="text-[10px] font-black text-gray-600 uppercase tracking-widest mb-1">TOTAL Arena Pts</span>
+                                            <span className="text-[10px] font-black text-gray-600 uppercase tracking-widest mb-1">{t("match.totalArenaPoints")}</span>
                                             <span className={`text-4xl font-black italic ${isWinner ? 'text-cyan-400 font-mono shadow-cyan-500' : 'text-white'}`}>{summary?.totalPoints ?? 0}pt</span>
                                         </div>
                                     </div>
@@ -514,14 +516,14 @@ export default function RoomArena({
                                 }}
                                 className="px-12 py-4 bg-cyan-500 hover:bg-cyan-400 text-black font-black italic text-2xl rounded-2xl transition-all active:scale-95 shadow-[0_0_60px_rgba(6,182,212,0.4)] uppercase tracking-tighter"
                             >
-                                ロビー一覧へ戻る
+                                {t("match.backToRoomList")}
                             </RoomPadButton>
                             {isHost && onRemakeStage !== undefined ? (
                                 <RoomPadButton target="rematch"
                                     onClick={() => onRemakeStage?.()}
                                     className="px-10 py-4 bg-white/5 hover:bg-white/10 text-white font-black italic text-base rounded-2xl transition-all border-2 border-white/10 uppercase tracking-tighter"
                                 >
-                                    同じルームで再戦
+                                    {t("match.rematch")}
                                 </RoomPadButton>
                             ) : null}
                         </footer>
@@ -533,16 +535,16 @@ export default function RoomArena({
                     roomStatus === 'SELECTING' ? (
                         <div className="bg-[#252526] p-4 rounded-2xl border-2 border-cyan-500/30 flex flex-wrap gap-2 justify-between items-center shadow-[0_0_30px_rgba(6,182,212,0.1)]">
                             <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
-                                <div className="px-4 py-1.5 bg-cyan-500 text-black font-black italic tracking-widest rounded-lg text-sm">ARENA SELECTION</div>
+                                <div className="px-4 py-1.5 bg-cyan-500 text-black font-black italic tracking-widest rounded-lg text-sm">{t("match.arenaSelection")}</div>
                                 <div className="flex flex-col">
-                                    <span className="text-[9px] font-black text-gray-500 uppercase tracking-widest">Time Remaining</span>
+                                    <span className="text-[9px] font-black text-gray-500 uppercase tracking-widest">{t("match.timeRemaining")}</span>
                                     <span className="text-2xl font-black italic tracking-tighter font-mono text-cyan-400">{formatCountdown(pickingCountdownSeconds)}</span>
                                 </div>
                             </div>
                             <div className="flex items-center gap-4">
                                 <div className="flex bg-black/40 rounded-lg border border-white/10 overflow-hidden max-w-[360px]">
                                     <div className="px-3 py-1.5 border-r border-white/10 flex flex-col items-center justify-center flex-1 min-w-0">
-                                        <span className="text-[8px] font-black text-gray-500 uppercase">Room ID</span>
+                                        <span className="text-[8px] font-black text-gray-500 uppercase">{t("match.roomId")}</span>
                                         <div className="flex items-center gap-1.5 w-full">
                                             <span className="font-mono font-bold text-cyan-400 text-[10px] truncate">{shortRoomId}</span>
                                             <button onClick={handleCopyRoomId} className="text-gray-600 hover:text-cyan-400 transition-colors shrink-0">
@@ -552,7 +554,7 @@ export default function RoomArena({
                                     </div>
                                     {hasJoinCode ? (
                                         <div className="px-3 py-1.5 flex flex-col items-center justify-center min-w-[80px]">
-                                            <span className="text-[8px] font-black text-gray-500 uppercase">Join Code</span>
+                                            <span className="text-[8px] font-black text-gray-500 uppercase">{t("match.joinCode")}</span>
                                             <div className="flex items-center gap-1.5">
                                                 <span className="font-mono font-bold text-amber-500/40 text-xs">{maskedJoinCode}</span>
                                                 <button onClick={handleCopyJoinCode} className="text-gray-600 hover:text-amber-400 transition-colors">
@@ -563,7 +565,7 @@ export default function RoomArena({
                                     ) : null}
                                 </div>
                                 <div className="text-right">
-                                    <span className="block text-[10px] font-black text-gray-500 uppercase tracking-widest leading-tight">Regulation</span>
+                                    <span className="block text-[10px] font-black text-gray-500 uppercase tracking-widest leading-tight">{t("match.regulation")}</span>
                                     <span className="text-lg font-black italic text-white uppercase">{battleModeLabel}</span>
                                 </div>
                             </div>
@@ -581,11 +583,11 @@ export default function RoomArena({
                                         </span>
                                         <div className="w-1 h-1 rounded-full bg-gray-600" />
                                         <span className="text-[10px] font-black text-cyan-500 uppercase tracking-wider">
-                                            {currentPlayers} / {maxPlayers} Players
+                                            {currentPlayers} / {maxPlayers} {t("match.players")}
                                         </span>
                                         <div className="w-1 h-1 rounded-full bg-gray-600" />
                                         <span className="text-[10px] font-black text-gray-400 uppercase tracking-wider">
-                                            REG: {resolvedRegCount} ROUNDS
+                                            {t("match.rulesShort")} {resolvedRegCount} {t("match.rounds")}
                                         </span>
                                     </div>
                                 </div>
@@ -595,20 +597,20 @@ export default function RoomArena({
                                 <div className="flex bg-[#1a1a1b] rounded-lg border border-white/10 overflow-hidden max-w-[480px]">
                                     <div className="px-3 py-2 border-r border-white/10 flex flex-col items-center justify-center min-w-[80px] bg-red-500/5">
                                         <span className="text-[9px] font-black text-red-400 uppercase tracking-tighter flex items-center gap-1">
-                                            <Clock size={8} /> TIME LIMIT
+                                            <Clock size={8} /> {t("match.timeLimit")}
                                         </span>
                                         <span className={`font-mono font-bold text-sm ${lobbyTimer < 60 ? 'text-red-500 animate-pulse' : 'text-gray-300'}`}>
                                             {formatCountdown(lobbyTimer)}
                                         </span>
                                     </div>
                                     <div className="px-3 py-2 border-r border-white/10 flex flex-col items-center justify-center flex-1 min-w-0">
-                                        <span className="text-[9px] font-black text-gray-500 uppercase tracking-tighter">Room ID</span>
+                                        <span className="text-[9px] font-black text-gray-500 uppercase tracking-tighter">{t("match.roomId")}</span>
                                         <div className="flex items-center gap-2 w-full">
                                             <span className="font-mono font-bold text-cyan-500 text-[10px] truncate">{shortRoomId}</span>
                                             <button
                                                 onClick={handleCopyRoomId}
                                                 className="text-gray-600 hover:text-cyan-400 transition-colors shrink-0"
-                                                title="ルームIDをコピー"
+                                                title={t("match.copyRoomId")}
                                             >
                                                 {copiedId ? <Check size={12} /> : <Copy size={12} />}
                                             </button>
@@ -616,13 +618,13 @@ export default function RoomArena({
                                     </div>
                                     {hasJoinCode ? (
                                         <div className="px-3 py-2 flex flex-col items-center justify-center min-w-[100px]">
-                                            <span className="text-[9px] font-black text-gray-500 uppercase tracking-tighter">Join Code</span>
+                                            <span className="text-[9px] font-black text-gray-500 uppercase tracking-tighter">{t("match.joinCode")}</span>
                                             <div className="flex items-center gap-2">
                                                 <span className="font-mono font-bold text-amber-500/50 text-sm tracking-widest">{maskedJoinCode}</span>
                                                 <button
                                                     onClick={handleCopyJoinCode}
                                                     className="text-gray-600 hover:text-amber-400 transition-colors"
-                                                    title="合言葉をコピー"
+                                                    title={t("match.copyPasscode")}
                                                 >
                                                     {copiedCode ? <Check size={12} /> : <Copy size={12} />}
                                                 </button>
@@ -675,11 +677,11 @@ export default function RoomArena({
                                         {roomStatus === 'SELECTING' ? (
                                             hasPicked ? (
                                                 <div className="flex items-center gap-2 text-green-400 font-black italic text-sm">
-                                                    <CheckCircle2 size={20} /> 選曲済み
+                                                    <CheckCircle2 size={20} />  {t("match.pickDone")}
                                                 </div>
                                             ) : (
                                                 <div className="flex items-center gap-2 text-yellow-500 font-black italic text-sm animate-pulse">
-                                                    <Music size={20} /> SELECTING...
+                                                    <Music size={20} /> {t("match.selecting")}
                                                 </div>
                                             )
                                         ) : (
@@ -689,7 +691,7 @@ export default function RoomArena({
                                                 </div>
                                             ) : (
                                                 <div className="flex items-center gap-2 text-gray-600 font-black italic text-sm">
-                                                    <Circle size={20} /> WAITING
+                                                    <Circle size={20} /> {t("match.waiting")}
                                                 </div>
                                             )
                                         )}
@@ -718,7 +720,7 @@ export default function RoomArena({
                                             onClick={() => onOpenSearch?.()}
                                             className="absolute inset-0 bg-cyan-500/10 hover:bg-cyan-500/20 flex items-center justify-center group transition-all rounded-2xl"
                                         >
-                                            <div className="bg-cyan-500 text-black px-6 py-2 rounded-full font-black italic tracking-widest scale-90 group-hover:scale-100 transition-transform shadow-xl">SELECT MUSIC</div>
+                                            <div className="bg-cyan-500 text-black px-6 py-2 rounded-full font-black italic tracking-widest scale-90 group-hover:scale-100 transition-transform shadow-xl">{t("match.selectMusic")}</div>
                                         </button>
                                     )}
                                 </div>
@@ -733,7 +735,7 @@ export default function RoomArena({
                                         <div className="w-12 h-12 rounded-full border-2 border-dashed border-gray-800 flex items-center justify-center">
                                             <span className="text-xl font-bold">+</span>
                                         </div>
-                                        <span className="text-[10px] font-black uppercase tracking-widest">参加者を待っています</span>
+                                        <span className="text-[10px] font-black uppercase tracking-widest">{t("match.waitingForPlayers")}</span>
                                     </div>
                                     <div className="absolute right-4 bottom-2 text-6xl font-black italic text-white/[0.01] select-none pointer-events-none">
                                         0{idx + 1}
@@ -760,11 +762,11 @@ export default function RoomArena({
                     <div className="flex-1 bg-[#252526] rounded-xl border border-white/5 p-3 flex flex-col gap-2 overflow-hidden">
                         <div className="flex items-center gap-4 text-gray-500 border-b border-white/5 pb-1">
                             <MessageSquare size={14} />
-                            <span className="text-[10px] font-black uppercase tracking-widest">Chat / Logs</span>
+                            <span className="text-[10px] font-black uppercase tracking-widest">{t("match.chatLogs")}</span>
                         </div>
                         <div ref={logsViewportRef} className="flex-1 text-sm overflow-y-auto custom-scrollbar pr-2 h-0 space-y-1">
                             {resolvedLogs.length === 0 ? (
-                                <p className="text-gray-500 italic">System: 全員の準備完了を待っています...</p>
+                                <p className="text-gray-500 italic">{t("match.waitingForReady")}</p>
                             ) : resolvedLogs.map((entry) => (
                                 <p
                                     key={entry.id}
@@ -786,7 +788,7 @@ export default function RoomArena({
                                 : 'bg-cyan-500 hover:bg-cyan-400 text-black shadow-cyan-500/50'
                                 }`}
                         >
-                            <Play size={24} fill="currentColor" /> {roomStatus === 'SELECTING' ? 'SELECTING...' : roomStatus === 'PLAYING' ? 'PLAYING...' : 'START MATCH'}
+                            <Play size={24} fill="currentColor" /> {roomStatus === 'SELECTING' ? 'SELECTING...' : roomStatus === 'PLAYING' ? 'PLAYING...' : t("match.start")}
                         </RoomPadButton>
                     ) : (
                         <RoomPadButton target="primary"
@@ -808,22 +810,22 @@ export default function RoomArena({
             <aside className={`w-[300px] bg-[#252526] border-l border-white/5 p-6 flex flex-col gap-6 ${unlockSummary ? 'shrink-0 max-lg:w-full' : ''}`}>
                 <section className="flex-1 overflow-hidden flex flex-col">
                     <h3 className="text-[10px] font-black text-gray-500 uppercase tracking-widest mb-4 flex items-center gap-2">
-                        <Database size={14} /> Match History
+                        <Database size={14} /> {t("history.title")}
                     </h3>
                     <div className="flex-1 overflow-y-auto space-y-3 pr-1 custom-scrollbar">
                         {history.length === 0 ? (
                             <div className="h-40 flex flex-col items-center justify-center text-gray-400 border-2 border-dashed border-white/5 rounded-2xl">
                                 <Music size={32} strokeWidth={1} className="text-gray-600" />
-                                <p className="text-[9px] font-black uppercase tracking-widest mt-2 text-center px-4">ラウンド結果はまだありません</p>
+                                <p className="text-[9px] font-black uppercase tracking-widest mt-2 text-center px-4">{t("match.noRoundResults")}</p>
                             </div>
                         ) : (
                             history.map((item, idx) => (
                                 <div key={idx} className="bg-white/5 border border-white/10 rounded-xl p-3 hover:border-cyan-500/50 transition-all group animate-in slide-in-from-right duration-500">
                                     <div className="flex justify-between items-start mb-2">
-                                        <span className="text-[9px] font-black text-cyan-500 uppercase tracking-tighter italic font-mono">ROUND {item.round}</span>
+                                        <span className="text-[9px] font-black text-cyan-500 uppercase tracking-tighter italic font-mono">{t("match.round")} {item.round}</span>
                                         <div className="flex items-center gap-1">
                                             <Zap size={10} className="text-amber-500" />
-                                            <span className="text-[9px] font-black text-gray-500 uppercase italic">RESULT</span>
+                                            <span className="text-[9px] font-black text-gray-500 uppercase italic">{t("match.resultShort")}</span>
                                         </div>
                                     </div>
                                     <div className="mb-2">
@@ -851,7 +853,7 @@ export default function RoomArena({
 
                 <section className={resolvedPublicSharePanel ? "pt-6" : "pt-6 border-t border-white/5"}>
                     <h3 className="text-[10px] font-black text-gray-500 uppercase tracking-widest mb-4 flex items-center gap-2">
-                        <Info size={14} /> Match Info
+                        <Info size={14} /> {t("match.info")}
                     </h3>
                     <div className="grid grid-cols-2 gap-2">
                         {resolvedMatchInfoItems.map((item) => (
@@ -870,13 +872,13 @@ export default function RoomArena({
                 ) : roomStatus === 'WAITING' && !isHost ? (
                     <div className="bg-cyan-500/5 border border-cyan-500/20 p-4 rounded-xl">
                         <p className="text-[10px] text-cyan-400 font-black uppercase leading-tight">
-                            全員がREADYになると、ホストが対戦を開始できます。
+                            {t("match.readyHelp")}
                         </p>
                     </div>
                 ) : roomStatus === 'SELECTING' ? (
                     <div className="bg-cyan-500/5 border border-cyan-500/20 p-4 rounded-xl">
                         <p className="text-[10px] text-cyan-400 font-black uppercase leading-tight">
-                            全員の選曲が終わるまでお待ちください。
+                            {t("match.waitingForPicks")}
                         </p>
                     </div>
                 ) : null}
@@ -889,7 +891,7 @@ export default function RoomArena({
                         : emphasizeLeave ? 'rounded-lg border border-amber-500/30 bg-amber-500/10 text-amber-200 hover:bg-amber-500/20' : 'text-gray-600 hover:text-red-400'
                         }`}
                 >
-                    <LogOut size={14} /> LEAVE ROOM
+                    <LogOut size={14} /> {t("match.leaveRoom")}
                 </RoomPadButton>
             </aside>
         </div>

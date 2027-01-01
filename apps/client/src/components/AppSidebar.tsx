@@ -1,3 +1,4 @@
+import { useText } from "../i18n";
 import type { ReactNode } from "react";
 import { BarChart2, CalendarClock, Gamepad2, History, Home, Loader2, Settings, Trophy } from "lucide-react";
 
@@ -22,27 +23,28 @@ export function AppSidebar({
   onNavigate,
   onOpenMatchHistory,
 }: AppSidebarProps) {
+  const t = useText();
   return (
     <nav className="flex w-[60px] shrink-0 flex-col items-center border-r border-white/5 bg-[#252526] py-6 min-[481px]:w-[100px]">
       <div className="flex flex-1 flex-col gap-2">
         {!hasEventRoom ? <SidebarButton
           active={activeView === "lobby"}
-          label="通常対戦"
+          label={t("nav.match")}
           onClick={() => onNavigate("lobby")}
         >
           <Home size={24} />
         </SidebarButton> : null}
-        {!hasRoom && !hasEventRoom ? <SidebarButton active={["event-entry", "event-create", "event-join"].includes(activeView)} label="合同・大会" onClick={() => onNavigate("event-entry")}><Trophy size={24} /></SidebarButton> : null}
+        {!hasRoom && !hasEventRoom ? <SidebarButton active={["event-entry", "event-create", "event-join"].includes(activeView)} label={t("nav.events")} onClick={() => onNavigate("event-entry")}><Trophy size={24} /></SidebarButton> : null}
         <SidebarButton
           active={activeView === "stats"}
-          label="成績"
+          label={t("nav.stats")}
           onClick={() => onNavigate("stats")}
         >
           <BarChart2 size={24} />
         </SidebarButton>
         <SidebarButton
           active={activeView === "event-history"}
-          label="開催履歴"
+          label={t("nav.eventLog")}
           onClick={() => onNavigate("event-history")}
         >
           <CalendarClock size={24} />
@@ -50,7 +52,7 @@ export function AppSidebar({
         <SidebarButton
           active={false}
           disabled={isOpeningMatchHistory}
-          label="対戦履歴"
+          label={t("nav.history")}
           onClick={onOpenMatchHistory}
         >
           {isOpeningMatchHistory ? <Loader2 size={24} className="animate-spin" /> : <History size={24} />}
@@ -58,7 +60,7 @@ export function AppSidebar({
         {hasRoom ? (
           <SidebarButton
             active={activeView === "room"}
-            label="対戦へ戻る"
+            label={t("nav.returnToMatch")}
             onClick={() => onNavigate("room")}
           >
             <Gamepad2 size={24} />
@@ -67,7 +69,7 @@ export function AppSidebar({
         {hasEventRoom ? (
           <SidebarButton
             active={activeView === "event-room"}
-            label="開催へ戻る"
+            label={t("nav.returnToEvent")}
             onClick={() => onNavigate("event-room")}
           >
             <Gamepad2 size={24} />
@@ -77,7 +79,7 @@ export function AppSidebar({
 
       <SidebarButton
         active={activeView === "settings"}
-        label="設定"
+        label={t("nav.settings")}
         onClick={() => onNavigate("settings")}
       >
         <span className="relative">

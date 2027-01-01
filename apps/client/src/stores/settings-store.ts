@@ -1,6 +1,7 @@
 import { SOURCE_OPTIONS } from "@infinitas/shared";
 import { normalizeGamepadSettings, type GamepadSettingsValues } from "../features/gamepad/gamepad-settings-model";
 import type { OverlayLayout } from "../features/overlay/overlay-layout";
+import { normalizeLocalePreference, type LocalePreference } from "../i18n/locale";
 import { runtimeConfig } from "../runtime/runtime-config";
 import { readJsonResult, writeJson, type JsonWriteResult } from "../services/local-storage";
 import { createExternalStore, useExternalStore } from "./create-store";
@@ -15,6 +16,7 @@ const LEGACY_DAKEN_COUNTER_V3_DEFAULT_PORT = 8767;
 const [ACTIVE_SOURCE] = SOURCE_OPTIONS;
 
 export interface ClientSettings extends GamepadSettingsValues {
+  locale?: LocalePreference;
   apiBaseUrl: string;
   playerId: string;
   displayName: string;
@@ -42,6 +44,7 @@ export interface SettingsStoreState {
 type UnsavedSettingsInput = Partial<Pick<ClientSettings, "displayName" | "dakenCounterV3Port">>;
 
 interface PartialClientSettings extends Partial<Record<keyof GamepadSettingsValues, unknown>> {
+  locale?: unknown;
   apiBaseUrl?: string;
   playerId?: string;
   displayName?: string;
@@ -150,6 +153,7 @@ function normalizeSettings(rawSettings: PartialClientSettings | null): ClientSet
   const ownedPackIds = normalizeOwnedPackIds(rawSettings?.ownedPackIds);
 
   return {
+    locale: normalizeLocalePreference(rawSettings?.locale),
     apiBaseUrl: resolveApiBaseUrl(rawSettings, defaults.apiBaseUrl),
     playerId: rawSettings?.playerId?.trim() || defaults.playerId,
     displayName: rawSettings?.displayName?.trim() ?? defaults.displayName,
@@ -248,6 +252,23 @@ function persistSettings(
 
 export const settingsStore = {
   ...internalStore,
+  localeStorageKey: SETTINGS_STORAGE_KEY,
+  readLocalePreference(): LocalePreference {
+    const stored = readJsonResult<PartialClientSettings | null>(SETTINGS_STORAGE_KEY);
+    return normalizeLocalePreference(stored.status === "value" ? stored.value?.locale : undefined);
+  },
+  saveLocale(locale: LocalePreference): JsonWriteResult {
+    const { saved } = internalStore.getState();
+    const result = writeJson(SETTINGS_STORAGE_KEY, { ...saved, locale, dakenCounterV3ApiPortMigrated: true }, initialReadFailure);
+    if (result.status === "saved") {
+      internalStore.setState(state => ({
+        ...state,
+        saved: { ...state.saved, locale },
+        draft: { ...state.draft, locale },
+      }));
+    }
+    return result;
+  },
   replaceAll(
     nextSettings: ClientSettings,
     options: { persist?: boolean; statusMessage?: string | null } = {},

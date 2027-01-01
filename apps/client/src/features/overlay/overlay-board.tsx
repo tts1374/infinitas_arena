@@ -1,9 +1,11 @@
+import { useText } from "../../i18n";
 import { BoardGrid, BoardPointsRow, BoardWideBar } from "../event/EventBoard";
 import { modeLabels, roundLabel, ruleLabels, sortOverall, sortTrack } from "./overlay-panel-model";
 import type { OverlayPlayer, OverlayRule, OverlaySnapshot } from "./overlay-snapshot";
 import { Difference, Rank, Score } from "./overlay-track-display";
 
 function BoardHeader({ snapshot, trackPhase }: { snapshot: OverlaySnapshot; trackPhase: boolean }) {
+  const t = useText();
   const { roomMode, phase, rule, track, live } = snapshot;
   const round = roundLabel(snapshot);
   const isLive = trackPhase && live.enabled && !live.spoilerProtected;
@@ -15,7 +17,7 @@ function BoardHeader({ snapshot, trackPhase }: { snapshot: OverlaySnapshot; trac
     </div>
     <div className="board-heading">
       <h1 className="board-title truncate">
-        {trackPhase ? track?.title ?? "楽曲情報を確認中" : "OVERALL STANDINGS — TOTAL POINTS"}
+        {trackPhase ? track?.title ?? t("overlay.checkingTrack") : "OVERALL STANDINGS — TOTAL POINTS"}
       </h1>
       {trackPhase && track && <div className="board-track-meta">
         <span className="difficulty-pill">{track.difficulty} Lv.{track.level}</span>
@@ -26,9 +28,9 @@ function BoardHeader({ snapshot, trackPhase }: { snapshot: OverlaySnapshot; trac
       {trackPhase ? <span className="badge rule-badge">{ruleLabels[rule]}</span>
         : <span className="badge board-total-badge">TOTAL PT</span>}
       {isLive ? <span className="badge live-badge">
-        LIVE{roomMode === "HOST_EVENT" && <span className="board-live-detail">2秒更新</span>}
-        {live.shutterHeld && <span className="board-live-detail">終了スコア保持</span>}
-      </span> : <span className="badge phase-badge">{trackPhase && live.spoilerProtected ? "プレー開始待ち" : phase}</span>}
+        LIVE{roomMode === "HOST_EVENT" && <span className="board-live-detail">{t("overlay.eventRefresh")}</span>}
+        {live.shutterHeld && <span className="board-live-detail">{t("overlay.scoreHeld")}</span>}
+      </span> : <span className="badge phase-badge">{trackPhase && live.spoilerProtected ? t("overlay.waitingToPlayShort") : phase}</span>}
     </div>
   </header>;
 }

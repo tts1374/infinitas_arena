@@ -1,3 +1,5 @@
+import { useText } from "../i18n";
+import { RoomLanguageSettings } from "../features/settings/LanguageSettingsSection";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { EVENT_LIVE_SCORE_EXPIRY_MS, type ChartSearchEntry, type EventParticipantState } from "@infinitas/shared";
 import { ArrowLeft, ArrowRight, ChevronDown, ChevronRight, CircleAlert, Flag, History, Info, ListMusic, Radio, Settings2, Shield, Trophy, UserRoundMinus, Users, WifiOff, X } from "lucide-react";
@@ -14,7 +16,7 @@ import { EventConfirmDialog, type EventConfirmation } from "../features/event/Ev
 import { OverlayLobbyShortcut } from "../features/overlay/OverlayControls";
 import { buildEventLiveScoreStage, eventLiveGap, eventLiveRank, eventLiveTime } from "../features/event/event-live-score-stage";
 import {
-  describeEventRoomError, eventChartLabel, eventMetricLabel, eventEndReasonLabel, eventRoundHeading,
+  describeEventRoomError, eventChartLabel, eventMetricLabel, eventEndReasonLabel, eventRoundHeading, eventRoundNumber,
   eventTypeLabel, hostDisconnectSeconds, participantStatusLabel, participationSummary, startRoundBlockReason,
 } from "../features/event/event-presentation";
 import { getDifficultyBadgeClass, getDifficultyBadgeLabel } from "../features/room/presentation-shared";
@@ -31,14 +33,13 @@ const warningButton = "border-amber-400/[0.34] bg-amber-500/[0.08] text-amber-20
 const dangerButton = "border-red-400/[0.34] bg-red-500/[0.12] text-red-200 hover:bg-red-500/20";
 const metaPill = "inline-flex min-w-0 items-center gap-[5px] rounded-md border px-[9px] py-[3px] text-[11px] font-extrabold leading-tight tabular-nums";
 const neutralMetaPill = `${metaPill} border-white/[0.07] bg-white/5 text-[#a1a9b8]`;
-const waitingForPick = "Hostが選曲しています。";
-const sourceStatusLabel = { IDLE: "接続を確認中", CONNECTING: "接続を確認中", RUNNING: "接続済み", ERROR: "接続を確認してください", UNAVAILABLE: "デスクトップアプリで接続してください" };
+const sourceStatusLabel = { IDLE: "eventRoom.checkingConnection", CONNECTING: "eventRoom.checkingConnection", RUNNING: "eventRoom.connected", ERROR: "eventRoom.checkConnection", UNAVAILABLE: "eventRoom.connectInDesktop" } as const;
 const connectionBadge = {
-  CONNECTED: { label: "接続中", dot: "bg-emerald-400" },
-  DISCONNECTED: { label: "切断中", dot: "bg-amber-400" },
-  LEFT: { label: "退出", dot: "bg-zinc-500" },
-  KICKED: { label: "Kick済み", dot: "bg-red-400" },
-} satisfies Record<EventParticipantState["connection_state"], { label: string; dot: string }>;
+  CONNECTED: { label: "eventRoom.connected", dot: "bg-emerald-400" },
+  DISCONNECTED: { label: "eventRoom.disconnected", dot: "bg-amber-400" },
+  LEFT: { label: "eventRoom.left", dot: "bg-zinc-500" },
+  KICKED: { label: "eventRoom.removed", dot: "bg-red-400" },
+} as const satisfies Record<EventParticipantState["connection_state"], { label: string; dot: string }>;
 
 type ConfirmationRequest = EventConfirmation & {
   action: EventUiAction;
@@ -57,23 +58,26 @@ function StatusPill({ children, tone }: { children: ReactNode; tone: "submitted"
 }
 
 function Troubleshooting({ details }: { details: string }) {
+  const t = useText();
   return (
     <details className="mt-1.5">
-      <summary className="w-fit cursor-pointer text-[11.5px] font-bold underline-offset-2 hover:underline">トラブルの詳細</summary>
+      <summary className="w-fit cursor-pointer text-[11.5px] font-bold underline-offset-2 hover:underline">{t("glossary.technicalDetails")}</summary>
       <p className="mt-1.5 whitespace-pre-wrap wrap-break-word rounded-lg border border-white/[0.08] bg-black/35 px-2.5 py-2 font-mono text-[11px] [overflow-wrap:anywhere]">{details}</p>
     </details>
   );
 }
 
 function SourceWarning({ details, canSkip, className }: { details: string; canSkip: boolean; className: string }) {
+  const t = useText();
   return <section className={`${className} ${railPanel} border-amber-400/35 text-amber-200`}>
-    <h2 role="alert" className="flex items-center gap-1.5 text-xs font-black"><CircleAlert size={15} aria-hidden="true" />連携ツールを利用できません</h2>
-    <p className="mt-1 text-xs leading-snug">連携ツールの状態を確認してください。{canSkip ? "提出できない場合は「この曲をスキップする」を選べます。" : ""}</p>
+    <h2 role="alert" className="flex items-center gap-1.5 text-xs font-black"><CircleAlert size={15} aria-hidden="true" />{t("eventRoom.trackerUnavailable")}</h2>
+    <p className="mt-1 text-xs leading-snug">{t("eventRoom.checkTracker")}{canSkip ? t("eventRoom.skipIfNoSubmission") : ""}</p>
     <Troubleshooting details={details} />
   </section>;
 }
 
 function RoomError({ guidance, details, onClose }: { guidance: string; details: string; onClose?: () => void }) {
+  const t = useText();
   return (
     <section className="flex shrink-0 items-start gap-[11px] rounded-xl border border-red-400/[0.36] bg-linear-to-r/srgb from-red-900/[0.52] to-red-950/[0.42] px-3.5 py-[11px] text-red-200">
       <CircleAlert size={17} aria-hidden="true" className="mt-0.5 shrink-0 text-red-300" />
@@ -81,7 +85,7 @@ function RoomError({ guidance, details, onClose }: { guidance: string; details: 
         <p role="alert" className="text-[13px] font-extrabold leading-snug text-red-100">{guidance}</p>
         <Troubleshooting details={details} />
       </div>
-      {onClose ? <button type="button" aria-label="エラーを閉じる" onClick={onClose} className="grid size-8 shrink-0 place-items-center rounded-md hover:bg-red-400/15"><X size={16} aria-hidden="true" /></button> : null}
+      {onClose ? <button type="button" aria-label={t("eventRoom.dismissError")} onClick={onClose} className="grid size-8 shrink-0 place-items-center rounded-md hover:bg-red-400/15"><X size={16} aria-hidden="true" /></button> : null}
     </section>
   );
 }
@@ -97,6 +101,7 @@ function SongHero({ title, chart, phase, roundHeading, caption, invalidated, acc
   active: boolean;
   children?: ReactNode;
 }) {
+  const t = useText();
   return (
     <section data-accent={accent} className="event-hero relative flex shrink-0 flex-col justify-between gap-2.5 overflow-hidden rounded-[14px] border px-[13px] py-3 sm:flex-row sm:items-center sm:gap-4 sm:p-[12px_16px]">
       <div className="min-w-0 flex-1">
@@ -104,12 +109,12 @@ function SongHero({ title, chart, phase, roundHeading, caption, invalidated, acc
           <span className={`rounded-[5px] border px-2 py-0.5 text-[10.5px] font-black leading-tight tracking-[0.08em] ${active ? "border-red-400/40 bg-red-400/[0.16] text-red-200" : accent === "gold" ? "border-amber-400/40 bg-amber-400/[0.16] text-amber-200" : accent === "purple" ? "border-purple-400/40 bg-purple-400/[0.16] text-purple-200" : "border-cyan-400/[0.36] bg-cyan-400/[0.16] text-cyan-300"}`}>{phase}</span>
           {chart ? <span data-difficulty={chart.difficulty} className={`event-hero-difficulty rounded-[5px] px-2 py-0.5 font-mono text-[11px] font-black leading-tight tracking-wide tabular-nums ${getDifficultyBadgeClass(chart.difficulty)}`}>{chart.playStyle} {getDifficultyBadgeLabel(chart.difficulty)} Lv.{chart.level ?? "-"}</span> : null}
           <span className="font-mono text-[11.5px] font-extrabold tracking-wide text-[#a1a9b8]">{roundHeading}</span>
-          {active ? <span className="event-live-pill event-live-pulse border-cyan-400/25 bg-cyan-400/10 text-[10px] text-cyan-200">LIVE・2秒更新</span> : null}
+          {active ? <span className="event-live-pill event-live-pulse border-cyan-400/25 bg-cyan-400/10 text-[10px] text-cyan-200">{t("eventRoom.liveRefresh")}</span> : null}
         </div>
         <h2 className="event-hero-title text-[19px]/[1.15] font-black tracking-[-0.02em] [overflow-wrap:anywhere] sm:text-[21px]/[1.2]">{title}</h2>
         <div className="mt-1 flex flex-wrap items-center gap-2 text-xs font-bold text-[#a1a9b8]">
           <span>{caption}</span>
-          {invalidated ? <span className="rounded-sm bg-amber-400/10 px-1.5 py-0.5 text-amber-200">無効</span> : null}
+          {invalidated ? <span className="rounded-sm bg-amber-400/10 px-1.5 py-0.5 text-amber-200">{t("event.invalidated")}</span> : null}
         </div>
       </div>
       {children}
@@ -124,17 +129,18 @@ function HeroGauge({ label, value, total, connected, remainder }: {
   connected: number;
   remainder: string;
 }) {
+  const t = useText();
   return (
     <div className="flex min-w-0 shrink-0 flex-col gap-1 rounded-[11px] border border-white/[0.08] bg-[#0b0d11]/60 px-3 py-2 sm:min-w-[190px]">
       <div aria-hidden="true" className="flex flex-wrap items-baseline justify-between gap-x-2.5">
         <span className="text-[10.5px] font-extrabold tracking-wide text-[#a1a9b8]">{label}</span>
-        <span className="font-mono text-xl font-black leading-none tabular-nums">{value} <span className="text-xs font-bold text-[#a1a9b8]">/ {total}人</span></span>
+        <span className="font-mono text-xl font-black leading-none tabular-nums">{t("eventRoom.countOfTotal", { value, total })}</span>
       </div>
-      <span className="sr-only">{label} {value}/{total}人</span>
+      <span className="sr-only">{label} {t("eventRoom.countOfTotal", { value, total })}</span>
       <div role="progressbar" aria-label={label} aria-valuemin={0} aria-valuemax={total || 1} aria-valuenow={value} className="h-1.5 overflow-hidden rounded-full bg-white/[0.08]">
         <div className="h-full rounded-full bg-linear-to-r/srgb from-cyan-500 to-emerald-400" style={{ width: `${total ? 100 * value / total : 0}%` }} />
       </div>
-      <p className="flex flex-wrap justify-between gap-x-2 text-[11px] font-bold tabular-nums text-[#8490a1]"><span>接続中 {connected}人</span><strong className="text-amber-400">{remainder}</strong></p>
+      <p className="flex flex-wrap justify-between gap-x-2 text-[11px] font-bold tabular-nums text-[#8490a1]"><span>{t("eventRoom.numberOfPlayers", { label: t("eventRoom.connectedLabel"), count: connected })}</span><strong className="text-amber-400">{remainder}</strong></p>
     </div>
   );
 }
@@ -146,21 +152,22 @@ function PlayerCard({ player, isSelf, hostId, eligible, kick }: {
   eligible: boolean;
   kick: ReactNode;
 }) {
+  const t = useText();
   const connection = connectionBadge[player.connection_state];
   const status = player.round_status !== null || player.pending_next || player.connection_state === "KICKED" || player.connection_state === "LEFT"
     ? participantStatusLabel(player)
-    : eligible ? "この曲に参加" : "参加中";
+    : eligible ? t("eventRoom.eligible") : t("eventRoom.participating");
   const statusTone = player.round_status === "SUBMITTED" ? "submitted"
     : player.round_status === "PENDING" || player.pending_next ? "pending"
       : eligible && player.connection_state !== "KICKED" && player.connection_state !== "LEFT" ? "eligible" : "neutral";
   const stripe = isSelf ? "self" : player.connection_state === "DISCONNECTED" && statusTone !== "submitted" ? "pending" : statusTone;
-  const connectionLabel = <span className="inline-flex items-center gap-1 text-[#a1a9b8]"><span className={`size-1.5 shrink-0 rounded-full ${connection.dot}`} aria-hidden="true" />{connection.label}</span>;
+  const connectionLabel = <span className="inline-flex items-center gap-1 text-[#a1a9b8]"><span className={`size-1.5 shrink-0 rounded-full ${connection.dot}`} aria-hidden="true" />{t(connection.label)}</span>;
 
   return (
     <article data-stripe={stripe} className="event-player relative flex min-h-[54px] min-w-0 flex-col gap-1.5 overflow-hidden rounded-[11px] border border-white/[0.07] bg-[#1c1f26] px-[10px] py-2 sm:min-h-[60px] sm:px-3 sm:py-[9px]">
       <div className="flex items-start gap-1">
         <div className="min-w-0 flex-1">
-          {isSelf ? <p className="mb-0.5 text-[10px] font-black text-cyan-300">{player.player_id === hostId ? "あなた・Host" : "あなた"}</p> : null}
+          {isSelf ? <p className="mb-0.5 text-[10px] font-black text-cyan-300">{player.player_id === hostId ? t("eventRoom.selfHost") : t("event.self")}</p> : null}
           <h3 className="text-xs font-black italic leading-snug [overflow-wrap:anywhere] sm:text-[13.5px]">{player.display_name}</h3>
         </div>
         {kick}
@@ -186,6 +193,7 @@ function confirmationScope(state: EventRoomStoreState) {
 }
 
 export function EventRoomPage({ onReturnToEntry, onOpenObsSettings }: { onReturnToEntry: () => void; onOpenObsSettings?: () => void }) {
+  const t = useText();
   const state = useEventRoomStore((value) => value);
   const apiBaseUrl = useSettingsStore((value) => value.saved.apiBaseUrl);
   const sourceStatus = useSourceStore((value) => value.connectionStatus);
@@ -222,8 +230,8 @@ export function EventRoomPage({ onReturnToEntry, onOpenObsSettings }: { onReturn
   if (!snapshot) {
     return (
       <div id="visual-capture-root" className="event-room-shell flex h-full min-w-0 flex-col items-start gap-4 p-4 text-white sm:p-6">
-        {error ? <RoomError {...error} {...(dismissError ? { onClose: dismissError } : {})} /> : <p role="status">開催へ接続しています…</p>}
-        <button type="button" className={secondaryButton} onClick={leaveRoom}><ArrowLeft size={16} aria-hidden="true" />合同・大会へ戻る</button>
+        {error ? <RoomError {...error} {...(dismissError ? { onClose: dismissError } : {})} /> : <p role="status">{t("eventRoom.joining")}</p>}
+        <button type="button" className={secondaryButton} onClick={leaveRoom}><ArrowLeft size={16} aria-hidden="true" />{t("event.backToEntry")}</button>
       </div>
     );
   }
@@ -257,7 +265,7 @@ export function EventRoomPage({ onReturnToEntry, onOpenObsSettings }: { onReturn
   const summary = participationSummary(snapshot);
   const eventName = displayEventName(snapshot.settings);
   const mode = eventTypeLabel(snapshot);
-  const role = isHost ? snapshot.host.plays ? "主催者（プレーあり）" : "主催者（進行のみ）" : "参加者";
+  const role = isHost ? snapshot.host.plays ? t("eventRoom.playingHost") : t("eventRoom.nonPlayingHost") : t("event.players");
   const disconnectSeconds = hostDisconnectSeconds(snapshot, nowMs);
   const reconnecting = state.connectionStatus !== "CONNECTED";
   const sending = state.submissionRequestId !== undefined && state.pendingMutationRequestIds.includes(state.submissionRequestId);
@@ -267,8 +275,8 @@ export function EventRoomPage({ onReturnToEntry, onOpenObsSettings }: { onReturn
   const chart = snapshot.selected_chart;
   const pickerScope = JSON.stringify([apiBaseUrl, snapshot.room_id, snapshot.generation, snapshot.event_id, snapshot.selection_revision, snapshot.phase, snapshot.host.connected, snapshot.settings.play_style]);
   const selectedChart = selection?.scope === pickerScope ? selection.chart : null;
-  const roundHeading = lobby ? "開催前" : final && !state.resultsSyncComplete ? "曲数を確認中" : eventRoundHeading(snapshot, state.resultRounds);
-  const roundNumber = Number(/^第(\d+)曲/.exec(roundHeading)?.[1]);
+  const roundHeading = lobby ? t("eventRoom.beforeEvent") : final && !state.resultsSyncComplete ? t("eventRoom.countingSongs") : eventRoundHeading(snapshot, state.resultRounds);
+  const roundNumber = lobby || final ? 0 : eventRoundNumber(snapshot, state.resultRounds);
   const viewedIndex = state.resultRounds.findIndex((round) => round.round_id === viewedRoundId);
   const viewedRound = state.resultRounds[viewedIndex];
   const metricLabel = eventMetricLabel(snapshot.settings.win_metric);
@@ -278,15 +286,15 @@ export function EventRoomPage({ onReturnToEntry, onOpenObsSettings }: { onReturn
   const heroDifficulty = heroChart
     ? { playStyle: heroChart.expected_key.play_style, difficulty: heroChart.expected_key.difficulty, level: heroChart.display.level }
     : pickingPreview && { playStyle: pickingPreview.play_style, difficulty: pickingPreview.difficulty, level: pickingPreview.level };
-  const phaseLabel = viewedRound || roundResult ? "ROUND RESULT · 曲別結果" : final ? "FINAL RESULT · 最終結果" : lobby ? "LOBBY · 待機室"
-    : active ? "PLAYING · プレー・提出待ち" : "SELECTING · 次の選曲";
+  const phaseLabel = viewedRound || roundResult ? t("eventRoom.roundResultPhase") : final ? t("eventRoom.finalResultPhase") : lobby ? t("eventRoom.lobbyPhase")
+    : active ? t("eventRoom.playingPhase") : t("eventRoom.selectingPhase");
   const choosingNext = selectingOverall && !viewedRound;
-  const songTitle = choosingNext ? "ここまでの総合順位" : heroChart?.display.title ?? pickingPreview?.title
-    ?? (final ? tournament ? "開催終了・最終順位" : "開催終了" : lobby ? "参加者を待っています" : "譜面を選択");
-  const heroCaption = viewedRound ? metricLabel : final ? `終了理由：${eventEndReasonLabel(snapshot.end_reason)}`
-    : choosingNext ? isHost ? chart ? "参加者に曲を共有してください。" : "次の曲を選んでください。" : waitingForPick
-    : lobby ? isHost ? "招待情報を共有し、参加者がそろったら開催を開始してください。" : "Hostの開催開始を待っています。"
-      : picking && !chart ? isHost ? pickingPreview ? "選択中の譜面" : "全員が遊べる共通譜面から選択" : waitingForPick : metricLabel;
+  const songTitle = choosingNext ? t("eventRoom.standingsSoFar") : heroChart?.display.title ?? pickingPreview?.title
+    ?? (final ? tournament ? t("eventRoom.finalStandings") : t("eventRoom.ended") : lobby ? t("eventRoom.waitingForPlayers") : t("eventRoom.selectChart"));
+  const heroCaption = viewedRound ? metricLabel : final ? t("eventRoom.endReason", { reason: eventEndReasonLabel(snapshot.end_reason) })
+    : choosingNext ? isHost ? chart ? t("eventRoom.shareSong") : t("eventRoom.pickNextSongHelp") : t("eventRoom.hostPicking")
+    : lobby ? isHost ? t("eventRoom.inviteFirst") : t("eventRoom.awaitingHost")
+      : picking && !chart ? isHost ? pickingPreview ? t("eventRoom.selectedChart") : t("eventRoom.pickCommon") : t("eventRoom.hostPicking") : metricLabel;
   const noValidRounds = final && state.resultsSyncComplete && state.resultRounds.every((round) => round.invalidated_at !== null);
   const resultTab = resultView?.final === final ? resultView.tab : final && tournament && !noValidRounds ? "OVERALL" : "ROUND";
   const showOverall = tournament && resultTab === "OVERALL";
@@ -310,23 +318,23 @@ export function EventRoomPage({ onReturnToEntry, onOpenObsSettings }: { onReturn
     const host = id === snapshot.host.player_id;
     const disabled = !canUse("KICK") || !player || host || player.connection_state === "KICKED";
     return <button type="button" className="event-board-kick" disabled={disabled}
-      aria-label={name ? `${name}の管理` : "参加者の管理"} title={host ? "Host自身はKickできません" : "参加者をKick"}
-      onClick={() => ask("KICK", { title: "参加者をKickしますか？", description: `${name}さんをKickします。`, impact: "この開催には再参加できません。提出済みの結果は保持されます。", confirmLabel: "Kickする", tone: "danger" }, () => eventRoomStore.kick(id))}>
+      aria-label={name ? t("eventRoom.managePlayer", { name }) : t("eventRoom.managePlayers")} title={host ? t("eventRoom.hostCannotBeRemoved") : t("eventRoom.removePlayer")}
+      onClick={() => ask("KICK", { title: t("eventRoom.removeConfirm"), description: t("eventRoom.removeNamed", { name: name ?? "" }), impact: t("eventRoom.removeConsequence"), confirmLabel: t("eventRoom.removeAction"), tone: "danger" }, () => eventRoomStore.kick(id))}>
       <UserRoundMinus size={13} aria-hidden="true" />
     </button>;
   };
   const confirmStart = () => {
     if (tournament) {
-      ask("START_EVENT", { title: "大会を開始しますか？", description: `参加者${seats}人で開始します。`, impact: "この人数で順位の配点が決まり、開始後は新しい参加者を追加できません。", confirmLabel: "大会を開始", tone: "primary" }, eventRoomStore.startEvent);
+      ask("START_EVENT", { title: t("eventRoom.startTournamentConfirm"), description: t("eventRoom.startWithCount", { count: seats }), impact: t("eventRoom.tournamentLock"), confirmLabel: t("eventRoom.startTournament"), tone: "primary" }, eventRoomStore.startEvent);
     } else {
       eventRoomStore.startEvent();
     }
   };
   const confirmSkip = () => ask("SKIP", {
-    title: "この曲をスキップしますか？",
-    description: "自分を欠場として確定します。",
-    impact: `この曲への提出はできなくなります。${tournament ? "大会では0ptです。" : ""}`,
-    confirmLabel: "スキップする", tone: "warning",
+    title: t("eventRoom.skipConfirm"),
+    description: t("eventRoom.skipAbsence"),
+    impact: t("eventRoom.skipConsequence", { note: tournament ? t("eventRoom.skipZero") : "" }),
+    confirmLabel: t("eventRoom.skip"), tone: "warning",
   }, eventRoomStore.skip);
   const viewRound = (roundId: string) => {
     setViewedRoundId(roundId);
@@ -338,39 +346,39 @@ export function EventRoomPage({ onReturnToEntry, onOpenObsSettings }: { onReturn
   let blocker: string | null = null;
   let primaryAction: ReactNode = null;
   if (viewedRound) {
-    guide = "確定した曲の結果を閲覧しています。";
+    guide = t("eventRoom.viewingConfirmed");
   } else if (lobby) {
-    guide = isHost ? tournament ? "参加者を確認して開催を開始します。大会開始後は新規参加できません。" : "参加者を確認して開催を開始します。" : "Hostの開催開始を待っています。";
+    guide = isHost ? tournament ? t("eventRoom.startTournamentHelp") : t("eventRoom.startGroupHelp") : t("eventRoom.awaitingHost");
     if (isHost) {
-      blocker = seats === 0 ? "参加者が1人以上そろうと開始できます。" : null;
-      primaryAction = <button type="button" className={primaryButton} disabled={!canUse("START_EVENT")} onClick={confirmStart}>開催開始<ArrowRight size={16} aria-hidden="true" /></button>;
+      blocker = seats === 0 ? t("eventRoom.startNeedsPlayer") : null;
+      primaryAction = <button type="button" className={primaryButton} disabled={!canUse("START_EVENT")} onClick={confirmStart}>{t("eventRoom.start")}<ArrowRight size={16} aria-hidden="true" /></button>;
     }
   } else if (picking && !chart) {
-    guide = isHost ? "参加者と共有する譜面を確定してください。" : waitingForPick;
-    if (isHost) primaryAction = <button type="button" className={primaryButton} disabled={!canUse("CONFIRM_PICK") || !selectedChart} onClick={() => { if (selectedChart) eventRoomStore.confirmPick(selectedChart.chart_key); }}>この譜面を確定<ArrowRight size={16} aria-hidden="true" /></button>;
+    guide = isHost ? t("eventRoom.confirmSharedChart") : t("eventRoom.hostPicking");
+    if (isHost) primaryAction = <button type="button" className={primaryButton} disabled={!canUse("CONFIRM_PICK") || !selectedChart} onClick={() => { if (selectedChart) eventRoomStore.confirmPick(selectedChart.chart_key); }}>{t("eventRoom.confirmChart")}<ArrowRight size={16} aria-hidden="true" /></button>;
   } else if (picking) {
-    guide = isHost ? "通話・配信で曲と開始を共有したら、プレーを始めてください。" : self?.pending_next ? "次の曲から参加します。" : "ゲーム内で準備して、Hostの開始を待っています。";
+    guide = isHost ? t("eventRoom.startAfterSharing") : self?.pending_next ? t("eventRoom.joinNextSong") : t("eventRoom.getReadyInGame");
     if (isHost) {
       blocker = startRoundBlockReason(snapshot);
-      primaryAction = <button type="button" className={primaryButton} disabled={blocker !== null || !canUse("START_ROUND")} onClick={() => eventRoomStore.startRound()}>この曲のプレーを開始<ArrowRight size={16} aria-hidden="true" /></button>;
+      primaryAction = <button type="button" className={primaryButton} disabled={blocker !== null || !canUse("START_ROUND")} onClick={() => eventRoomStore.startRound()}>{t("eventRoom.startSong")}<ArrowRight size={16} aria-hidden="true" /></button>;
     }
   } else if (active) {
-    guide = "約2秒ごとの暫定スコアを表示しています。最終順位は曲の結果が確定してから反映されます。";
-    if (showSkip) primaryAction = <button type="button" className={`inline-flex min-h-10 items-center justify-center gap-1.5 rounded-[9px] border px-[15px] text-[12.5px] font-extrabold disabled:cursor-not-allowed disabled:opacity-40 ${warningButton}`} disabled={!canUse("SKIP")} onClick={confirmSkip}><Flag size={15} aria-hidden="true" />この曲をスキップする</button>;
+    guide = t("eventRoom.provisionalHelp");
+    if (showSkip) primaryAction = <button type="button" className={`inline-flex min-h-10 items-center justify-center gap-1.5 rounded-[9px] border px-[15px] text-[12.5px] font-extrabold disabled:cursor-not-allowed disabled:opacity-40 ${warningButton}`} disabled={!canUse("SKIP")} onClick={confirmSkip}><Flag size={15} aria-hidden="true" />{t("eventRoom.skipThisSong")}</button>;
   } else if (roundResult) {
-    guide = isHost ? "曲の結果を確認して次の選曲へ進みます。" : "Hostが次の曲を選ぶまでお待ちください。";
-    if (isHost) primaryAction = <button type="button" className={primaryButton} disabled={!canUse("NEXT_PICK")} onClick={() => { setSelection(null); eventRoomStore.nextPick(); }}>次の曲を選ぶ<ArrowRight size={16} aria-hidden="true" /></button>;
+    guide = isHost ? t("eventRoom.reviewBeforeNext") : t("eventRoom.waitForNextPick");
+    if (isHost) primaryAction = <button type="button" className={primaryButton} disabled={!canUse("NEXT_PICK")} onClick={() => { setSelection(null); eventRoomStore.nextPick(); }}>{t("eventRoom.pickNextSong")}<ArrowRight size={16} aria-hidden="true" /></button>;
   } else {
-    guide = "この端末に保存した結果は開催履歴で確認できます。";
-    primaryAction = <button type="button" className={primaryButton} onClick={leaveRoom}><ArrowLeft size={16} aria-hidden="true" />合同・大会へ戻る</button>;
+    guide = t("eventRoom.checkEventLog");
+    primaryAction = <button type="button" className={primaryButton} onClick={leaveRoom}><ArrowLeft size={16} aria-hidden="true" />{t("event.backToEntry")}</button>;
   }
 
   return (
     <div id="visual-capture-root" className="event-room-shell flex h-full min-w-0 flex-col overflow-hidden text-white">
       {disconnectSeconds !== null ? (
         <div className="flex shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-1 border-b border-amber-400/[0.55] bg-linear-to-r/srgb from-amber-500/[0.24] to-amber-600/[0.14] px-3 py-2 text-xs text-amber-100 sm:px-5">
-          <strong className="inline-flex flex-wrap items-center gap-2 text-[13px] font-extrabold"><WifiOff size={16} aria-hidden="true" /><span className="sr-only">Host再接続待ち・残り {disconnectSeconds}秒</span><span aria-hidden="true">Host再接続待ち</span><span aria-hidden="true" className="rounded-md bg-amber-500 px-[9px] py-0.5 font-mono font-black tabular-nums text-[#1c1104]">残り {disconnectSeconds}秒</span></strong>
-          <span className="font-semibold text-amber-200">結果は引き続き提出できます。進行・スキップは一時停止中です。</span>
+          <strong className="inline-flex flex-wrap items-center gap-2 text-[13px] font-extrabold"><WifiOff size={16} aria-hidden="true" /><span className="sr-only">{t("eventRoom.reconnectTime", { seconds: disconnectSeconds })}</span><span aria-hidden="true">{t("eventRoom.waitingForHostReconnect")}</span><span aria-hidden="true" className="rounded-md bg-amber-500 px-[9px] py-0.5 font-mono font-black tabular-nums text-[#1c1104]">{t("eventRoom.secondsLeft", { seconds: disconnectSeconds })}</span></strong>
+          <span className="font-semibold text-amber-200">{t("eventRoom.canStillSubmit")}</span>
         </div>
       ) : null}
       <header className="flex shrink-0 flex-col items-start justify-between gap-1.5 border-b border-white/[0.07] bg-[#16181e]/95 px-3 py-2.5 sm:flex-row sm:flex-wrap sm:items-center sm:gap-3 sm:px-5">
@@ -385,36 +393,37 @@ export function EventRoomPage({ onReturnToEntry, onOpenObsSettings }: { onReturn
           <span className={neutralMetaPill}>{snapshot.settings.play_style} · {metricLabel}</span>
           <span className={neutralMetaPill}>
             {!final ? <span aria-hidden="true" className={`size-1.5 shrink-0 rounded-full ${reconnecting || disconnectSeconds !== null ? "bg-amber-400" : "bg-emerald-400 shadow-[0_0_8px_#34d399]"}`} /> : null}
-            {final ? state.resultsSyncComplete ? `全${state.resultRounds.length}曲 終了` : "結果を読み込み中"
-              : reconnecting ? "再接続中" : disconnectSeconds !== null ? "Host切断中" : roundNumber > 0 ? `ROUND ${String(roundNumber).padStart(2, "0")}${roundResult ? " · RESULT" : active ? " · LIVE" : " · 選曲中"}` : "接続中"}
+            {final ? state.resultsSyncComplete ? t("eventRoom.songsFinished", { count: state.resultRounds.length }) : t("eventRoom.loadingResults")
+              : reconnecting ? t("eventRoom.reconnecting") : disconnectSeconds !== null ? t("eventRoom.hostDisconnected") : roundNumber > 0 ? `ROUND ${String(roundNumber).padStart(2, "0")}${roundResult ? " · RESULT" : active ? " · LIVE" : t("eventRoom.pickingBadge")}` : t("eventRoom.connecting")}
           </span>
+          <RoomLanguageSettings />
           {onOpenObsSettings ? <OverlayLobbyShortcut layout="board" onOpenSettings={onOpenObsSettings} /> : null}
         </div>
       </header>
 
       <div className="flex min-h-0 flex-1 flex-col lg:grid lg:grid-cols-[minmax(0,1fr)_268px] lg:grid-rows-[minmax(0,1fr)_auto]">
         <div className="custom-scrollbar flex min-h-0 flex-1 flex-col overflow-y-auto lg:contents">
-          <section ref={stageRef} aria-label="開催の進行" className="custom-scrollbar flex min-h-0 min-w-0 shrink-0 flex-col gap-2 px-2.5 pb-2.5 pt-2.5 lg:col-start-1 lg:row-start-1 lg:overflow-y-auto lg:px-3.5">
+          <section ref={stageRef} aria-label={t("eventRoom.progress")} className="custom-scrollbar flex min-h-0 min-w-0 shrink-0 flex-col gap-2 px-2.5 pb-2.5 pt-2.5 lg:col-start-1 lg:row-start-1 lg:overflow-y-auto lg:px-3.5">
             {error ? <RoomError {...error} {...(dismissError ? { onClose: dismissError } : {})} /> : reconnecting ? (
-              <p role="status" className="flex shrink-0 items-center gap-2 rounded-lg border border-amber-400/20 bg-amber-400/10 p-3 text-sm font-bold text-amber-100"><Radio size={16} aria-hidden="true" />開催との接続を確認しています…</p>
+              <p role="status" className="flex shrink-0 items-center gap-2 rounded-lg border border-amber-400/20 bg-amber-400/10 p-3 text-sm font-bold text-amber-100"><Radio size={16} aria-hidden="true" />{t("eventRoom.checkingEventConnection")}</p>
             ) : null}
             {viewedRound ? (
               <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 rounded-xl border border-cyan-400/20 bg-cyan-400/10 px-3 py-2 text-sm text-cyan-100">
-                <span className="flex items-center gap-1.5 font-bold"><History size={16} aria-hidden="true" />過去曲を閲覧中</span>
-                <button type="button" className={secondaryButton} onClick={() => setViewedRoundId(null)}><ArrowLeft size={16} aria-hidden="true" />現在の開催へ戻る</button>
+                <span className="flex items-center gap-1.5 font-bold"><History size={16} aria-hidden="true" />{t("eventRoom.viewingPastSong")}</span>
+                <button type="button" className={secondaryButton} onClick={() => setViewedRoundId(null)}><ArrowLeft size={16} aria-hidden="true" />{t("eventRoom.backToCurrent")}</button>
               </div>
             ) : null}
             {sourceWarning ? <SourceWarning details={sourceWarning} canSkip={canUse("SKIP")} className="shrink-0 lg:hidden" /> : null}
             <SongHero title={songTitle} chart={choosingNext ? null : heroDifficulty} phase={phaseLabel}
-              roundHeading={viewedRound ? `第${viewedIndex + 1}曲／全${state.resultRounds.length}曲` : roundHeading}
+              roundHeading={viewedRound ? t("eventRoom.songOfTotal", { song: viewedIndex + 1, total: state.resultRounds.length }) : roundHeading}
               caption={heroCaption} invalidated={viewedRound ? viewedRound.invalidated_at !== null : Boolean(roundResult && snapshot.latest_result?.invalidated_at)}
               accent={selectingOverall && !viewedRound ? "purple" : tournament && (lobby || final || roundResult || Boolean(viewedRound)) ? "gold" : "cyan"} active={active && !viewedRound}
             >
-              {!viewedRound && lobby ? <HeroGauge label="参加人数" value={seats} total={20} connected={summary.connected} remainder={`切断中 ${seats - summary.connected}人`} /> : null}
-              {!viewedRound && active ? <HeroGauge label="提出・欠場確定" value={done} total={playing.size} connected={summary.connected} remainder={`未確定 ${remaining}人`} /> : null}
+              {!viewedRound && lobby ? <HeroGauge label={t("eventRoom.playerCount")} value={seats} total={20} connected={summary.connected} remainder={t("eventRoom.disconnectedCount", { count: seats - summary.connected })} /> : null}
+              {!viewedRound && active ? <HeroGauge label={t("eventRoom.finalizedCount")} value={done} total={playing.size} connected={summary.connected} remainder={t("eventRoom.pendingCount", { count: remaining })} /> : null}
               {!viewedRound && picking ? <div className="flex min-w-0 flex-wrap items-center gap-2 sm:max-w-[50%] sm:justify-end">
                 {choosingNext && (chart || pickingPreview) ? <div className="min-w-0 rounded-lg border border-purple-400/20 bg-black/20 px-2.5 py-1.5">
-                  <p className="text-[10px] font-bold text-purple-200">{chart ? "次の曲" : "選択中の譜面"}</p>
+                  <p className="text-[10px] font-bold text-purple-200">{chart ? t("eventRoom.nextSong") : t("eventRoom.selectedChart")}</p>
                   <strong className="block text-xs wrap-break-word">{chart ? eventChartLabel(chart) : pickingPreview?.title}</strong>
                 </div> : null}
                 {!chart && isHost ? <EventChartPicker key={pickerScope} apiBaseUrl={apiBaseUrl} roomId={snapshot.room_id} playStyle={snapshot.settings.play_style} enabled={canUse("CONFIRM_PICK")} selected={selectedChart} onSelect={(candidate) => setSelection(candidate ? { scope: pickerScope, chart: candidate } : null)} /> : null}
@@ -426,25 +435,25 @@ export function EventRoomPage({ onReturnToEntry, onOpenObsSettings }: { onReturn
                 <EventRoundResults key={viewedRound.round_id} entries={viewedRound.results} metricLabel={metricLabel} isTournament={tournament} selfPlayerId={state.playerId} showAllInitially={isHost} />
               </section>
             ) : final || roundResult ? (
-              <section className="min-w-0 shrink-0 space-y-3.5" aria-label={final ? "最終結果" : "曲別結果"}>
+              <section className="min-w-0 shrink-0 space-y-3.5" aria-label={final ? t("event.finalResults") : t("event.roundResults")}>
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h2 className="flex items-center gap-2 text-sm font-black"><Trophy size={16} aria-hidden="true" className="text-cyan-300" />{showOverall ? "総合順位" : final ? "最終結果" : `${roundHeading}の結果`}</h2>
+                  <h2 className="flex items-center gap-2 text-sm font-black"><Trophy size={16} aria-hidden="true" className="text-cyan-300" />{showOverall ? t("event.overallStandings") : final ? t("event.finalResults") : t("eventRoom.songResults", { label: roundHeading })}</h2>
                   {tournament ? (
-                    <div role="group" aria-label="結果の表示" className="flex gap-1 rounded-[9px] border border-white/[0.07] bg-[#13151a] p-[3px]">
+                    <div role="group" aria-label={t("eventRoom.resultView")} className="flex gap-1 rounded-[9px] border border-white/[0.07] bg-[#13151a] p-[3px]">
                       {(["ROUND", "OVERALL"] as const).map((tab) => (
                         <button key={tab} type="button" aria-pressed={resultTab === tab} onClick={() => setResultView({ final, tab })}
                           className="min-h-[27px] rounded-md border border-transparent px-3 text-xs font-extrabold text-[#a1a9b8] hover:text-white aria-pressed:border-cyan-400/[0.38] aria-pressed:bg-cyan-400/[0.12] aria-pressed:text-cyan-100">
-                          {tab === "ROUND" ? "曲別" : "総合"}
+                          {tab === "ROUND" ? t("eventRoom.songTab") : t("eventRoom.overallTab")}
                         </button>
                       ))}
                     </div>
                   ) : null}
                 </div>
-                {final && !state.resultsSyncComplete ? <p role="status" className="rounded-lg border border-amber-400/20 bg-amber-400/10 px-3 py-2 text-sm text-amber-200">結果を読み込み中です。受信済みの結果を表示しています。</p> : null}
+                {final && !state.resultsSyncComplete ? <p role="status" className="rounded-lg border border-amber-400/20 bg-amber-400/10 px-3 py-2 text-sm text-amber-200">{t("eventRoom.partialLoading")}</p> : null}
                 {noValidRounds ? (
                   <p className="text-sm text-zinc-300">
-                    {state.resultRounds.length > 0 ? "有効な確定曲はありません。" : "確定した曲はありません。"}
-                    {tournament ? "優勝者はありません。" : ""}
+                    {state.resultRounds.length > 0 ? t("eventRoom.noValidSongs") : t("event.noConfirmedSongs")}
+                    {tournament ? t("eventRoom.noWinner") : ""}
                   </p>
                 ) : null}
                 {showFinalRoundHistory ? (
@@ -456,8 +465,8 @@ export function EventRoomPage({ onReturnToEntry, onOpenObsSettings }: { onReturn
                 ) : null}
               </section>
             ) : selectingOverall ? (
-              <section className="shrink-0 space-y-2" aria-label="選曲中の総合順位">
-                <h2 className="flex items-center gap-2 text-sm font-black"><Trophy size={15} aria-hidden="true" className="text-purple-300" />総合順位 <span className="text-xs text-purple-300">TOTAL PT</span></h2>
+              <section className="shrink-0 space-y-2" aria-label={t("eventRoom.standingsWhilePicking")}>
+                <h2 className="flex items-center gap-2 text-sm font-black"><Trophy size={15} aria-hidden="true" className="text-purple-300" />{t("event.overallStandings")} <span className="text-xs text-purple-300">TOTAL PT</span></h2>
                 <EventTotalBoard entries={snapshot.overall_results ?? []} selfId={state.playerId} renderAction={renderKick} statusFor={connectionStatusFor} />
               </section>
             ) : (
@@ -466,48 +475,48 @@ export function EventRoomPage({ onReturnToEntry, onOpenObsSettings }: { onReturn
                   <section data-spoiler={spoilerProtected} className="event-board-self shrink-0 rounded-lg border px-3 py-1.5">
                     <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
                       <div className="flex flex-wrap items-center gap-2">
-                        <h2 className="text-[12.5px] font-black">あなたの提出状況</h2>
+                        <h2 className="text-[12.5px] font-black">{t("eventRoom.yourSubmission")}</h2>
                         {selfLive?.state === "live" && !sending ? <span className="event-live-pill event-live-pulse text-[10px] text-cyan-200">LIVE</span> :
-                          <StatusPill tone={self.round_status === "SUBMITTED" ? "submitted" : showSkip ? "pending" : "neutral"}>{sending && showSkip ? "送信中" : selfLive?.state === "finished-pending" ? "確定待ち" : showSkip && selfLive?.state === "waiting" ? "開始待ち" : participantStatusLabel(self)}</StatusPill>}
-                        {selfLive?.state === "live" ? <span className="text-[11px] text-slate-300">同じ経過時間で比較中</span> : null}
+                          <StatusPill tone={self.round_status === "SUBMITTED" ? "submitted" : showSkip ? "pending" : "neutral"}>{sending && showSkip ? t("eventRoom.submitting") : selfLive?.state === "finished-pending" ? t("liveScore.pending") : showSkip && selfLive?.state === "waiting" ? t("liveScore.waiting") : participantStatusLabel(self)}</StatusPill>}
+                        {selfLive?.state === "live" ? <span className="text-[11px] text-slate-300">{t("eventRoom.compareElapsed")}</span> : null}
                       </div>
-                      {spoilerProtected ? <p className="text-xs text-violet-200">プレーを始めると暫定順位とスコアを表示します。</p>
+                      {spoilerProtected ? <p className="text-xs text-violet-200">{t("eventRoom.startForLive")}</p>
                         : selfLive?.rank != null && selfLive.score !== null && selfLive.gap !== null ? (
                         <p className="flex min-w-0 flex-wrap items-baseline gap-x-2.5 gap-y-0.5 font-mono text-[11px] font-bold text-[#a1a9b8]">
-                          <span>暫定 <strong className="text-sm text-cyan-200">{eventLiveRank(selfLive.rank)}</strong></span>
+                          <span>{t("eventRoom.provisional")} <strong className="text-sm text-cyan-200">{eventLiveRank(selfLive.rank)}</strong></span>
                           <span>{metricLabel} <strong className="text-sm text-white">{selfLive.score.toLocaleString("en-US")}</strong></span>
-                          <span className="rounded bg-rose-400/10 px-1.5 text-rose-200">1位差 <strong>{eventLiveGap(selfLive.gap, selfLive.rank)}</strong></span>
-                          {rival && rivalGap !== null ? <span className="text-emerald-200">直前の {rival.player.display_name} との差 <strong>{eventLiveGap(rivalGap)}</strong></span> : null}
-                          {selfLive.elapsedMs !== null ? <span>経過 {eventLiveTime(selfLive.elapsedMs)}</span> : null}
+                          <span className="rounded bg-rose-400/10 px-1.5 text-rose-200">{t("eventRoom.leadGap")} <strong>{eventLiveGap(selfLive.gap, selfLive.rank)}</strong></span>
+                          {rival && rivalGap !== null ? <span className="text-emerald-200">{t("eventRoom.rivalGap", { player: rival.player.display_name })} <strong>{eventLiveGap(rivalGap)}</strong></span> : null}
+                          {selfLive.elapsedMs !== null ? <span>{t("eventRoom.elapsed")} {eventLiveTime(selfLive.elapsedMs)}</span> : null}
                         </p>
-                      ) : !reconnecting && !sending && showSkip ? <p className="text-[11.5px] text-[#a1a9b8]">プレー結果は連携ツールから自動送信します</p> : null}
+                      ) : !reconnecting && !sending && showSkip ? <p className="text-[11.5px] text-[#a1a9b8]">{t("eventRoom.autoSubmit")}</p> : null}
                     </div>
                   </section>
                 ) : null}
                 {active && isHost && !snapshot.host.plays ? (
-                  <p data-bp={metricLabel === "BP"} className="event-board-host-note">{metricLabel === "BP" ? "BPの少ない順に表示します。同じBPではプレーが進んでいる方が上位です。" : "EX SCOREの高い順に表示します。"} 経過時間と提出状況を確認できます。</p>
+                  <p data-bp={metricLabel === "BP"} className="event-board-host-note">{metricLabel === "BP" ? t("eventRoom.sortBp") : t("eventRoom.sortScore")}  {t("eventRoom.viewElapsedAndSubmission")}</p>
                 ) : null}
                 <div className="flex shrink-0 flex-wrap items-center justify-between gap-x-3 gap-y-0.5">
-                  <h2 className="flex items-center gap-[7px] text-xs font-black"><Users size={15} aria-hidden="true" />{active ? "参加者の暫定順位" : lobby ? "参加者一覧" : "この曲の参加対象"}</h2>
+                  <h2 className="flex items-center gap-[7px] text-xs font-black"><Users size={15} aria-hidden="true" />{active ? t("eventRoom.provisionalRanks") : lobby ? t("eventRoom.participantList") : t("eventRoom.eligiblePlayers")}</h2>
                   <div className="flex flex-wrap gap-x-2.5 text-[10.5px] font-bold tabular-nums text-[#a1a9b8] sm:text-[11.5px]">
-                    <span>{lobby ? `参加者 ${seats}/20人` : `参加者 ${seats}人`}</span>
-                    <span>接続 {summary.connected}人</span>
-                    {!lobby ? <span>この曲の対象 {summary.target}人</span> : null}
-                    {summary.pendingNext > 0 ? <span className="text-amber-200">次曲から参加 {summary.pendingNext}人</span> : null}
+                    <span>{lobby ? t("eventRoom.tournamentCount", { count: seats }) : t("eventRoom.groupCount", { count: seats })}</span>
+                    <span>{t("eventRoom.numberOfPlayers", { label: t("eventRoom.connectedLabel"), count: summary.connected })}</span>
+                    {!lobby ? <span>{t("eventRoom.numberOfPlayers", { label: t("eventRoom.eligibleLabel"), count: summary.target })}</span> : null}
+                    {summary.pendingNext > 0 ? <span className="text-amber-200">{t("eventRoom.numberOfPlayers", { label: t("eventRoom.nextSongLabel"), count: summary.pendingNext })}</span> : null}
                   </div>
                 </div>
                 {participants.length === 0 ? (
-                  <p className="rounded-xl border border-dashed border-white/15 px-3 py-5 text-sm text-zinc-400">参加者はいません。{isHost ? "Hostは待機または終了できます。" : ""}</p>
+                  <p className="rounded-xl border border-dashed border-white/15 px-3 py-5 text-sm text-zinc-400">{t("eventRoom.noParticipants")}{isHost ? t("eventRoom.hostCanWaitOrEnd") : ""}</p>
                 ) : active ? (
-                  <div className="event-board-app shrink-0" aria-label="暫定順位・接続・提出状況">
-                    <BoardGrid entries={cards} columnHeading={eventTrackHeading(metricLabel, "経過")} renderRow={({ player, live }) => (
+                  <div className="event-board-app shrink-0" aria-label={t("eventRoom.liveStatus")}>
+                    <BoardGrid entries={cards} columnHeading={eventTrackHeading(metricLabel, t("eventRoom.elapsed"))} renderRow={({ player, live }) => (
                       <EventRoomTrackRow key={player.player_id} name={player.display_name} self={player.player_id === state.playerId}
                         score={live} bp={metricLabel === "BP"} action={renderKick(player.player_id)}
                         meta={isHost && !snapshot.host.plays && live.state === "waiting" ? "0:00" : undefined} />
                     )} />
                   </div>
                 ) : (
-                  <div className="event-player-grid custom-scrollbar grid max-h-96 min-h-16 auto-rows-max grid-cols-2 content-start gap-2 overflow-y-auto pr-1 focus-visible:outline-3 focus-visible:-outline-offset-2 focus-visible:outline-cyan-400 lg:min-h-28 lg:max-h-none lg:flex-1 lg:grid-cols-4" tabIndex={0} aria-label="参加対象・接続・提出状況">
+                  <div className="event-player-grid custom-scrollbar grid max-h-96 min-h-16 auto-rows-max grid-cols-2 content-start gap-2 overflow-y-auto pr-1 focus-visible:outline-3 focus-visible:-outline-offset-2 focus-visible:outline-cyan-400 lg:min-h-28 lg:max-h-none lg:flex-1 lg:grid-cols-4" tabIndex={0} aria-label={t("eventRoom.participantStatus")}>
                     {participants.map(player => <PlayerCard key={player.player_id} player={player} isSelf={player.player_id === state.playerId} hostId={snapshot.host.player_id}
                       eligible={eligible.has(player.player_id)} kick={renderKick(player.player_id)} />)}
                   </div>
@@ -516,13 +525,13 @@ export function EventRoomPage({ onReturnToEntry, onOpenObsSettings }: { onReturn
             )}
           </section>
 
-          <aside aria-label="開催の詳細" className="custom-scrollbar min-w-0 shrink-0 space-y-2.5 border-t border-white/[0.07] bg-[#121621] p-3 lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:overflow-y-auto lg:border-l lg:border-t-0">
+          <aside aria-label={t("eventRoom.details")} className="custom-scrollbar min-w-0 shrink-0 space-y-2.5 border-t border-white/[0.07] bg-[#121621] p-3 lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:overflow-y-auto lg:border-l lg:border-t-0">
             {shouldShowEventHostInvite(isHost, snapshot.phase) ? <EventHostInvite eventName={eventName} roomId={snapshot.room_id} joinCode={snapshot.settings.join_code} /> : null}
             {sourceWarning ? <SourceWarning details={sourceWarning} canSkip={canUse("SKIP")} className="hidden lg:block" /> : null}
             <section className={railPanel}>
-              <h2 className={railHeading}><Info size={13} aria-hidden="true" className="text-cyan-300" />開催情報</h2>
+              <h2 className={railHeading}><Info size={13} aria-hidden="true" className="text-cyan-300" />{t("eventRoom.info")}</h2>
               <dl className="grid grid-cols-2 gap-[7px]">
-                {([["モード", mode], ["スタイル", snapshot.settings.play_style], ["勝敗指標", metricLabel], ["参加者", `${seats}/20`], ["Host", snapshot.host.plays ? "プレー兼任" : "進行のみ"]] as const).map(([key, value]) => (
+                {([[t("eventRoom.mode"), mode], [t("eventRoom.style"), snapshot.settings.play_style], [t("eventRoom.metric"), metricLabel], [t("event.players"), `${seats}/20`], ["Host", snapshot.host.plays ? t("eventRoom.hostPlays") : t("eventRoom.hostRuns")]] as const).map(([key, value]) => (
                   <div key={key} className={`rounded-lg border border-white/[0.045] bg-[#13151a] px-[9px] py-[6px] ${key === "Host" ? "col-span-full flex items-center justify-between gap-2" : ""}`}>
                     <dt className="text-[10px] font-bold text-[#8490a1]">{key}</dt><dd className="text-[12.5px] font-black leading-snug tabular-nums">{value}</dd>
                   </div>
@@ -530,43 +539,43 @@ export function EventRoomPage({ onReturnToEntry, onOpenObsSettings }: { onReturn
               </dl>
             </section>
             <section className={railPanel}>
-              <h2 className={railHeading}><ListMusic size={13} aria-hidden="true" className="text-cyan-300" />ここまでの曲</h2>
+              <h2 className={railHeading}><ListMusic size={13} aria-hidden="true" className="text-cyan-300" />{t("eventRoom.songsSoFar")}</h2>
               {state.resultRounds.length ? (
                 <ol className="space-y-1.5">
                   {state.resultRounds.map((round, index) => (
                     <li key={round.round_id}>
                     <button type="button" aria-pressed={viewedRoundId === round.round_id} data-current={!viewedRound && roundResult && !showOverall && snapshot.latest_result?.round_id === round.round_id} onClick={() => viewRound(round.round_id)} className="flex w-full items-center gap-2 rounded-[9px] border border-white/[0.07] bg-[#13151a] px-2.5 py-2 text-left hover:border-cyan-400/40 aria-pressed:border-cyan-400/40 aria-pressed:bg-cyan-400/[0.12] data-[current=true]:border-cyan-400/40 data-[current=true]:bg-cyan-400/[0.12]">
-                        <span aria-label={`第${index + 1}曲`} className="shrink-0 rounded-sm bg-cyan-400/[0.12] px-1.5 py-0.5 font-mono text-[10.5px] font-black tabular-nums text-cyan-300">R{String(index + 1).padStart(2, "0")}</span>
+                        <span aria-label={t("event.songNumber", { song: index + 1 })} className="shrink-0 rounded-sm bg-cyan-400/[0.12] px-1.5 py-0.5 font-mono text-[10.5px] font-black tabular-nums text-cyan-300">R{String(index + 1).padStart(2, "0")}</span>
                         <span className="min-w-0 flex-1 text-xs font-bold [overflow-wrap:anywhere]">{eventChartLabel(round.chart)}</span>
-                        {round.invalidated_at ? <span className="shrink-0 rounded-sm bg-amber-400/10 px-1.5 py-0.5 text-xs text-amber-200">無効</span> : <ChevronRight size={14} aria-hidden="true" className="shrink-0 text-zinc-400" />}
+                        {round.invalidated_at ? <span className="shrink-0 rounded-sm bg-amber-400/10 px-1.5 py-0.5 text-xs text-amber-200">{t("event.invalidated")}</span> : <ChevronRight size={14} aria-hidden="true" className="shrink-0 text-zinc-400" />}
                       </button>
                     </li>
                   ))}
                 </ol>
-              ) : <p className="rounded-[9px] border border-dashed border-white/10 px-2.5 py-3.5 text-center text-[11.5px] text-[#8490a1]">曲別結果はここに表示されます。</p>}
+              ) : <p className="rounded-[9px] border border-dashed border-white/10 px-2.5 py-3.5 text-center text-[11.5px] text-[#8490a1]">{t("eventRoom.songResultsPlaceholder")}</p>}
             </section>
             {!final ? (
               <details open={active && isHost} className={`group ${railPanel}`}>
                 <summary className="flex cursor-pointer list-none items-center gap-[7px] text-[11.5px] font-black tracking-wide text-[#a1a9b8] [&::-webkit-details-marker]:hidden">
-                  <Settings2 size={13} aria-hidden="true" />開催の管理<ChevronDown size={13} aria-hidden="true" className="ml-auto group-open:rotate-180" />
+                  <Settings2 size={13} aria-hidden="true" />{t("eventRoom.manageEvent")}<ChevronDown size={13} aria-hidden="true" className="ml-auto group-open:rotate-180" />
                 </summary>
                 <div className="mt-2.5 grid gap-[7px]">
                   {isHost ? (
                     <>
-                      {picking && chart ? <button type="button" className={`${secondaryButton} w-full`} disabled={!canUse("CANCEL_PICK")} onClick={() => ask("CANCEL_PICK", { title: "譜面を選び直しますか？", description: "確定した譜面を取り消します。新しい譜面を選んだら参加者に共有してください。", confirmLabel: "選び直す", tone: "warning" }, eventRoomStore.cancelPick)}>選び直す</button> : null}
-                      {active ? <button type="button" className={`${manageButton} ${warningButton}`} disabled={!canUse("CLOSE_ROUND")} onClick={() => ask("CLOSE_ROUND", { title: "未提出を締め切りますか？", description: `未提出の${remaining}人を欠場として締め切ります。`, impact: `以降、この曲への提出はできません。${tournament ? "欠場は0ptです。" : ""}`, confirmLabel: "未提出を締め切る", tone: "warning" }, eventRoomStore.closeRound)}>未提出を締め切る</button> : null}
-                      {invalidationId ? <button type="button" className={`${manageButton} ${dangerButton}`} disabled={!canInvalidate || !canUse("INVALIDATE_ROUND")} onClick={() => ask("INVALIDATE_ROUND", { title: "曲を無効にしますか？", description: `対象曲「${invalidationTitle ?? "この曲"}」`, impact: "全員の集計から除外します。曲の履歴は保持されます。", confirmLabel: "曲を無効にする", tone: "danger" }, () => eventRoomStore.invalidateRound(invalidationId))}>{picking ? "前の曲を無効にする" : "この曲を無効にする"}</button> : null}
-                      <button type="button" className={`${manageButton} ${dangerButton}`} disabled={!canUse("END_EVENT")} onClick={() => ask("END_EVENT", { title: "開催を終了しますか？", description: "参加者全員の開催が終了します。最終結果画面へ移動します。", impact: "進行中の曲は無効になります。確定済みの曲は履歴に残ります。", confirmLabel: "開催を終了", tone: "danger" }, eventRoomStore.endEvent)}>開催を終了</button>
+                      {picking && chart ? <button type="button" className={`${secondaryButton} w-full`} disabled={!canUse("CANCEL_PICK")} onClick={() => ask("CANCEL_PICK", { title: t("eventRoom.repickConfirm"), description: t("eventRoom.repickConsequence"), confirmLabel: t("eventRoom.repick"), tone: "warning" }, eventRoomStore.cancelPick)}>{t("eventRoom.repick")}</button> : null}
+                      {active ? <button type="button" className={`${manageButton} ${warningButton}`} disabled={!canUse("CLOSE_ROUND")} onClick={() => ask("CLOSE_ROUND", { title: t("eventRoom.closeSubmissionsConfirm"), description: t("eventRoom.closeSubmissionsAbsences", { count: remaining }), impact: t("eventRoom.closeSubmissionsConsequence", { note: tournament ? t("eventRoom.absenceZero") : "" }), confirmLabel: t("eventRoom.closeSubmissions"), tone: "warning" }, eventRoomStore.closeRound)}>{t("eventRoom.closeSubmissions")}</button> : null}
+                      {invalidationId ? <button type="button" className={`${manageButton} ${dangerButton}`} disabled={!canInvalidate || !canUse("INVALIDATE_ROUND")} onClick={() => ask("INVALIDATE_ROUND", { title: t("eventRoom.voidConfirm"), description: t("eventRoom.songToVoid", { song: invalidationTitle ?? t("eventRoom.thisSong") }), impact: t("eventRoom.voidConsequence"), confirmLabel: t("eventRoom.voidSong"), tone: "danger" }, () => eventRoomStore.invalidateRound(invalidationId))}>{picking ? t("eventRoom.voidPrevious") : t("eventRoom.voidCurrent")}</button> : null}
+                      <button type="button" className={`${manageButton} ${dangerButton}`} disabled={!canUse("END_EVENT")} onClick={() => ask("END_EVENT", { title: t("eventRoom.endConfirm"), description: t("eventRoom.endConsequence"), impact: t("eventRoom.endCurrentSong"), confirmLabel: t("eventRoom.end"), tone: "danger" }, eventRoomStore.endEvent)}>{t("eventRoom.end")}</button>
                     </>
                   ) : (
-                    <button type="button" className={`${manageButton} ${dangerButton}`} disabled={!canUse("LEAVE")} onClick={() => ask("LEAVE", { title: "開催から退出しますか？", description: "退出後に参加し直した場合は次の曲から参加します。確定済みの曲には戻れません。", confirmLabel: "開催から退出", tone: "danger" }, eventRoomStore.leave)}>{state.leavePending ? "退出処理中…" : "開催から退出"}</button>
+                    <button type="button" className={`${manageButton} ${dangerButton}`} disabled={!canUse("LEAVE")} onClick={() => ask("LEAVE", { title: t("eventRoom.leaveConfirm"), description: t("eventRoom.leaveConsequence"), confirmLabel: t("eventRoom.leave"), tone: "danger" }, eventRoomStore.leave)}>{state.leavePending ? t("eventRoom.leaving") : t("eventRoom.leave")}</button>
                   )}
                 </div>
               </details>
             ) : null}
             {(!isHost || snapshot.host.plays) && !sourceWarning ? <section className={railPanel}>
-              <h2 className={railHeading}><Radio size={13} aria-hidden="true" className="text-cyan-300" />連携ツール</h2>
-              <p className="text-xs font-semibold text-slate-300">打鍵カウンタv3 · {sourceStatusLabel[sourceStatus]}</p>
+              <h2 className={railHeading}><Radio size={13} aria-hidden="true" className="text-cyan-300" />{t("glossary.scoreTracker")}</h2>
+              <p className="text-xs font-semibold text-slate-300">{t("eventRoom.trackerPrefix")} {t(sourceStatusLabel[sourceStatus])}</p>
             </section> : null}
           </aside>
         </div>

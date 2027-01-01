@@ -1,3 +1,4 @@
+import { translate } from "../../i18n";
 import {
   QUICK_CHAT_CATEGORIES,
   QUICK_CHAT_HISTORY_LIMIT,
@@ -52,11 +53,11 @@ export function removeLastQuickChatPhrase(phraseIds: string[]): string[] {
 export function validateQuickChatPhraseIds(phraseIds: string[]): { ok: true; message: string } | { ok: false; reason: string } {
   const message = joinQuickChatPhrases(phraseIds);
   if (message.trim().length === 0) {
-    return { ok: false, reason: "フレーズを選択してください。" };
+    return { ok: false, reason: translate("chat.phraseRequired") };
   }
 
   if (getQuickChatMessageLength(message) > QUICK_CHAT_MAX_MESSAGE_LENGTH) {
-    return { ok: false, reason: `${QUICK_CHAT_MAX_MESSAGE_LENGTH}文字以内で選択してください。` };
+    return { ok: false, reason: translate("chat.tooLong", { length: QUICK_CHAT_MAX_MESSAGE_LENGTH }) };
   }
 
   return { ok: true, message };

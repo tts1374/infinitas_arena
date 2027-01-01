@@ -1,3 +1,5 @@
+import { translate, useText, type MessageKey } from "../i18n";
+import { RoomLanguageSettings } from "../features/settings/LanguageSettingsSection";
 import { OverlayLobbyShortcut } from "../features/overlay/OverlayControls";
 import {
   AUTO_REMATCH_RESULT_SECONDS,
@@ -229,17 +231,17 @@ function getDifficultyId(difficulty: string | null | undefined): string {
 function describeAutoRematchBlockReason(reason: string | null | undefined): string {
   switch (reason) {
     case "LAST_MATCH_NOT_NORMAL":
-      return "前の対戦が自動再戦の条件を満たさなかったため停止しました。";
+      return translate("match.rematchStoppedPrevious");
     case "HOST_DISCONNECTED":
-      return "ホストの切断を検知したため停止しました。";
+      return translate("match.rematchStoppedHost");
     case "INSUFFICIENT_PLAYERS":
-      return "参加対象プレイヤーが2人未満のため停止しました。";
+      return translate("match.rematchStoppedPlayers");
     case "SOURCE_UNAVAILABLE":
-      return "連携ツールの異常を検知したため停止しました。";
+      return translate("match.rematchStoppedTracker");
     case "AUTO_REMATCH_STOPPED":
-      return "ホストが自動再戦を停止しました。";
+      return translate("match.rematchStoppedByHost");
     default:
-      return "自動再戦は停止中です。";
+      return translate("match.rematchStopped");
   }
 }
 
@@ -429,20 +431,20 @@ function getLobbyStartIssues(snapshot: RoomStateSnapshot): string[] {
   const issues: string[] = [];
 
   if (snapshot.players.length < 2) {
-    issues.push("対戦には2人以上必要です。");
+    issues.push(translate("match.minPlayers"));
   }
 
   if (isBplMode(snapshot.settings.mode) && snapshot.players.length !== 2) {
-    issues.push("BPLの対戦は2人で開始できます。");
+    issues.push(translate("match.bplNeedsTwo"));
   }
 
   const notReadyPlayers = snapshot.players.filter(
     (player) => player.player_id !== snapshot.host_player_id && !player.ready,
   );
   if (notReadyPlayers.length === 1) {
-    issues.push(`${notReadyPlayers[0]?.display_name || "参加者1人"} がREADYになるまでお待ちください。`);
+    issues.push(translate("match.waitForPlayer", { player: notReadyPlayers[0]?.display_name || translate("match.onePlayer") }));
   } else if (notReadyPlayers.length > 1) {
-    issues.push(`参加者${notReadyPlayers.length}人がREADYになるまでお待ちください。`);
+    issues.push(translate("match.waitForPlayers", { count: notReadyPlayers.length }));
   }
 
   if (
@@ -454,7 +456,7 @@ function getLobbyStartIssues(snapshot: RoomStateSnapshot): string[] {
     snapshot.timers.match_deadline !== null ||
     snapshot.timers.result_deadline !== null
   ) {
-    issues.push("前の対戦の終了処理が終わるまでお待ちください。");
+    issues.push(translate("match.previousFinishing"));
   }
 
   return issues;
@@ -608,13 +610,13 @@ function formatDurationLabel(totalSeconds: number | null): string {
   return `${minutes}M ${String(seconds).padStart(2, "0")}S`;
 }
 
-const ROOM_CONNECTION_STATUS_LABELS: Record<RoomConnectionStatus, string> = {
-  DISCONNECTED: "未接続",
-  CONNECTING: "接続中",
-  JOINING: "入室中",
-  CONNECTED: "接続済み",
-  CLOSED: "終了",
-  ERROR: "接続エラー",
+const ROOM_CONNECTION_STATUS_LABELS: Record<RoomConnectionStatus, MessageKey> = {
+  DISCONNECTED: "match.disconnected",
+  CONNECTING: "match.connecting",
+  JOINING: "match.joining",
+  CONNECTED: "match.connected",
+  CLOSED: "match.closed",
+  ERROR: "match.connectionError",
 };
 
 function getConnectionTone(status: RoomConnectionStatus): string {
@@ -724,6 +726,7 @@ function DebugSection(props: { title: string; children: ReactNode; defaultOpen?:
 }
 
 export function RoomPage({ onOpenObsSettings }: { onOpenObsSettings?: () => void } = {}) {
+  const t = useText();
   const snapshot = useRoomStore((state) => state.snapshot);
   const resultReady = useRoomStore((state) => state.resultReady);
   const serverTimeOffsetMs = useRoomStore((state) => state.serverTimeOffsetMs);
@@ -775,7 +778,10 @@ export function RoomPage({ onOpenObsSettings }: { onOpenObsSettings?: () => void
   const [showRoomAudioMenu, setShowRoomAudioMenu] = useState(false);
   const [debugPanelsVisible, setDebugPanelsVisible] = useState(true);
   const [roomPresentationSeEnabled, setRoomPresentationSeEnabled] = useState(savedSettings.enablePresentationSe);
-  const [arenaLobbyLogs, setArenaLobbyLogs] = useState<RoomArenaLogEntry[]>([]);
+  const [arenaLobbyLogs, setArenaLobbyLogs] = useState<Array<Omit<RoomArenaLogEntry, "text"> & {
+    message: MessageKey;
+    player?: string;
+  }>>([]);
   const [pendingOwnPickCutIn, setPendingOwnPickCutIn] = useState<ChartSearchEntry | null>(null);
   const [ownPickCutInChart, setOwnPickCutInChart] = useState<ChartSearchEntry | null>(null);
   const [resolvedChartsByExpectedKey, setResolvedChartsByExpectedKey] = useState<Record<string, ChartSearchEntry | null>>({});
@@ -1271,10 +1277,11 @@ export function RoomPage({ onOpenObsSettings }: { onOpenObsSettings?: () => void
     }
 
     const previousSnapshot = previousArenaLobbySnapshotRef.current;
-    const createLogEntry = (text: string, tone: "default" | "accent" = "default"): RoomArenaLogEntry => ({
+    const createLogEntry = (message: MessageKey, tone: "default" | "accent" = "default", player?: string) => ({
       id: `arena-log-${arenaLobbyLogSequenceRef.current++}`,
-      text,
+      message,
       tone,
+      ...(player === undefined ? {} : { player }),
     });
     const hostName =
       snapshot.players.find((player) => player.player_id === snapshot.host_player_id)?.display_name ?? "HOST";
@@ -1282,12 +1289,12 @@ export function RoomPage({ onOpenObsSettings }: { onOpenObsSettings?: () => void
       snapshot.players.find((player) => player.player_id === activePlayerId) ?? null;
 
     if (previousSnapshot === null || previousSnapshot.room_id !== snapshot.room_id) {
-      const initialLogs: RoomArenaLogEntry[] = [
-        createLogEntry(`System: ${hostName} がルームを作成しました`),
-        createLogEntry("System: 全員の準備完了を待っています...", "accent"),
+      const initialLogs = [
+        createLogEntry("match.chatCreated", "default", hostName),
+        createLogEntry("match.waitingForReady", "accent"),
       ];
       if (meInRoom && meInRoom.player_id !== snapshot.host_player_id && snapshot.players.length > 1) {
-        initialLogs.push(createLogEntry(`System: ${meInRoom.display_name} が入室しました`));
+        initialLogs.push(createLogEntry("match.chatJoined", "default", meInRoom.display_name));
       }
       setArenaLobbyLogs(initialLogs);
       previousArenaLobbySnapshotRef.current = snapshot;
@@ -1303,25 +1310,25 @@ export function RoomPage({ onOpenObsSettings }: { onOpenObsSettings?: () => void
       snapshot.frozen_rounds.length === 0;
     if (isRemadeLobby) {
       setArenaLobbyLogs([
-        createLogEntry("System: 全員の準備完了を待っています...", "accent"),
+        createLogEntry("match.waitingForReady", "accent"),
       ]);
       previousArenaLobbySnapshotRef.current = snapshot;
       return;
     }
 
-    const nextLogs: RoomArenaLogEntry[] = [];
+    const nextLogs: ReturnType<typeof createLogEntry>[] = [];
     const previousPlayersById = new Map(previousSnapshot.players.map((player) => [player.player_id, player]));
     const currentPlayersById = new Map(snapshot.players.map((player) => [player.player_id, player]));
 
     snapshot.players.forEach((player) => {
       if (!previousPlayersById.has(player.player_id)) {
-        nextLogs.push(createLogEntry(`System: ${player.display_name} が入室しました`));
+        nextLogs.push(createLogEntry("match.chatJoined", "default", player.display_name));
       }
     });
 
     previousSnapshot.players.forEach((player) => {
       if (!currentPlayersById.has(player.player_id)) {
-        nextLogs.push(createLogEntry(`System: ${player.display_name} が退室しました`));
+        nextLogs.push(createLogEntry("match.chatLeft", "default", player.display_name));
       }
     });
 
@@ -1337,15 +1344,15 @@ export function RoomPage({ onOpenObsSettings }: { onOpenObsSettings?: () => void
 
       nextLogs.push(
         createLogEntry(
-          player.ready
-            ? `System: ${player.display_name} が準備完了になりました`
-            : `System: ${player.display_name} が準備を解除しました`,
+          player.ready ? "match.chatReady" : "match.chatNotReady",
+          "default",
+          player.display_name,
         ),
       );
     });
 
     if (!isLobbyAllReady(previousSnapshot) && isLobbyAllReady(snapshot)) {
-      nextLogs.push(createLogEntry("System: 全員が準備完了になりました", "accent"));
+      nextLogs.push(createLogEntry("match.chatAllReady", "accent"));
     }
 
     if (nextLogs.length > 0) {
@@ -1361,13 +1368,13 @@ export function RoomPage({ onOpenObsSettings }: { onOpenObsSettings?: () => void
         <article className="panel">
           <div className="panel-header">
             <div>
-              <h2>参加中のルームはありません</h2>
+              <h2>{t("match.noCurrentRoom")}</h2>
             </div>
             <span className={`status-pill ${connectionStatus === "ERROR" ? "danger" : "warning"}`}>
-              {ROOM_CONNECTION_STATUS_LABELS[connectionStatus]}
+              {t(ROOM_CONNECTION_STATUS_LABELS[connectionStatus])}
             </span>
           </div>
-          {connectionStatus === "ERROR" ? <p>接続状態を確認し、ロビー一覧からもう一度お試しください。</p> : null}
+          {connectionStatus === "ERROR" ? <p>{t("match.rejoinFromLobby")}</p> : null}
         </article>
       </section>
     );
@@ -1403,7 +1410,7 @@ export function RoomPage({ onOpenObsSettings }: { onOpenObsSettings?: () => void
   const lobbyStartIssues = snapshot.room_state === "LOBBY" ? getLobbyStartIssues(snapshot) : [];
   const startBlockedReason = isHost && snapshot.room_state === "LOBBY"
     ? snapshot.settings.auto_match === true
-      ? "自動マッチングの準備が整うと対戦が始まります。"
+      ? t("match.autoMatchStarting")
       : lobbyStartIssues.join(" ")
     : "";
   const currentRoundDisplay =
@@ -1643,10 +1650,10 @@ export function RoomPage({ onOpenObsSettings }: { onOpenObsSettings?: () => void
       <div className="mb-3 flex items-center justify-between">
         <p className="inline-flex items-center gap-2 text-[10px] font-black uppercase tracking-[0.24em] text-cyan-200">
           <Share2 size={12} />
-          ルームを共有
+          {t("match.shareRoom")}
         </p>
         <span className="rounded-full border border-cyan-400/35 bg-cyan-400/10 px-2 py-0.5 text-[10px] font-bold text-cyan-100">
-          ホスト専用
+          {t("match.hostOnly")}
         </span>
       </div>
       <p className="text-sm font-semibold text-white">{shareRoomName}</p>
@@ -1660,11 +1667,11 @@ export function RoomPage({ onOpenObsSettings }: { onOpenObsSettings?: () => void
           className="inline-flex shrink-0 items-center justify-center gap-1 rounded-lg border border-white/20 bg-black/25 px-2 py-1 text-[10px] font-black uppercase tracking-[0.15em] text-gray-100 transition-all hover:border-white/35 hover:bg-white/10"
         >
           {copiedShareUrl ? <Check size={12} /> : <Copy size={12} />}
-          {copiedShareUrl ? "コピー済み" : "コピー"}
+          {copiedShareUrl ? t("common.copied") : t("common.copy")}
         </button>
       </div>
       <label className="mt-3 flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-white/10 bg-black/20 px-3 py-2 text-xs text-gray-200">
-        <span className="font-semibold">X本文に合言葉を含める</span>
+        <span className="font-semibold">{t("match.includePasscode")}</span>
         <button
           type="button"
           role="switch"
@@ -1686,7 +1693,7 @@ export function RoomPage({ onOpenObsSettings }: { onOpenObsSettings?: () => void
           className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-cyan-500 px-3 py-2 text-xs font-black uppercase tracking-[0.2em] text-black transition-all hover:bg-cyan-400"
         >
           <ExternalLink size={14} />
-          X共有
+          {t("match.shareOnX")}
         </button>
       </div>
     </div>
@@ -1916,7 +1923,7 @@ export function RoomPage({ onOpenObsSettings }: { onOpenObsSettings?: () => void
       hasMore={!chartSearch.error && chartSearch.nextCursor !== null}
       isLoadingMore={chartSearch.loading}
       statusContent={chartSearch.loading && chartResults.length === 0 ? (
-        <p role="status" className="p-3 text-sm text-zinc-300">選曲候補を読み込み中…</p>
+        <p role="status" className="p-3 text-sm text-zinc-300">{t("match.loadingPicks")}</p>
       ) : null}
       onRetry={chartSearch.error ? chartReader.retry : undefined}
       onSearchChange={setChartKeyword}
@@ -1971,10 +1978,10 @@ export function RoomPage({ onOpenObsSettings }: { onOpenObsSettings?: () => void
   const quickChatAvailable = me !== null && quickChatVisible;
   const quickChatDisabledReason =
     me === null
-      ? "ルームに参加すると送信できます"
+      ? t("match.chatJoinFirst")
       : quickChatVisible
         ? undefined
-        : "ロビーまたは選曲中のみ送信できます";
+        : t("match.chatAvailable");
   const quickChatLogEntries: RoomArenaLogEntry[] = quickChatMessages.map((message) => ({
     id: `quick-chat-${message.id}`,
     text: `${message.displayName}: ${message.message}`,
@@ -2162,8 +2169,8 @@ export function RoomPage({ onOpenObsSettings }: { onOpenObsSettings?: () => void
       const shouldMaskPick = snapshot.room_state === "PICKING" && !isOwnPick;
       if (shouldMaskPick) {
         return {
-          title: "選曲済み",
-          artist: "曲名は非表示",
+          title: t("match.pickDone"),
+          artist: t("match.titleHidden"),
           playStyle: snapshot.settings.play_style,
           level: "?",
           difficulty: "-",
@@ -2179,7 +2186,7 @@ export function RoomPage({ onOpenObsSettings }: { onOpenObsSettings?: () => void
               parsedPickChartKey.play_style,
               parsedPickChartKey.difficulty,
             )
-          : resolvedPickChart?.title ?? "選曲済み",
+          : resolvedPickChart?.title ?? t("match.pickDone"),
         artist: formatSongArtist(resolvedPickChart?.artist ?? null),
         ...(resolvedPickChartVersion ? { version: resolvedPickChartVersion } : {}),
         playStyle: parsedPickChartKey?.play_style ?? snapshot.settings.play_style,
@@ -2213,9 +2220,9 @@ export function RoomPage({ onOpenObsSettings }: { onOpenObsSettings?: () => void
         isOwnPick
           ? resolvedPickChart?.title ??
             parsedPickChartKey?.title_search_key ??
-            "選曲済み"
-          : "選曲済み",
-      artist: isOwnPick ? formatSongArtist(resolvedPickChart?.artist ?? null) : "曲名は非表示",
+            t("match.pickDone")
+          : t("match.pickDone"),
+      artist: isOwnPick ? formatSongArtist(resolvedPickChart?.artist ?? null) : t("match.titleHidden"),
       ...(isOwnPick && resolvedPickChartVersion ? { version: resolvedPickChartVersion } : {}),
       playStyle: parsedPickChartKey?.play_style ?? snapshot.settings.play_style,
       difficulty: isOwnPick
@@ -2531,14 +2538,17 @@ export function RoomPage({ onOpenObsSettings }: { onOpenObsSettings?: () => void
   const arenaRegCount = snapshot.settings.max_players;
   const arenaTotalRounds = snapshot.frozen_rounds.length > 0 ? snapshot.frozen_rounds.length : snapshot.players.length;
   const arenaMatchInfoItems: RoomArenaMatchInfoItem[] = [
-    { label: "Mode", value: isBpl ? `BPL (${bplStageCount}曲)` : "ARENA" },
-    { label: "Scoring", value: arenaMetricLabel },
-    { label: "Players", value: `${snapshot.players.length} / ${snapshot.settings.max_players}` },
-    { label: "Visibility", value: snapshot.settings.visibility },
+    { label: t("lobby.mode"), value: isBpl ? t("match.bplSongCount", { count: bplStageCount }) : "ARENA" },
+    { label: t("lobby.winMetric"), value: arenaMetricLabel },
+    { label: t("match.players"), value: `${snapshot.players.length} / ${snapshot.settings.max_players}` },
+    { label: t("match.visibility"), value: t(snapshot.settings.visibility === "PRIVATE" ? "match.private" : "match.public") },
   ];
 
-  const lobbyActions = snapshot.room_state === "LOBBY" && onOpenObsSettings
-    ? <OverlayLobbyShortcut layout="panel" onOpenSettings={onOpenObsSettings} /> : null;
+  const lobbyActions = snapshot.room_state === "LOBBY" ? (
+    <>
+      {onOpenObsSettings ? <OverlayLobbyShortcut layout="panel" onOpenSettings={onOpenObsSettings} /> : null}
+    </>
+  ) : null;
   const autoMatch = snapshot.settings.auto_match === true;
   const primaryDisabled = snapshot.room_state !== "LOBBY" || autoMatch || (isHost && lobbyStartIssues.length > 0);
   const playingPresentation = isBpl ? bplPlayingPresentation : arenaPlayingPresentation;
@@ -2618,8 +2628,8 @@ export function RoomPage({ onOpenObsSettings }: { onOpenObsSettings?: () => void
             <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-red-500/10 text-red-300">
               <ShieldAlert size={30} />
             </div>
-            <p className="mt-6 text-center text-[10px] font-black uppercase tracking-[0.35em] text-red-400">Room Closed</p>
-            <h2 className="mt-2 text-center text-3xl font-black tracking-tight text-white">ルームが終了しました</h2>
+            <p className="mt-6 text-center text-[10px] font-black uppercase tracking-[0.35em] text-red-400">{t("error.roomClosed")}</p>
+            <h2 className="mt-2 text-center text-3xl font-black tracking-tight text-white">{t("match.roomEnded")}</h2>
             <p className="mt-4 text-center text-sm font-bold text-gray-400">
               {formatCloseReasonLabel(snapshot.close_reason)}
             </p>
@@ -2632,7 +2642,7 @@ export function RoomPage({ onOpenObsSettings }: { onOpenObsSettings?: () => void
               onClick={() => roomStore.leaveRoom()}
               className="mt-8 w-full rounded-2xl bg-white px-5 py-3 text-sm font-black uppercase tracking-[0.25em] text-black transition-all hover:bg-gray-200"
             >
-              ロビー一覧へ戻る
+              {t("match.backToRoomList")}
             </RoomPadButton>
           </div>
         </section>
@@ -2780,7 +2790,13 @@ export function RoomPage({ onOpenObsSettings }: { onOpenObsSettings?: () => void
       regCount: arenaRegCount,
       isPrivateRoom: snapshot.settings.visibility === "PRIVATE",
       pickingCountdownSeconds: pickingCountdown,
-      logs: [...arenaLobbyLogs, ...quickChatLogEntries],
+      logs: [
+        ...arenaLobbyLogs.map(({ message, player, ...log }) => ({
+          ...log,
+          text: t(message, player === undefined ? undefined : { player }),
+        })),
+        ...quickChatLogEntries,
+      ],
       quickChat,
       quickChatBubbles: quickChatBubblesByPresentationId,
       matchInfoItems: arenaMatchInfoItems,
@@ -2809,14 +2825,14 @@ export function RoomPage({ onOpenObsSettings }: { onOpenObsSettings?: () => void
           <div className="pointer-events-auto rounded-2xl border border-cyan-500/30 bg-[#0d1820]/95 p-4 shadow-[0_16px_48px_rgba(0,0,0,0.45)] backdrop-blur-xs">
             <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
               <div className="space-y-1">
-                <p className="text-[10px] font-black uppercase tracking-[0.25em] text-cyan-300">Auto Rematch</p>
+                <p className="text-[10px] font-black uppercase tracking-[0.25em] text-cyan-300">{t("lobby.autoRematch")}</p>
                 <p className="text-sm font-bold text-white">
                   {autoRematchActive
-                    ? `次戦まで ${autoRematchCountdownSeconds ?? AUTO_REMATCH_RESULT_SECONDS} 秒`
+                    ? t("match.nextMatchIn", { seconds: autoRematchCountdownSeconds ?? AUTO_REMATCH_RESULT_SECONDS })
                     : describeAutoRematchBlockReason(snapshot.auto_rematch_block_reason)}
                 </p>
                 {meOptedOut ? (
-                  <p className="text-xs font-semibold text-amber-300">今回は不参加に設定済みです。</p>
+                  <p className="text-xs font-semibold text-amber-300">{t("match.sittingOut")}</p>
                 ) : null}
               </div>
               <div className="flex flex-wrap items-center gap-2">
@@ -2830,7 +2846,7 @@ export function RoomPage({ onOpenObsSettings }: { onOpenObsSettings?: () => void
                       : "border-red-400/50 bg-red-500/15 text-red-200 hover:bg-red-500/25"
                   }`}
                 >
-                  自動再戦を停止
+                  {t("match.stopAutoRematch")}
                 </button>
                 <button
                   type="button"
@@ -2842,14 +2858,14 @@ export function RoomPage({ onOpenObsSettings }: { onOpenObsSettings?: () => void
                       : "border-amber-400/40 bg-amber-500/15 text-amber-100 hover:bg-amber-500/25"
                   }`}
                 >
-                  今回は不参加
+                  {t("match.sitOut")}
                 </button>
                 <button
                   type="button"
                   onClick={requestLeaveRoom}
                   className="rounded-xl border border-white/20 bg-black/20 px-3 py-2 text-xs font-black uppercase tracking-[0.15em] text-gray-200 transition-all hover:border-white/35 hover:bg-white/10"
                 >
-                  退出
+                  {t("match.leave")}
                 </button>
               </div>
             </div>
@@ -2857,20 +2873,25 @@ export function RoomPage({ onOpenObsSettings }: { onOpenObsSettings?: () => void
         </div>
       ) : null}
 
+      {!roomAudioVisible && snapshot.room_state !== "CLOSED" ? (
+        <div className="fixed right-4 bottom-4 z-[140]"><RoomLanguageSettings /></div>
+      ) : null}
+
       {roomAudioVisible ? (
         <div className={`pointer-events-none ${roomAudioAnchorClass}`}>
-          <div className="pointer-events-auto relative">
+          <div className="pointer-events-auto relative flex items-center justify-end gap-2">
+            <RoomLanguageSettings />
             <button
               type="button"
               onClick={() => setShowRoomAudioMenu((current) => !current)}
               className="flex items-center gap-2 rounded-xl border border-white/15 bg-[#111112]/90 px-3 py-2 text-[11px] font-black uppercase tracking-[0.2em] text-gray-200 shadow-[0_12px_24px_rgba(0,0,0,0.45)] backdrop-blur-xs transition-all hover:border-cyan-400/40 hover:text-cyan-200"
             >
               <Volume2 size={14} />
-              Room Audio
+              {t("match.roomAudio")}
             </button>
             {showRoomAudioMenu ? (
-              <div className="absolute right-0 mt-2 w-[320px] rounded-2xl border border-white/10 bg-[#161618]/95 p-4 shadow-[0_20px_40px_rgba(0,0,0,0.55)] backdrop-blur-xs">
-                <p className="text-[10px] font-black uppercase tracking-[0.3em] text-gray-500">ルームのサウンド設定</p>
+              <div className="absolute right-0 top-full mt-2 w-[320px] rounded-2xl border border-white/10 bg-[#161618]/95 p-4 shadow-[0_20px_40px_rgba(0,0,0,0.55)] backdrop-blur-xs">
+                <p className="text-[10px] font-black uppercase tracking-[0.3em] text-gray-500">{t("match.soundSettings")}</p>
                 <button
                   type="button"
                   onClick={() => {
@@ -2883,9 +2904,9 @@ export function RoomPage({ onOpenObsSettings }: { onOpenObsSettings?: () => void
                   }`}
                 >
                   <div className="space-y-1">
-                    <p className="text-sm font-bold">演出SE（このルームのみ）</p>
+                    <p className="text-sm font-bold">{t("match.roomSoundEffects")}</p>
                     <p className="text-xs font-semibold text-gray-500">
-                      退出すると設定画面で選んだ状態に戻ります。
+                      {t("match.soundResetNote")}
                     </p>
                   </div>
                   <span className="rounded-md border border-white/20 px-2 py-1 text-[10px] font-black uppercase tracking-[0.2em]">
@@ -2935,8 +2956,8 @@ export function RoomPage({ onOpenObsSettings }: { onOpenObsSettings?: () => void
               <div className="mb-6 inline-flex rounded-2xl border border-red-500/20 bg-red-500/10 p-4 text-red-500">
                 <AlertTriangle size={32} strokeWidth={2.5} />
               </div>
-              <h2 id="host-leave-confirm-title" className="mb-3 text-2xl font-black tracking-tight text-white">ルームから退出しますか？</h2>
-              <p className="text-sm font-medium text-gray-400">退出すると今回の対戦準備は中止されます。よろしいですか？</p>
+              <h2 id="host-leave-confirm-title" className="mb-3 text-2xl font-black tracking-tight text-white">{t("match.confirmLeave")}</h2>
+              <p className="text-sm font-medium text-gray-400">{t("match.leaveWarning")}</p>
             </div>
             <div className="grid grid-cols-2 gap-4 border-t border-white/5 px-8 py-6">
               <RoomPadButton
@@ -2945,7 +2966,7 @@ export function RoomPage({ onOpenObsSettings }: { onOpenObsSettings?: () => void
                 onClick={() => setShowHostLeaveConfirm(false)}
                 className="rounded-2xl bg-white/5 py-4 font-bold text-gray-300 transition-all hover:bg-white/10"
               >
-                キャンセル
+                {t("common.cancel")}
               </RoomPadButton>
               <RoomPadButton
                 target="confirm-leave"
@@ -2953,7 +2974,7 @@ export function RoomPage({ onOpenObsSettings }: { onOpenObsSettings?: () => void
                 onClick={confirmLeaveRoom}
                 className="rounded-2xl bg-red-500 py-4 font-black text-black transition-all hover:bg-red-400"
               >
-                退出する
+                {t("match.leaveRoom")}
               </RoomPadButton>
             </div>
           </div>
@@ -2982,7 +3003,7 @@ export function RoomPage({ onOpenObsSettings }: { onOpenObsSettings?: () => void
             </div>
           </DebugSection>
 
-          <DebugSection title="Support">
+          <DebugSection title={t("settings.settingsSupport")}>
             <div className="grid gap-4 xl:grid-cols-2">
               <div className="rounded-2xl border border-white/10 bg-black/20 p-4">
                 <p className="text-[10px] font-black uppercase tracking-[0.35em] text-gray-500">Connection</p>

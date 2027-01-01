@@ -35,9 +35,10 @@ function collectUnitTests(dir, results = []) {
 }
 
 const explicitArgs = process.argv.slice(2);
+const translationTest = "src/i18n/i18n.test.ts";
 const targets = explicitArgs.length > 0
   ? explicitArgs
-  : collectUnitTests(srcDir).sort((a, b) => a.localeCompare(b));
+  : [...new Set([translationTest, ...collectUnitTests(srcDir)])].sort((a, b) => a.localeCompare(b));
 
 if (targets.length === 0) {
   console.error("No client unit test files found under src/.");

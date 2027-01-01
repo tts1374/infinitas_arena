@@ -1,3 +1,4 @@
+import { translate, useText } from "../i18n";
 import { AlertTriangle, Download, LoaderCircle, ShieldAlert } from "lucide-react";
 import type { AppUpdaterState } from "../stores/updater-store";
 
@@ -38,30 +39,30 @@ function createPhaseCopy(snapshot: AppUpdaterState): {
   switch (snapshot.phase) {
     case "update-available":
       return {
-        title: "更新が必要です",
-        statusText: "最新の更新が見つかりました。",
+        title: translate("update.required"),
+        statusText: translate("update.available"),
         bodyLines: [
-          "更新中はアプリを操作できません。",
-          "更新後に再起動します。",
+          translate("update.locked"),
+          translate("update.restart"),
         ],
         Icon: Download,
         iconClass: "border-cyan-500/20 bg-cyan-500/10 text-cyan-300",
-        buttonLabel: "更新する",
+        buttonLabel: translate("update.action"),
       };
     case "downloading":
       return {
-        title: "更新しています",
-        statusText: "更新をダウンロードしています…",
-        bodyLines: ["更新中はアプリを操作できません。", "更新後に再起動します。"],
+        title: translate("update.inProgress"),
+        statusText: translate("update.downloading"),
+        bodyLines: [translate("update.locked"), translate("update.restart")],
         Icon: LoaderCircle,
         iconClass: "border-cyan-500/20 bg-cyan-500/10 text-cyan-300",
         buttonLabel: null,
       };
     case "installing":
       return {
-        title: "更新しています",
-        statusText: "更新を適用しています…",
-        bodyLines: ["更新中はアプリを操作できません。", "更新後に再起動します。"],
+        title: translate("update.inProgress"),
+        statusText: translate("update.installing"),
+        bodyLines: [translate("update.locked"), translate("update.restart")],
         Icon: LoaderCircle,
         iconClass: "border-cyan-500/20 bg-cyan-500/10 text-cyan-300",
         buttonLabel: null,
@@ -69,9 +70,9 @@ function createPhaseCopy(snapshot: AppUpdaterState): {
     case "failed":
       if (snapshot.failure?.stage === "check") {
         return {
-          title: "起動しています",
-          statusText: "更新の確認に失敗しました。",
-          bodyLines: ["現在のバージョンで起動します。"],
+          title: translate("update.starting"),
+          statusText: translate("update.checkFailed"),
+          bodyLines: [translate("update.currentVersionFallback")],
           Icon: LoaderCircle,
           iconClass: "border-cyan-500/20 bg-cyan-500/10 text-cyan-300",
           buttonLabel: null,
@@ -79,9 +80,9 @@ function createPhaseCopy(snapshot: AppUpdaterState): {
       }
 
       return {
-        title: snapshot.failure?.message ?? "更新に失敗しました",
+        title: snapshot.failure?.message ?? translate("update.failed"),
         statusText: null,
-        bodyLines: ["現在のバージョンで起動します。"],
+        bodyLines: [translate("update.currentVersionFallback")],
         Icon: AlertTriangle,
         iconClass: "border-amber-500/20 bg-amber-500/10 text-amber-300",
         buttonLabel: null,
@@ -90,8 +91,8 @@ function createPhaseCopy(snapshot: AppUpdaterState): {
     case "checking":
     default:
       return {
-        title: "起動しています",
-        statusText: "更新を確認しています…",
+        title: translate("update.starting"),
+        statusText: translate("update.checking"),
         bodyLines: [],
         Icon: LoaderCircle,
         iconClass: "border-cyan-500/20 bg-cyan-500/10 text-cyan-300",
@@ -101,6 +102,7 @@ function createPhaseCopy(snapshot: AppUpdaterState): {
 }
 
 export function UpdaterGateDialog({ snapshot, onStartUpdate }: UpdaterGateDialogProps) {
+  const t = useText();
   const copy = createPhaseCopy(snapshot);
   const failureDetail = snapshot.phase === "failed" ? snapshot.failure?.detail : undefined;
   const shouldAnimateIcon =
@@ -151,7 +153,7 @@ export function UpdaterGateDialog({ snapshot, onStartUpdate }: UpdaterGateDialog
           ) : null}
           {failureDetail?.trim() ? (
             <details className="mt-4 rounded-xl border border-white/10 px-4 py-3 text-left text-xs text-gray-300">
-              <summary className="cursor-pointer">トラブルの詳細</summary>
+              <summary className="cursor-pointer">{t("glossary.technicalDetails")}</summary>
               <p className="mt-2 whitespace-pre-wrap wrap-break-word">{failureDetail}</p>
             </details>
           ) : null}
@@ -162,7 +164,7 @@ export function UpdaterGateDialog({ snapshot, onStartUpdate }: UpdaterGateDialog
             <div className="grid grid-cols-2 gap-4">
               <div>
                 <span className="block text-xs font-bold text-gray-400">
-                  現在のバージョン
+                  {t("update.currentVersion")}
                 </span>
                 <strong className="mt-1 block text-sm font-black text-white">
                   {snapshot.currentVersion ?? "--"}
@@ -170,7 +172,7 @@ export function UpdaterGateDialog({ snapshot, onStartUpdate }: UpdaterGateDialog
               </div>
               <div>
                 <span className="block text-xs font-bold text-gray-400">
-                  更新後のバージョン
+                  {t("update.newVersion")}
                 </span>
                 <strong className="mt-1 block text-sm font-black text-white">
                   {snapshot.nextVersion ?? "--"}
@@ -184,7 +186,7 @@ export function UpdaterGateDialog({ snapshot, onStartUpdate }: UpdaterGateDialog
           <div className="mx-8 mt-6 rounded-2xl border border-white/5 bg-black/25 p-5 text-left">
             <div className="flex items-center justify-between gap-4">
               <span className="text-xs font-bold text-gray-400">
-                ダウンロードの進捗
+                {t("update.progress")}
               </span>
               {progressPercent !== null ? <span className="text-xs font-black text-cyan-300">{progressPercent}%</span> : null}
             </div>
@@ -217,7 +219,7 @@ export function UpdaterGateDialog({ snapshot, onStartUpdate }: UpdaterGateDialog
           ) : (
             <div className="flex items-center justify-center gap-2 rounded-2xl border border-white/5 bg-white/[0.02] px-4 py-4 text-[11px] font-black uppercase tracking-[0.24em] text-gray-500">
               <ShieldAlert size={14} />
-              アプリが開くまでお待ちください
+              {t("update.wait")}
             </div>
           )}
         </div>

@@ -1,3 +1,4 @@
+import { useText } from "../../i18n";
 import { CircleHelp, TriangleAlert } from "lucide-react";
 import { useEffect, useId, useRef } from "react";
 
@@ -35,6 +36,7 @@ export function EventConfirmDialog({ title, description, impact, confirmLabel, t
   onCancel: () => void;
   onConfirm: () => void;
 }) {
+  const t = useText();
   const dialogRef = useRef<HTMLDialogElement>(null);
   const cancelRef = useRef<HTMLButtonElement>(null);
   const committedRef = useRef(false);
@@ -77,11 +79,11 @@ export function EventConfirmDialog({ title, description, impact, confirmLabel, t
             {description && impact ? <p className="text-[13px] leading-relaxed text-[#a1a9b8]">{description}</p> : null}
             <p className={`rounded-[9px] border px-[11px] py-2 text-[11.5px] font-bold leading-relaxed ${colors.impact}`}>{impact ?? description}</p>
           </div>
-          {disabled ? <p role="status" className="text-sm text-amber-300">状況が変わりました。閉じて開催の状態を確認してください。</p> : null}
+          {disabled ? <p role="status" className="text-sm text-amber-300">{t("event.changedDuringConfirm")}</p> : null}
         </div>
       </div>
       <div className="flex flex-wrap justify-end gap-2 border-t border-white/[0.07] bg-[#16181f] px-4 py-3 sm:px-5">
-        <button ref={cancelRef} type="button" className="min-h-10 rounded-[9px] border border-white/[0.16] bg-white/[0.04] px-4 text-xs font-bold hover:bg-white/10 focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-cyan-300" onClick={onCancel}>キャンセル</button>
+        <button ref={cancelRef} type="button" className="min-h-10 rounded-[9px] border border-white/[0.16] bg-white/[0.04] px-4 text-xs font-bold hover:bg-white/10 focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-cyan-300" onClick={onCancel}>{t("common.cancel")}</button>
         <button
           type="button"
           disabled={disabled}

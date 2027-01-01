@@ -1,3 +1,4 @@
+import { useText } from "../../i18n";
 import { useCallback, useMemo, useRef, useState } from "react";
 import type { ChartSearchEntry, ChartSearchQuery, PlayStyle } from "@infinitas/shared";
 import { Search } from "lucide-react";
@@ -15,6 +16,7 @@ export function EventChartPicker({ apiBaseUrl, roomId, playStyle, enabled, selec
   selected: ChartSearchEntry | null;
   onSelect: (chart: ChartSearchEntry | null) => void;
 }) {
+  const t = useText();
   const [open, setOpen] = useState(true);
   const [search, setSearch] = useState("");
   const debouncedSearch = useDebouncedSearchKeyword(search);
@@ -32,7 +34,7 @@ export function EventChartPicker({ apiBaseUrl, roomId, playStyle, enabled, selec
   const status = results.error ? null : eventChartSearchMessage(results.loading && results.charts.length === 0 ? "LOADING" : "READY", debouncedSearch, results.charts.length);
   function changeFilter(change: () => void) { onSelect(null); change(); }
   return <>
-    <button ref={openButton} type="button" disabled={!enabled} onClick={() => setOpen(true)} className="inline-flex min-h-9 shrink-0 items-center justify-center gap-1.5 self-start rounded-[9px] border border-cyan-400/30 bg-cyan-400/10 px-3 text-xs font-extrabold text-cyan-100 hover:bg-cyan-400/20 disabled:cursor-not-allowed disabled:opacity-40 sm:self-center"><Search size={15} aria-hidden="true" />{selected ? "別の譜面を選ぶ" : "曲を選ぶ"}</button>
+    <button ref={openButton} type="button" disabled={!enabled} onClick={() => setOpen(true)} className="inline-flex min-h-9 shrink-0 items-center justify-center gap-1.5 self-start rounded-[9px] border border-cyan-400/30 bg-cyan-400/10 px-3 text-xs font-extrabold text-cyan-100 hover:bg-cyan-400/20 disabled:cursor-not-allowed disabled:opacity-40 sm:self-center"><Search size={15} aria-hidden="true" />{selected ? t("event.pickOtherChart") : t("event.pickSong")}</button>
     <SongSearchModalView
       isOpen={open && enabled}
       search={search}
@@ -58,9 +60,9 @@ export function EventChartPicker({ apiBaseUrl, roomId, playStyle, enabled, selec
         if (chart) { onSelect(chart); closePicker(); }
       }}
       onClose={closePicker}
-      searchPlaceholder="曲名・アーティストで検索"
-      subtitle="全員が遊べる譜面から選択"
-      footerLabel="選択後に譜面を確認・確定します"
+      searchPlaceholder={t("event.searchSong")}
+      subtitle={t("event.commonChartsOnly")}
+      footerLabel={t("event.checkThenConfirm")}
       statusContent={status ? (
         <p role="status" className="rounded-lg border border-white/10 bg-[#252526] p-3 text-sm text-zinc-300">{status}</p>
       ) : null}

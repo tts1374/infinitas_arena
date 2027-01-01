@@ -1,3 +1,5 @@
+import { useText } from "../i18n";
+import { Trans } from "react-i18next";
 import React, { useEffect, useRef, useState } from 'react';
 import { Search, Music, ChevronDown, ChevronRight, TriangleAlert } from 'lucide-react';
 import {
@@ -186,9 +188,9 @@ export function SongSearchModalView({
     onSelect,
     onLoadMore,
     onRetry,
-    searchPlaceholder = '曲名・アーティストで検索',
-    subtitle = '曲を選択してください',
-    footerLabel = '曲をクリックして選択',
+    searchPlaceholder: customSearchPlaceholder,
+    subtitle: customSubtitle,
+    footerLabel: customFooterLabel,
     selectionProgressLabel,
     selectionProgressIsSecond = false,
     onClose,
@@ -198,6 +200,10 @@ export function SongSearchModalView({
     dakenCursorCard,
     highlightManualSearch = false,
 }: SongSearchModalViewProps) {
+    const t = useText();
+    const searchPlaceholder = customSearchPlaceholder ?? t("event.searchSong");
+    const subtitle = customSubtitle ?? t("picker.chooseSong");
+    const footerLabel = customFooterLabel ?? t("picker.clickToChoose");
     const listViewportRef = useRef<HTMLDivElement | null>(null);
     const loadMoreRef = useRef<HTMLDivElement | null>(null);
     const versionMenuRef = useRef<HTMLDivElement | null>(null);
@@ -274,7 +280,7 @@ export function SongSearchModalView({
     if (!isOpen) return null;
 
     const retryButton = onRetry ? (
-        <button type="button" onClick={onRetry} className="min-h-9 rounded-md border border-amber-400/30 px-2.5 font-bold hover:bg-amber-400/15">もう一度読み込む</button>
+        <button type="button" onClick={onRetry} className="min-h-9 rounded-md border border-amber-400/30 px-2.5 font-bold hover:bg-amber-400/15">{t("picker.reload")}</button>
     ) : null;
     const hasCursorCard = dakenCursorCard != null;
     const searchInput = (
@@ -296,17 +302,17 @@ export function SongSearchModalView({
         <div className="gp-room-overlay fixed inset-0 z-[200] flex items-center justify-center p-4">
             <div className="absolute inset-0 bg-black/80 backdrop-blur-xs" />
 
-            <div ref={dialogRef} role={onClose ? "dialog" : undefined} aria-modal={onClose ? true : undefined} aria-label={onClose ? "曲選択" : undefined} className={`gp-song-dialog relative w-full max-w-2xl bg-[#1e1e1f] border border-white/10 rounded-3xl flex flex-col h-[90vh] shadow-2xl ${hasCursorCard ? "overflow-y-auto" : "overflow-hidden"}`}>
+            <div ref={dialogRef} role={onClose ? "dialog" : undefined} aria-modal={onClose ? true : undefined} aria-label={onClose ? t("picker.dialog") : undefined} className={`gp-song-dialog relative w-full max-w-2xl bg-[#1e1e1f] border border-white/10 rounded-3xl flex flex-col h-[90vh] shadow-2xl ${hasCursorCard ? "overflow-y-auto" : "overflow-hidden"}`}>
                 <header className="p-4 sm:px-6 sm:py-4 border-b border-white/5 bg-linear-to-r/srgb from-cyan-500/20 to-transparent">
                     <div className={`flex justify-between items-center gap-2 ${hasCursorCard ? "" : "mb-4"}`}>
-                        {onClose ? <button type="button" onClick={onClose} className="absolute right-4 top-2 text-sm text-gray-300" aria-label="曲選択を閉じる">閉じる</button> : null}
+                        {onClose ? <button type="button" onClick={onClose} className="absolute right-4 top-2 text-sm text-gray-300" aria-label={t("picker.close")}>{t("common.close")}</button> : null}
                         <div className="flex items-center gap-3">
                             <div className="p-2 bg-cyan-500 text-black rounded-lg shadow-[0_0_15px_rgba(6,182,212,0.4)]">
                                 <Music size={20} />
                             </div>
                             <div className="flex flex-col">
                                 <div className={hasCursorCard ? "flex items-center flex-wrap gap-x-2 gap-y-1" : undefined}>
-                                    <h2 className="text-2xl font-black italic tracking-tighter uppercase text-white drop-shadow-[0_0_10px_rgba(255,255,255,0.3)] leading-none">Pick Music</h2>
+                                    <h2 className="text-2xl font-black italic tracking-tighter uppercase text-white drop-shadow-[0_0_10px_rgba(255,255,255,0.3)] leading-none">{t("picker.pickMusic")}</h2>
                                     {hasCursorCard && selectionProgressLabel ? (
                                         <span className={`inline-flex w-fit rounded-full border px-2 py-0.5 text-[10px] font-black italic tracking-[0.15em] ${selectionProgressIsSecond ? "border-amber-400/40 bg-amber-400/10 text-amber-200" : "border-cyan-500/40 bg-cyan-500/10 text-cyan-200"}`}>
                                             {selectionProgressLabel}
@@ -326,7 +332,7 @@ export function SongSearchModalView({
                             timeLeft !== null && timeLeft <= 30 ? 'border-amber-500 bg-amber-500/10' :
                                 'border-cyan-500/30 bg-cyan-500/5'
                             }`}>
-                            <span className={`text-[10px] font-black uppercase tracking-widest leading-none mb-1 ${hasCursorCard ? "text-gray-400" : "text-gray-500"}`}>残り時間</span>
+                            <span className={`text-[10px] font-black uppercase tracking-widest leading-none mb-1 ${hasCursorCard ? "text-gray-400" : "text-gray-500"}`}>{t("picker.timeLeft")}</span>
                             <span className={`text-3xl font-mono font-black italic tracking-tighter leading-none ${timeLeft !== null && timeLeft <= 10 ? 'text-red-500' :
                                 timeLeft !== null && timeLeft <= 30 ? 'text-amber-500' :
                                     'text-cyan-400'
@@ -347,14 +353,14 @@ export function SongSearchModalView({
                 <div className={`bg-[#151516] border-b border-white/5 p-4 sm:px-6 ${hasCursorCard ? "shrink-0 space-y-2 sm:py-2.5" : "space-y-4 sm:py-4"}`}>
                     {hasCursorCard ? <>
                         <div className="flex flex-wrap items-center justify-between gap-1">
-                            <span className="text-[10px] font-extrabold tracking-wider text-gray-400">手動検索・絞り込み</span>
-                            {highlightManualSearch ? <span className="rounded-full border border-cyan-400/35 bg-cyan-500/15 px-2 text-[10px] font-extrabold text-cyan-200">マウス操作でそのまま選曲できます</span> : null}
+                            <span className="text-[10px] font-extrabold tracking-wider text-gray-400">{t("picker.manualSearch")}</span>
+                            {highlightManualSearch ? <span className="rounded-full border border-cyan-400/35 bg-cyan-500/15 px-2 text-[10px] font-extrabold text-cyan-200">{t("picker.useMouse")}</span> : null}
                         </div>
                         {searchInput}
                     </> : null}
                     <div className={`grid gap-2 sm:items-end ${hasCursorCard ? "grid-cols-[minmax(0,1fr)_minmax(0,2fr)] sm:grid-cols-[minmax(0,12rem)_minmax(0,1fr)]" : "grid-cols-1 gap-4 sm:grid-cols-[minmax(0,13rem)_minmax(0,1fr)]"}`}>
                         <div>
-                            <span className={`text-[10px] font-black uppercase tracking-widest mb-1.5 block ${hasCursorCard ? "text-gray-400" : "text-gray-500"}`}>Version</span>
+                            <span className={`text-[10px] font-black uppercase tracking-widest mb-1.5 block ${hasCursorCard ? "text-gray-400" : "text-gray-500"}`}>{t("picker.version")}</span>
                             <div ref={versionMenuRef} className="relative">
                                 <button
                                     type="button"
@@ -364,7 +370,7 @@ export function SongSearchModalView({
                                         : 'border-white/10 bg-black/60 hover:bg-black/70'
                                         }`}
                                 >
-                                    <span className="truncate text-white">{selectedVersion || 'すべて'}</span>
+                                    <span className="truncate text-white">{selectedVersion || t("picker.all")}</span>
                                     <ChevronDown
                                         size={14}
                                         className={`text-cyan-400 transition-transform ${isVersionMenuOpen ? 'rotate-180' : ''}`}
@@ -374,7 +380,7 @@ export function SongSearchModalView({
                                     <div className="absolute left-0 right-0 top-[calc(100%+0.5rem)] z-20 rounded-xl border border-white/10 bg-[#0f0f10]/95 p-1 shadow-[0_14px_30px_rgba(0,0,0,0.45)] backdrop-blur-xs">
                                         <div className="max-h-44 overflow-y-auto custom-scrollbar pr-1">
                                             {['', ...VERSIONS].map((version) => {
-                                                const label = version || 'すべて';
+                                                const label = version || t("picker.all");
                                                 const selected = (selectedVersion ?? '') === version;
                                                 return (
                                                     <button
@@ -400,7 +406,7 @@ export function SongSearchModalView({
                         </div>
 
                         <div>
-                            <span className={`text-[10px] font-black uppercase tracking-widest mb-1.5 block ${hasCursorCard ? "text-gray-400" : "text-gray-500"}`}>Difficulty</span>
+                            <span className={`text-[10px] font-black uppercase tracking-widest mb-1.5 block ${hasCursorCard ? "text-gray-400" : "text-gray-500"}`}>{t("source.difficulty")}</span>
                             <div className={`flex ${hasCursorCard ? "gap-1" : "gap-2"}`}>
                                 {DIFFICULTY_PRESENTATIONS.map(diff => (
                                     <button
@@ -419,7 +425,7 @@ export function SongSearchModalView({
                     </div>
 
                     <div>
-                        <span className={`text-[10px] font-black uppercase tracking-widest mb-1.5 block ${hasCursorCard ? "text-gray-400" : "text-gray-500"}`}>Level</span>
+                        <span className={`text-[10px] font-black uppercase tracking-widest mb-1.5 block ${hasCursorCard ? "text-gray-400" : "text-gray-500"}`}>{t("picker.level")}</span>
                         <div className={`grid ${hasCursorCard ? "grid-cols-12 gap-1 sm:gap-1.5" : "grid-cols-6 gap-2"}`}>
                             {LEVELS.map(level => (
                                 <button
@@ -463,7 +469,7 @@ export function SongSearchModalView({
                                                     {difficultyPresentation?.shortLabel ?? song.difficulty}
                                                 </span>
                                                 <span className="text-[10px] font-black text-cyan-500 tracking-widest uppercase">{song.genre ?? '-'}</span>
-                                                {song.disabled ? <span className="text-[10px] font-bold text-red-200">既出曲</span> : null}
+                                                {song.disabled ? <span className="text-[10px] font-bold text-red-200">{t("cursor.alreadyPicked")}</span> : null}
                                             </div>
                                             <h3 className="text-lg font-black italic tracking-tighter truncate leading-tight text-white group-hover:text-cyan-400 transition-colors">
                                                 {song.title}
@@ -482,20 +488,20 @@ export function SongSearchModalView({
                             })}
                             {hasMore || isLoadingMore ? (
                                 <div ref={loadMoreRef} className="flex items-center justify-center py-4 text-[10px] font-black uppercase tracking-[0.2em] text-gray-500">
-                                    {isLoadingMore ? '読み込み中...' : 'スクロールしてさらに読み込む'}
+                                    {isLoadingMore ? t("picker.loading") : t("picker.scrollForMore")}
                                 </div>
                             ) : null}
                         </>
                     ) : retryButton ? (
                         <div role="alert" className="flex min-h-full flex-col items-center justify-center gap-4 py-8 text-center text-sm text-amber-100">
                             <TriangleAlert size={40} aria-hidden="true" className="shrink-0 text-amber-300" />
-                            <p>選曲候補を読み込めませんでした。</p>
+                            <p>{t("picker.noChoices")}</p>
                             {retryButton}
                         </div>
                     ) : statusContent ? null : (
                         <div className="flex-1 flex flex-col items-center justify-center text-gray-600 gap-4 py-12">
                             <Search size={48} />
-                            <p className="font-black italic tracking-widest uppercase">一致する曲が見つかりません</p>
+                            <p className="font-black italic tracking-widest uppercase">{t("picker.noMatches")}</p>
                         </div>
                     )}
                 </div>
@@ -503,15 +509,21 @@ export function SongSearchModalView({
                 {displayedSongs.length > 0 && retryButton ? (
                     <div className="mx-4 my-2 flex shrink-0 flex-wrap items-center gap-2 rounded-lg border border-amber-400/25 bg-amber-400/10 p-3 text-sm text-amber-100" role="alert">
                         <TriangleAlert size={16} aria-hidden="true" className="shrink-0 text-amber-300" />
-                        <p>選曲候補の続きを読み込めませんでした。</p>
+                        <p>{t("picker.moreFailed")}</p>
                         {retryButton}
                     </div>
                 ) : null}
 
                 <footer className="p-4 bg-black/40 border-t border-white/5 flex shrink-0 flex-wrap justify-between items-center gap-x-3 gap-y-1 text-[10px] font-bold text-gray-400 uppercase tracking-[0.2em]">
                     <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                        <span className="whitespace-nowrap text-xs tracking-normal"><span className="text-cyan-400">{totalSongs}{matchedSongCount === undefined ? null : ` / ${matchedSongCount}`}</span>件を表示中</span>
-                        {hasMore ? <span className="text-amber-400">スクロールで追加読込</span> : null}
+                        <span className="whitespace-nowrap text-xs tracking-normal">
+                            <Trans
+                                i18nKey="picker.showing"
+                                values={{ shown: matchedSongCount === undefined ? String(totalSongs) : `${totalSongs} / ${matchedSongCount}` }}
+                                components={{ count: <span className="text-cyan-400" /> }}
+                            />
+                        </span>
+                        {hasMore ? <span className="text-amber-400">{t("picker.moreHint")}</span> : null}
                     </div>
                     <span>{footerLabel}</span>
                 </footer>

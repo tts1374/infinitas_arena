@@ -1,3 +1,4 @@
+import { translate } from "../../i18n";
 import type { GamepadInput } from "../gamepad/gamepad-bridge";
 import type { GamepadDirection } from "../gamepad/gamepad-settings-model";
 import type { DakenCursorCardState } from "./daken-cursor-pick";
@@ -55,31 +56,31 @@ export interface RoomPadGuideCopy {
 
 export function getChatPadGuide({ zone, action, hasDraft }: ChatPadGuideState, phase: RoomPadPhase): RoomPadGuideCopy {
   const shared = {
-    phase: phase === "submitted" ? "提出済み待機" : "クイックチャット",
-    cancel: hasDraft ? "1つ戻す" : "チャットを閉じる",
-    refresh: hasDraft ? "送信" : undefined,
+    phase: phase === "submitted" ? translate("pad.submittedWaiting") : translate("pad.quickChat"),
+    cancel: hasDraft ? translate("chat.undo") : translate("pad.closeChat"),
+    refresh: hasDraft ? translate("settings.send") : undefined,
   };
   switch (zone) {
-    case "categories": return { ...shared, moveKey: "↑ ↓", move: "行切替", confirm: "コメント欄へ", confirmKeySuffix: "・→" };
-    case "phrases": return { ...shared, move: "移動", confirm: "追加" };
-    case "actions": return { ...shared, moveKey: "← →", move: "切替", confirm: action === "send" ? "送信" : "1つ戻す", hint: "↓ コメント欄へ" };
+    case "categories": return { ...shared, moveKey: "↑ ↓", move: translate("pad.switchRow"), confirm: translate("pad.toComment"), confirmKeySuffix: "・→" };
+    case "phrases": return { ...shared, move: translate("pad.move"), confirm: translate("pad.add") };
+    case "actions": return { ...shared, moveKey: "← →", move: translate("pad.switch"), confirm: action === "send" ? translate("settings.send") : translate("chat.undo"), hint: translate("pad.downToComment") };
   }
 }
 
 export function getPickerPadGuide(card: DakenCursorCardState, selected: number): RoomPadGuideCopy {
   switch (card.kind) {
-    case "READY_TO_PICK": return { phase: "選曲中", confirm: "認識曲を仮セット", refresh: "再取得" };
+    case "READY_TO_PICK": return { phase: translate("pad.picking"), confirm: translate("pad.pinDetected"), refresh: translate("pad.refresh") };
     case "CONFIRM_PENDING": return card.submitting
-      ? { phase: "選曲・提出中" }
-      : { phase: "選曲・仮セット中", confirm: "この曲で確定", cancel: "仮セット解除" };
+      ? { phase: translate("pad.sendingPick") }
+      : { phase: translate("pad.pickPinned"), confirm: translate("cursor.confirmSong"), cancel: translate("pad.clearPinned") };
     case "UNMATCHED_MASTER": return {
-      phase: "選曲・候補選択",
-      ...(card.candidates.length > 0 ? { confirm: "候補を仮セット" } : { hint: "下の一覧から手動選曲" }),
-      ...(card.candidates.length > 1 ? { move: `候補を移動 (${selected + 1}/${card.candidates.length})` } : {}),
-      refresh: "再取得",
+      phase: translate("pad.pickCandidate"),
+      ...(card.candidates.length > 0 ? { confirm: translate("pad.pinCandidate") } : { hint: translate("pad.pickManually") }),
+      ...(card.candidates.length > 1 ? { move: translate("pad.moveCandidate", { current: selected + 1, total: card.candidates.length }) } : {}),
+      refresh: translate("pad.refresh"),
     };
-    case "RULE_VIOLATION": return { phase: "選曲・対象外", hint: "別の曲へカーソル移動", refresh: "再取得" };
-    case "COUNTER_OFFLINE": return { phase: "選曲・未接続", hint: "または下の一覧から手動選曲", refresh: "状態を再取得" };
-    case "NO_SELECTION": return { phase: "選曲中", hint: "曲にカーソルを合わせてください", refresh: "再取得" };
+    case "RULE_VIOLATION": return { phase: translate("pad.pickIneligible"), hint: translate("pad.moveOtherSong"), refresh: translate("pad.refresh") };
+    case "COUNTER_OFFLINE": return { phase: translate("pad.pickOffline"), hint: translate("pad.orPickManually"), refresh: translate("pad.refreshStatus") };
+    case "NO_SELECTION": return { phase: translate("pad.picking"), hint: translate("pad.moveToSong"), refresh: translate("pad.refresh") };
   }
 }

@@ -84,6 +84,8 @@ struct Player {
 pub struct OverlaySnapshot {
     version: u8,
     updated_at: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    locale: Option<OverlayLocale>,
     active: bool,
     room_mode: RoomMode,
     rule: Rule,
@@ -94,6 +96,14 @@ pub struct OverlaySnapshot {
     players: Vec<Player>,
 }
 
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+enum OverlayLocale {
+    Ja,
+    En,
+    Ko,
+}
+
 impl OverlaySnapshot {
     pub fn idle() -> Self {
         Self {
@@ -102,6 +112,7 @@ impl OverlaySnapshot {
                 .duration_since(UNIX_EPOCH)
                 .unwrap_or_default()
                 .as_millis() as u64,
+            locale: None,
             active: false,
             room_mode: RoomMode::Arena,
             rule: Rule::ExScore,
@@ -131,6 +142,7 @@ impl OverlaySnapshot {
         } else {
             Ok(Self {
                 updated_at: self.updated_at,
+                locale: self.locale,
                 ..Self::idle()
             })
         }

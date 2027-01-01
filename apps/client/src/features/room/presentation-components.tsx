@@ -1,3 +1,4 @@
+import { useText } from "../../i18n";
 import { Music } from "lucide-react";
 import type { ReactNode } from "react";
 import SongSearchModal from "../../components/SongSearchModal";
@@ -18,6 +19,7 @@ type RoomSearchModalGateProps = {
 export function RoomPickDecisionCutIn({
   song,
 }: RoomPickDecisionCutInProps): ReactNode {
+  const t = useText();
   if (song === null) {
     return null;
   }
@@ -28,7 +30,7 @@ export function RoomPickDecisionCutIn({
       <div className="w-full bg-black/90 border-y-4 border-cyan-500 h-64 relative flex items-center justify-center overflow-hidden animate-[in-out_3s_ease-in-out]">
         <div className="absolute inset-0 flex items-center justify-center opacity-10">
           <span className="text-[200px] font-black italic tracking-tighter text-cyan-500">
-            DECISION
+            {t("room.decision")}
           </span>
         </div>
         <div className="relative flex items-center gap-8 px-12 w-full max-w-5xl">
@@ -37,7 +39,7 @@ export function RoomPickDecisionCutIn({
           </div>
           <div className="flex-1 min-w-0">
             <p className="text-cyan-500 font-black italic tracking-[0.5em] text-lg mb-1 animate-bounce">
-              TRACK DECIDED
+              {t("room.trackDecided")}
             </p>
             <h2 className="text-xl/tight lg:text-2xl font-black italic tracking-tighter text-white drop-shadow-lg line-clamp-2 wrap-break-word whitespace-normal">
               {song.title}

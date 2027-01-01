@@ -415,7 +415,7 @@ test("OBS stays accessible through live, selection and results while standings f
     assert.match(markup, /<header[^>]*>[^]*aria-label="OBS の設定を開く"[^]*<\/header>/);
     assert.doesNotMatch(markup, /PICKING|MISSCOUNT|HOST_EVENT/);
     if (id === "event-board-selecting") {
-      assert.match(markup, /SELECTING.*総合順位/);
+      assert.match(markup, /次の選曲.*総合順位/);
       assert.match(markup, /この譜面を確定/);
       assert.equal((markup.match(/class="board-event-pt-row"/g) ?? []).length, 20);
       assert.doesNotMatch(markup, /board-wide-bar/);

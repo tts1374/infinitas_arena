@@ -1,3 +1,4 @@
+import { currentLocale, translate, useText } from "../i18n";
 import { useEffect, useState } from "react";
 import { MATCH_HISTORY_WINDOW_VISUAL_FIXTURE } from "../dev/visual-scenarios";
 import {
@@ -14,12 +15,12 @@ function formatCompletedAt(value: string): string {
   const date = new Date(value);
   return Number.isNaN(date.getTime())
     ? value
-    : date.toLocaleTimeString("ja-JP", { hour: "2-digit", minute: "2-digit" });
+    : date.toLocaleTimeString(currentLocale(), { hour: "2-digit", minute: "2-digit" });
 }
 
 function renderSummary(match: MatchHistoryEntry): string {
   if (match.mode === "ARENA" && "arena_rank" in match.summary) {
-    return `${match.summary.arena_rank}位 / ${match.summary.arena_points} pt`;
+    return translate("history.rankAndPoints", { rank: match.summary.arena_rank, points: match.summary.arena_points });
   }
   if (match.mode === "BPL" && "bpl_result" in match.summary) {
     return `${match.summary.bpl_result} ${match.summary.bpl_my_score} - ${match.summary.bpl_opp_score}`;
@@ -70,7 +71,7 @@ function MatchHistorySummary({ history }: { history: MatchHistoryDocument }) {
     const ranks = active.summary.rankCounts;
     return (
       <p className="match-history-summary">
-        ARENA <strong>1位 {ranks[1]} / 2位 {ranks[2]} / 3位 {ranks[3]} / 4位 {ranks[4]}</strong>
+        ARENA <strong>{translate("history.arenaRanks", { first: ranks[1], second: ranks[2], third: ranks[3], fourth: ranks[4] })}</strong>
         <span>{active.summary.pointsTotal} pt</span>
       </p>
     );
@@ -90,6 +91,7 @@ function readInitialHistory(): MatchHistoryDocument {
 }
 
 export function MatchHistoryWindow() {
+  const t = useText();
   const [history, setHistory] = useState(readInitialHistory);
   const activeHistory = selectActiveMatchHistory(history);
 
@@ -113,13 +115,13 @@ export function MatchHistoryWindow() {
       <header className="match-history-title">
         <div>
           <p>INFINITAS ARENA</p>
-          <h1>Match History</h1>
+          <h1>{t("history.title")}</h1>
         </div>
-        <span>今回の起動のみ</span>
+        <span>{t("history.thisSession")}</span>
       </header>
       <MatchHistorySummary history={history} />
       {activeHistory.matches.length === 0 ? (
-        <p className="match-history-empty">今回の起動での試合履歴はまだありません。</p>
+        <p className="match-history-empty">{t("history.noSessionMatches")}</p>
       ) : (
         <section className="match-history-list">
           {activeHistory.matches.map((match) => <MatchCard key={match.match_id} match={match} />)}

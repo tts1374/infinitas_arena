@@ -1,3 +1,4 @@
+import { useText, type MessageKey } from "../i18n";
 import { LOBBY_POLL_INTERVAL_MS, PING_INTERVAL_SECONDS, type EventRoomSettings } from "@infinitas/shared";
 import { startTransition, useEffect, useRef, useState } from "react";
 import { startOverlayPublisher } from "../features/overlay/overlay-publisher";
@@ -67,7 +68,9 @@ function pickRoomRefFromDeepLinkUrls(urls: string[]): string | null {
 }
 
 export function App() {
+  const t = useText();
   const savedSettings = useSettingsStore((state) => state.saved);
+  const { apiBaseUrl, dakenCounterV3Port } = savedSettings;
   const roomSnapshot = useRoomStore((state) => state.snapshot);
   const roomConnectionStatus = useRoomStore((state) => state.connectionStatus);
   const connectionPlayerId = useRoomStore((state) => state.connectionPlayerId);
@@ -96,7 +99,7 @@ export function App() {
   const pendingDeepLinkRoomIdRef = useRef<string | null>(null);
   const [pendingDeepLinkRoomId, setPendingDeepLinkRoomId] = useState<string | null>(null);
   const [pendingRecoveryJoin, setPendingRecoveryJoin] = useState<{ roomId: string; joinCode: string } | null>(null);
-  const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [toastMessage, setToastMessage] = useState<MessageKey | null>(null);
   const [isOpeningMatchHistory, setIsOpeningMatchHistory] = useState(false);
   const [hostEventsAvailable, setHostEventsAvailable] = useState(false);
   const [hostEventCreationAvailable, setHostEventCreationAvailable] = useState(false);
@@ -177,8 +180,8 @@ export function App() {
       setJoiningEvent(false);
       setEventJoinError({
         message: eventConnectionStatus === "ERROR" || eventConnectionStatus === "DISCONNECTED"
-          ? "開催に接続できませんでした。通信状況を確認して、もう一度お試しください。"
-          : "開催に参加できませんでした。開催IDと参加コードを確認し、参加できるかHostに確認してください。",
+          ? t("app.eventConnectFailed")
+          : t("app.eventJoinFailed"),
         detail: eventRoomError,
       });
       eventRoomStore.disconnect();
@@ -245,7 +248,7 @@ export function App() {
     }
     handledAutoMatchCloseRef.current = closeKey;
 
-    setToastMessage("部屋が解散しました。ロビーへ戻ります。");
+    setToastMessage("app.roomDisbanded");
     roomStore.leaveRoom();
     startTransition(() => {
       setActiveView("lobby");
@@ -309,7 +312,7 @@ export function App() {
           setActiveView("event-room");
         });
       } else if (mockScenario !== null) {
-        settingsStore.replaceAll(mockScenario.settings, {
+        settingsStore.replaceAll({ ...mockScenario.settings, locale: settingsStore.getState().saved.locale ?? "auto" }, {
           persist: false,
           statusMessage: `Loaded visual scenario: ${mockScenario.label}.`,
         });
@@ -381,8 +384,8 @@ export function App() {
       return;
     }
 
-    void sourceStore.start(savedSettings);
-  }, [mockScenarioRequested, savedSettings]);
+    void sourceStore.start({ apiBaseUrl, dakenCounterV3Port });
+  }, [mockScenarioRequested, apiBaseUrl, dakenCounterV3Port]);
 
   useEffect(() => {
     if (mockScenarioRequested) {
@@ -524,12 +527,12 @@ export function App() {
   function joinHostEvent(): void {
     if (joiningEvent) return;
     if (creatingEventRef.current) {
-      setEventJoinError({ message: "待機室を作成中です。完了後に参加してください。" });
+      setEventJoinError({ message: t("app.eventBeingCreated") });
       return;
     }
     setEventJoinError(null);
     if (connectToHostEvent(eventJoinDraft)) setJoiningEvent(true);
-    else setEventJoinError({ message: "通常対戦または別の開催に接続中です。退出してから参加してください。" });
+    else setEventJoinError({ message: t("app.alreadyInRoom") });
   }
 
   function returnFromEventJoin(): void {
@@ -548,10 +551,10 @@ export function App() {
     try {
       const response = await createEventRoom(savedSettings.apiBaseUrl, { host_player_id: savedSettings.playerId, host_display_name: savedSettings.displayName, settings: eventCreateDraft });
       if (connectToHostEvent({ roomId: response.room_id, joinCode: response.join_code })) navigate("event-room");
-      else setEventCreateError({ message: "作成した待機室に接続できませんでした。通常対戦や別の開催への接続状況を確認してください。" });
+      else setEventCreateError({ message: t("app.createdButNotJoined") });
     } catch (error) {
       setEventCreateError({
-        message: "待機室を作成できませんでした。設定と通信状況を確認して、もう一度お試しください。",
+        message: t("app.eventCreateFailed"),
         ...(error instanceof Error && error.message ? { detail: error.message } : {}),
       });
     } finally {
@@ -631,7 +634,7 @@ export function App() {
     try {
       await showMatchHistoryWindow();
     } catch {
-      setToastMessage("試合履歴ウィンドウを開けませんでした。");
+      setToastMessage("app.historyOpenFailed");
     } finally {
       setIsOpeningMatchHistory(false);
     }
@@ -762,7 +765,7 @@ export function App() {
       {toastMessage ? (
         <div className="pointer-events-none fixed bottom-6 left-1/2 z-[2900] w-full max-w-[min(560px,calc(100%-2rem))] -translate-x-1/2 px-4">
           <div className="rounded-2xl border border-cyan-500/30 bg-[#0f1820]/95 px-5 py-3 text-sm font-bold text-cyan-100 shadow-[0_18px_44px_rgba(0,0,0,0.45)] backdrop-blur-sm">
-            {toastMessage}
+            {t(toastMessage)}
           </div>
         </div>
       ) : null}

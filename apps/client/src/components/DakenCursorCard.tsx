@@ -1,3 +1,4 @@
+import { translate, useText } from "../i18n";
 import React from "react";
 import { Check, LockKeyhole, MousePointer2, RefreshCw, TriangleAlert, Undo2, Unplug } from "lucide-react";
 import type { PlayStyle } from "@infinitas/shared";
@@ -22,12 +23,12 @@ export interface DakenCursorCardProps {
 }
 
 const themes = {
-  READY_TO_PICK: ["ready", "選曲可能"],
-  CONFIRM_PENDING: ["confirm", "仮セット中・曲固定"],
-  NO_SELECTION: ["waiting", "カーソル待機中"],
-  RULE_VIOLATION: ["violation", "この曲は選べません"],
-  UNMATCHED_MASTER: ["unmatched", "候補から選択"],
-  COUNTER_OFFLINE: ["offline", "打鍵カウンタv3 未接続"],
+  READY_TO_PICK: ["ready", "cursor.canPick"],
+  CONFIRM_PENDING: ["confirm", "cursor.pinned"],
+  NO_SELECTION: ["waiting", "cursor.waiting"],
+  RULE_VIOLATION: ["violation", "cursor.ineligible"],
+  UNMATCHED_MASTER: ["unmatched", "cursor.chooseCandidate"],
+  COUNTER_OFFLINE: ["offline", "cursor.trackerOffline"],
 } as const satisfies Record<DakenCursorCardState["kind"], readonly [string, string]>;
 
 function ChartTags({ style, difficulty, level }: { style?: PlayStyle; difficulty: string; level?: number }) {
@@ -41,12 +42,12 @@ function ChartTags({ style, difficulty, level }: { style?: PlayStyle; difficulty
 
 function getViolationCopy(card: Extract<DakenCursorCardState, { kind: "RULE_VIOLATION" }>, rules: DakenCursorRules, firstPickAlreadyChosen: boolean) {
   switch (card.violation) {
-    case "STYLE": return [`SP/DP 不一致（${rules.playStyle} ルーム）`, `${rules.playStyle} 譜面へ切り替えるか、下の一覧から選んでください`];
-    case "LEVEL": return [`Lv${card.chart.level} 対象外（${LEVEL_FILTER_LABELS[rules.levelFilter]} 限定）`, "条件に合う別の曲へカーソルを移動してください"];
-    case "UNLOCK": return ["所持・解禁条件の対象外", "共通でプレーできる曲を下の一覧から選べます"];
+    case "STYLE": return [translate("cursor.styleMismatch", { style: rules.playStyle }), translate("cursor.changeStyle", { style: rules.playStyle })];
+    case "LEVEL": return [translate("cursor.levelMismatch", { level: card.chart.level, filter: LEVEL_FILTER_LABELS[rules.levelFilter] }), translate("cursor.chooseMatching")];
+    case "UNLOCK": return [translate("cursor.unlockMismatch"), translate("cursor.chooseCommon")];
     case "DUPLICATE": return firstPickAlreadyChosen
-      ? ["既出曲（1曲目で選択済み）", "1曲目と同じ曲は選べません。2曲目の曲へカーソルを移動してください"]
-      : ["既出曲", "別の曲へカーソルを移動するか、下の一覧から選んでください"];
+      ? [translate("cursor.alreadyFirst"), translate("cursor.pickDifferentSecond")]
+      : [translate("cursor.alreadyPicked"), translate("cursor.chooseOtherSong")];
   }
 }
 
@@ -54,9 +55,11 @@ export function DakenCursorCard({
   card, rules, selectedCandidate, gamepadBindings: assignedBindings, refreshing = false, refreshFailed = false,
   submitFailed = false, canSubmit = true, firstPickAlreadyChosen = false, onDecide, onCancel, onRefresh,
 }: DakenCursorCardProps) {
+  const t = useText();
   const pad = useRoomPad();
   const gamepadBindings = pad?.pickerFocused === false ? undefined : assignedBindings;
-  const [theme, defaultStatus] = themes[card.kind];
+  const [theme, statusKey] = themes[card.kind];
+  const defaultStatus = t(statusKey);
   const confirm = card.kind === "CONFIRM_PENDING";
   const offline = card.kind === "COUNTER_OFFLINE";
   const waiting = card.kind === "NO_SELECTION";
@@ -68,25 +71,25 @@ export function DakenCursorCard({
     ? <kbd className="daken-keycap">{gamepadBindings[action].label.replace(/ ボタン$/, "")}</kbd>
     : null;
   const status = unresolved
-    ? (card.candidates.length > 0 ? `${defaultStatus}（${card.candidates.length}件）` : "曲を特定できません")
-    : waiting && card.lookup === "loading" ? "照合中" : defaultStatus;
+    ? (card.candidates.length > 0 ? t("cursor.candidateCount", { status: defaultStatus, count: card.candidates.length }) : t("cursor.songNotIdentified"))
+    : waiting && card.lookup === "loading" ? t("cursor.matching") : defaultStatus;
 
   return (
-    <section className={`daken-cursor-card daken-cursor-${theme} ${padFocusClass(cardFocused)}`} aria-label="INFINITAS 選曲カーソル連動">
+    <section className={`daken-cursor-card daken-cursor-${theme} ${padFocusClass(cardFocused)}`} aria-label={t("cursor.title")}>
       {cardFocused && <PadBadge />}
       <div className="daken-cursor-top">
         <div className="daken-cursor-top-label">
-          <span className="daken-cursor-source"><i aria-hidden="true" />INFINITAS 選曲カーソル連動</span>
+          <span className="daken-cursor-source"><i aria-hidden="true" />{t("cursor.title")}</span>
           <span className="daken-cursor-status" role="status">
             {confirm ? <LockKeyhole size={11} /> : violation ? <TriangleAlert size={11} /> : null}
             {status}
           </span>
         </div>
-        {confirm ? <span className="daken-cursor-lock"><LockKeyhole size={12} />追従を一時停止中</span> : (
+        {confirm ? <span className="daken-cursor-lock"><LockKeyhole size={12} />{t("cursor.followPaused")}</span> : (
           <button type="button" className={`daken-cursor-button ${offline || waiting ? "daken-refresh-emphasis" : ""}`}
             onClick={onRefresh} disabled={refreshing}>
             <RefreshCw size={13} aria-hidden="true" className={refreshing ? "animate-spin" : undefined} />
-            {refreshing ? "取得中…" : "再取得"}{keycap("refresh")}
+            {refreshing ? t("cursor.refreshing") : t("pad.refresh")}{keycap("refresh")}
           </button>
         )}
       </div>
@@ -100,39 +103,39 @@ export function DakenCursorCard({
             </div>
             <p className="daken-chart-title">{card.chart.title}</p>
             <span className={confirm ? "daken-cursor-fixed" : "daken-chart-artist"}>
-              {confirm ? "カーソルを動かしても、この曲のまま固定されます" : card.chart.artist}
+              {confirm ? t("cursor.pinnedHint") : card.chart.artist}
             </span>
           </div>
           <div className="daken-cursor-actions">
             {confirm ? <>
               <button type="button" className="daken-cursor-button" onClick={onCancel} disabled={card.submitting}>
-                <Undo2 size={14} />戻る{keycap("cancel")}
+                <Undo2 size={14} />{t("common.back")}{keycap("cancel")}
               </button>
               <button type="button" className="daken-cursor-button daken-cta" onClick={() => onDecide()}
                 disabled={!canSubmit || card.submitting}>
-                <Check size={14} />{card.submitting ? "確定を確認中…" : "この曲で確定"}{keycap("confirm")}
+                <Check size={14} />{card.submitting ? t("cursor.confirming") : t("cursor.confirmSong")}{keycap("confirm")}
               </button>
             </> : violation ? (
-              <button type="button" className="daken-cursor-button daken-violation-label" disabled>決定できません</button>
+              <button type="button" className="daken-cursor-button daken-violation-label" disabled>{t("cursor.cannotConfirm")}</button>
             ) : (
               <button type="button" className="daken-cursor-button daken-cta" onClick={() => onDecide()} disabled={!canSubmit}>
-                この曲を仮セット{keycap("confirm")}
+                {t("cursor.pinSong")}{keycap("confirm")}
               </button>
             )}
           </div>
         </div>
         <p className="daken-cursor-hint">
           {violationCopy?.[1] ?? (confirm
-            ? <><strong>{gamepadBindings ? "決定（2回目）" : "この曲で確定"}</strong>で確定 ／ <strong>戻る</strong>でカーソル追従を再開</>
-            : gamepadBindings ? <><strong>決定（1回目）</strong>で仮セット → <strong>2回目</strong>で確定します</>
-              : <>まず曲を仮セットし、次の操作で確定します</>)}
+            ? t("cursor.confirmHint", { confirm: t(gamepadBindings ? "cursor.secondConfirm" : "cursor.confirmSong"), back: t("common.back") })
+            : gamepadBindings ? t("cursor.padPinHint")
+              : <>{t("cursor.pinThenConfirm")}</>)}
         </p>
       </> : unresolved ? <>
         <div className="daken-read-row">
-          <span className="daken-read-title">読み取り <strong>「{card.observation.title}」</strong>
+          <span className="daken-read-title">{t("cursor.detectedTitle")} <strong>「{card.observation.title}」</strong>
             <ChartTags style={card.observation.playStyle} difficulty={card.observation.difficulty} />
           </span>
-          {card.candidates.length > 0 ? <span>完全一致しなかったため近い候補を表示中</span> : null}
+          {card.candidates.length > 0 ? <span>{t("cursor.approximateMatches")}</span> : null}
         </div>
         {card.candidates.length > 0 ? (
           <div className="daken-candidate-list">
@@ -148,7 +151,7 @@ export function DakenCursorCard({
                   <span className="daken-chart-artist">{chart.artist}</span>
                 </span>
                 <span className="daken-candidate-action">
-                  {gamepadBindings && index === selectedCandidate ? "決定で仮セット" : "選択"}
+                  {gamepadBindings && index === selectedCandidate ? t("cursor.confirmToPin") : t("pad.select")}
                 </span>
                 {pad?.pickerFocused && index === selectedCandidate && <PadBadge />}
               </button>
@@ -156,25 +159,25 @@ export function DakenCursorCard({
           </div>
         ) : null}
         <p className="daken-cursor-hint">
-          {card.candidates.length === 0 ? "下の検索・一覧から曲を選んでください"
-            : gamepadBindings ? <>上下キーで候補を選び <strong>決定</strong>で仮セット ／ クリックでも選択できます</>
-              : "候補をクリックして仮セットできます"}
+          {card.candidates.length === 0 ? t("cursor.pickFromList")
+            : gamepadBindings ? t("cursor.padCandidateHint")
+              : t("cursor.clickToPin")}
         </p>
       </> : (
         <div className="daken-cursor-notice">
           <span className="daken-cursor-notice-icon" aria-hidden="true">{offline ? <Unplug size={17} /> : <MousePointer2 size={17} />}</span>
           <div>
-            <strong>{offline ? "打鍵カウンタv3 に接続できていません"
-              : card.lookup === "failed" ? "曲を照合できませんでした"
-                : card.lookup === "loading" ? "読み取った曲を確認しています"
-                  : "INFINITAS の選曲画面で曲にカーソルを合わせてください"}</strong>
-            <p>{offline ? "打鍵カウンタv3 を起動して右上の「再取得」を押すか、下の検索・一覧からマウスで選曲してください。"
-              : "認識されない場合は「再取得」を押すか、下の検索・一覧から選曲してください。"}</p>
+            <strong>{offline ? t("cursor.connectFailed")
+              : card.lookup === "failed" ? t("cursor.lookupFailed")
+                : card.lookup === "loading" ? t("cursor.lookupInProgress")
+                  : t("cursor.moveInGame")}</strong>
+            <p>{offline ? t("cursor.startTrackerOrSearch")
+              : t("cursor.refreshOrSearch")}</p>
           </div>
         </div>
       )}
-      {refreshFailed && !confirm ? <p className="daken-cursor-hint" role="alert">再取得できませんでした。もう一度押すか、下の検索から選曲してください。</p> : null}
-      {submitFailed && confirm ? <p className="daken-cursor-hint" role="alert">選曲を送れませんでした。接続を確認してもう一度お試しください。</p> : null}
+      {refreshFailed && !confirm ? <p className="daken-cursor-hint" role="alert">{t("cursor.refreshFailed")}</p> : null}
+      {submitFailed && confirm ? <p className="daken-cursor-hint" role="alert">{t("cursor.submitFailed")}</p> : null}
     </section>
   );
 }

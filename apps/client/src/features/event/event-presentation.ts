@@ -1,3 +1,4 @@
+import { translate } from "../../i18n";
 import { HOST_EVENT_DISCONNECT_GRACE_SECONDS, type EventParticipantState, type EventRoomSnapshot, type EventRoundResult, type EventRoundResultEntry } from "@infinitas/shared";
 import { getDifficultyShortLabel } from "../room/presentation-shared";
 
@@ -12,15 +13,15 @@ export function eventMetricLabel(metric: "SCORE" | "MISSCOUNT"): string {
 export type EventChartSearchStatus = "IDLE" | "LOADING" | "READY";
 
 export function eventChartSearchMessage(status: EventChartSearchStatus, keyword: string, resultCount: number): string | null {
-  if (status === "LOADING") return "全員が遊べる譜面を確認しています…";
+  if (status === "LOADING") return translate("event.commonChartsLoading");
   if (status !== "READY" || resultCount > 0) return null;
   return keyword.trim().length > 0
-    ? "検索条件に一致する共通譜面はありません。"
-    : "参加者全員の所持・解禁条件を満たす譜面がありません。";
+    ? translate("event.noCommonChartSearch")
+    : translate("event.noCommonChart");
 }
 
 export function buildEventInviteText(eventName: string, roomId: string, joinCode: string): string {
-  return `${eventName}\n開催ID: ${roomId}\n参加コード: ${joinCode}`;
+  return translate("event.inviteText", { name: eventName, eventId: roomId, passcode: joinCode });
 }
 
 const eventErrorGuidance = new Map<string, string>([
@@ -75,12 +76,16 @@ export function describeEventRoomError(code: string | null | undefined, message:
 }
 
 export function eventRoundHeading(snapshot: EventRoomSnapshot, syncedRounds: EventRoundResult[]): string {
-  if (snapshot.phase === "RESULT" || snapshot.phase === "CLOSED") return `全${syncedRounds.length}曲`;
+  if (snapshot.phase === "RESULT" || snapshot.phase === "CLOSED") return translate("event.totalSongs", { count: syncedRounds.length });
+  return translate("event.songNumber", { song: eventRoundNumber(snapshot, syncedRounds) });
+}
+
+export function eventRoundNumber(snapshot: EventRoomSnapshot, syncedRounds: EventRoundResult[]): number {
   if (snapshot.phase === "PLAYING" && snapshot.round_phase === "RESULT" && snapshot.latest_result) {
     const resultIndex = syncedRounds.findIndex((round) => round.round_id === snapshot.latest_result?.round_id);
-    return `第${resultIndex >= 0 ? resultIndex + 1 : syncedRounds.length + 1}曲`;
+    if (resultIndex >= 0) return resultIndex + 1;
   }
-  return `第${syncedRounds.length + 1}曲`;
+  return syncedRounds.length + 1;
 }
 
 export interface EventRankingRow extends EventRoundResultEntry {
@@ -88,7 +93,7 @@ export interface EventRankingRow extends EventRoundResultEntry {
 }
 
 export function eventTypeLabel(snapshot: EventRoomSnapshot): string {
-  return snapshot.settings.event_type === "TOURNAMENT" ? "大会" : "合同プレー";
+  return snapshot.settings.event_type === "TOURNAMENT" ? translate("event.tournament") : translate("event.groupPlay");
 }
 
 export function participationSummary(snapshot: EventRoomSnapshot): { connected: number; target: number; pendingNext: number } {
@@ -100,12 +105,12 @@ export function participationSummary(snapshot: EventRoomSnapshot): { connected: 
 }
 
 export function participantStatusLabel(participant: EventParticipantState): string {
-  if (participant.round_status === "SUBMITTED") return "提出済み";
-  if (participant.round_status === "SKIPPED") return "スキップ";
-  if (participant.round_status === "ABSENT") return "欠場";
-  if (participant.pending_next) return "次曲から参加";
-  if (participant.connection_state === "LEFT" || participant.connection_state === "KICKED") return "対象外";
-  return participant.round_status === "PENDING" ? "未提出" : "参加中";
+  if (participant.round_status === "SUBMITTED") return translate("event.submitted");
+  if (participant.round_status === "SKIPPED") return translate("match.skipped");
+  if (participant.round_status === "ABSENT") return translate("event.absent");
+  if (participant.pending_next) return translate("eventRoom.nextSongLabel");
+  if (participant.connection_state === "LEFT" || participant.connection_state === "KICKED") return translate("event.notEligible");
+  return participant.round_status === "PENDING" ? translate("event.notSubmitted") : translate("eventRoom.participating");
 }
 
 export function clientRankingRows(entries: EventRoundResultEntry[], selfPlayerId: string): EventRankingRow[] {
@@ -128,9 +133,9 @@ export function clientRankingRows(entries: EventRoundResultEntry[], selfPlayerId
 }
 
 export function startRoundBlockReason(snapshot: EventRoomSnapshot): string | null {
-  if (snapshot.selected_chart === null) return "選曲を確定してください。";
-  if (!snapshot.host.connected) return "Hostの再接続を待っています。";
-  if (snapshot.current_eligible_player_ids.length === 0) return "この曲の参加対象者がいません。";
+  if (snapshot.selected_chart === null) return translate("event.confirmSongHelp");
+  if (!snapshot.host.connected) return translate("event.awaitHostReconnect");
+  if (snapshot.current_eligible_player_ids.length === 0) return translate("event.noEligible");
   return null;
 }
 
@@ -141,20 +146,20 @@ export function hostDisconnectSeconds(snapshot: EventRoomSnapshot, nowMs: number
 
 export function eventEndReasonLabel(reason: string | null): string {
   switch (reason) {
-    case "HOST_ENDED": return "Hostが開催を終了しました";
-    case "HOST_DISCONNECTED": return "Hostが再接続しなかったため終了しました";
-    case "ROOM_STATE_LOST": return "開催の状態を復元できなかったため終了しました";
-    default: return reason === null ? "終了理由は未記録です" : "終了理由を表示できません。元のデータは残っています。";
+    case "HOST_ENDED": return translate("event.hostEnded");
+    case "HOST_DISCONNECTED": return translate("event.hostDidNotReconnect");
+    case "ROOM_STATE_LOST": return translate("event.stateLost");
+    default: return reason === null ? translate("event.noEndReason") : translate("event.endReasonUnavailable");
   }
 }
 
 export function eventAbsenceReasonLabel(reason: string): string {
   switch (reason) {
-    case "DEADLINE": return "締切まで未提出";
-    case "NOT_PRESENT": return "開始時に不在";
-    case "SKIP": return "スキップ";
-    case "LEFT": return "退出";
-    case "KICKED": return "Kick済み";
-    default: return "欠場理由を読み取れません";
+    case "DEADLINE": return translate("event.missedDeadline");
+    case "NOT_PRESENT": return translate("event.notPresentAtStart");
+    case "SKIP": return translate("match.skipped");
+    case "LEFT": return translate("eventRoom.left");
+    case "KICKED": return translate("eventRoom.removed");
+    default: return translate("event.absenceReasonUnavailable");
   }
 }

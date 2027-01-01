@@ -1,3 +1,4 @@
+import { useText } from "../i18n";
 import type { CSSProperties } from "react";
 import type { RoomPlayerSnapshot } from "@infinitas/shared";
 import { buildLiveScoreStage } from "../features/room/live-score-stage";
@@ -44,6 +45,7 @@ export function RoomLiveScoreGraph({ stage, isBpl, onSkip }: {
   isBpl: boolean;
   onSkip: () => void;
 }) {
+  const t = useText();
   const { columns, isBp, ceiling, hasTheoreticalMaximum } = stage;
   const showVersus = isBpl && columns.length === 2;
   const self = columns.find((column) => column.isSelf);
@@ -60,7 +62,7 @@ export function RoomLiveScoreGraph({ stage, isBpl, onSkip }: {
 
   return (
     <section className={`room-live-score${showVersus ? " room-live-score--versus" : ""}`}
-      aria-label={`${metricLabel} ライブスコア`} style={{ "--live-lanes": columns.length } as CSSProperties}>
+      aria-label={t("liveScore.title", { metric: metricLabel })} style={{ "--live-lanes": columns.length } as CSSProperties}>
       {showVersus && (
         <div className="room-live-versus" aria-hidden="true">
           <div className="room-live-versus-side" data-color="blue">
@@ -87,11 +89,11 @@ export function RoomLiveScoreGraph({ stage, isBpl, onSkip }: {
             const showDelay = status === "live" && self?.state === "live" && Math.abs(delayMs) >= 1500;
             const allowSkip = isSelf && status !== "confirmed" && status !== "skipped" && status !== "timed-out";
             const hideBar = score === null && (status === "live" || status === "finished-pending" || status === "confirmed");
-            const badge = status === "confirmed" ? "✓ 確定"
-              : status === "finished-pending" || status === "waiting-for-result" ? "確定待ち"
-                : status === "waiting-for-start" ? "開始待ち"
-                  : status === "skipped" ? "スキップ" : status === "timed-out" ? "タイムアウト"
-                    : hideBar ? "プレー中" : null;
+            const badge = status === "confirmed" ? t("liveScore.confirmed")
+              : status === "finished-pending" || status === "waiting-for-result" ? t("liveScore.pending")
+                : status === "waiting-for-start" ? t("liveScore.waiting")
+                  : status === "skipped" ? t("match.skipped") : status === "timed-out" ? t("match.timedOut")
+                    : hideBar ? t("liveScore.playing") : null;
             return (
               <div className="room-live-lane" data-color={colors[index]} data-score-state={status}
                 data-player-id={id} key={id}
@@ -111,11 +113,11 @@ export function RoomLiveScoreGraph({ stage, isBpl, onSkip }: {
                 </div>
                 <div className="room-live-pedestal">
                   <div className="room-live-nameplate" title={name}>
-                    <span>{name}</span>{isSelf && <b>YOU</b>}
+                    <span>{name}</span>{isSelf && <b>{t("event.self")}</b>}
                   </div>
                   <div className="room-live-actions">
                     {allowSkip && <RoomSkipButton onSkip={onSkip} />}
-                    {showDelay && <span className="room-live-delay">約{Math.round(Math.abs(delayMs) / 1_000)}秒{delayMs > 0 ? "遅れ" : "先行"}</span>}
+                    {showDelay && <span className="room-live-delay">{t(delayMs > 0 ? "liveScore.behind" : "liveScore.ahead", { seconds: Math.round(Math.abs(delayMs) / 1_000) })}</span>}
                   </div>
                 </div>
               </div>

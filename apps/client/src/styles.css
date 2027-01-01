@@ -5,6 +5,7 @@
 @import "./features/room/room-gamepad.css";
 @import "./features/event/event-board.css";
 @import "./components/event-live-score.css";
+@import "./i18n/typography.css";
 
 @layer base {
   body {

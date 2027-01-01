@@ -1,5 +1,6 @@
 import { EVENT_LIVE_SCORE_EXPIRY_MS } from "@infinitas/shared";
 import { invoke } from "@tauri-apps/api/core";
+import { currentLocale, i18n } from "../../i18n";
 import { liveScoreDeadline } from "../../services/live-score-timeline";
 import { getActiveParticipationMode } from "../../services/participation-mode";
 import { isTauriRuntime } from "../../services/tauri-bridge";
@@ -70,7 +71,7 @@ export function startOverlayPublisher(): (() => void) | undefined {
         const now = performance.now();
         const room = mode === "HOST_EVENT" || (mode === null && eventState.snapshot)
           ? { kind: "event" as const, state: eventState } : { kind: "normal" as const, state: normalState };
-        const { updatedAt, ...content } = selectOverlaySnapshot(room, Date.now(), now);
+        const { updatedAt, ...content } = { ...selectOverlaySnapshot(room, Date.now(), now), locale: currentLocale() };
         if (room.kind === "event" && content.live.enabled) {
           const nextExpiry = Math.min(...[...eventState.liveScores.values()]
             .filter(({ entry }) => !entry.confirmed)
@@ -103,11 +104,13 @@ export function startOverlayPublisher(): (() => void) | undefined {
     schedule();
   };
   const stop = [settingsStore.subscribe(schedule), roomStore.subscribe(schedule), eventRoomStore.subscribe(schedule)];
+  i18n.on("languageChanged", schedule);
   schedule();
   return () => {
     stopped = true;
     clearTimeout(expiryTimer);
     retry = undefined;
     stop.forEach(unsubscribe => unsubscribe());
+    i18n.off("languageChanged", schedule);
   };
 }
