@@ -29,19 +29,21 @@ function useOverlayClipboard() {
 interface SettingsProps {
   enabled: boolean;
   layout: OverlayLayout;
+  lite: boolean;
   focus: boolean;
   onEnabled: (enabled: boolean) => void;
   onLayout: (layout: OverlayLayout) => void;
+  onLite: (lite: boolean) => void;
 }
 
-export function OverlaySettings({ enabled, layout, focus, onEnabled, onLayout }: SettingsProps) {
+export function OverlaySettings({ enabled, layout, lite, focus, onEnabled, onLayout, onLite }: SettingsProps) {
   const t = useText();
   const status = useOverlayStatus();
   const [highlighted, setHighlighted] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
   const { feedback, copy } = useOverlayClipboard();
   const desktop = isTauriRuntime();
-  const url = enabled && status.port !== null ? buildOverlayUrl(status.port, layout) : null;
+  const url = enabled && status.port !== null ? buildOverlayUrl(status.port, layout, { lite }) : null;
   const error = enabled && (!desktop || status.error !== null);
   const badge = !enabled ? t("common.off") : error ? t("obs.startFailed")
     : !url ? t("obs.starting") : status.fallback ? t("obs.fallbackPort") : t("obs.ready");
@@ -101,6 +103,11 @@ export function OverlaySettings({ enabled, layout, focus, onEnabled, onLayout }:
           </label>
         ))}
       </fieldset>
+      <label className="mt-3 flex w-fit items-center gap-2 text-sm font-bold text-slate-300 has-disabled:opacity-60">
+        <input type="checkbox" role="switch" checked={lite} disabled={!enabled} onChange={event => onLite(event.currentTarget.checked)}
+          className="size-4 accent-cyan-400" />
+        {t("obs.liteMode")}
+      </label>
       <div className="mt-4">
         <label htmlFor="overlay-url" className="text-xs font-bold text-slate-300">{t("obs.browserSourceUrl")}</label>
         <div className="mt-1.5 flex flex-wrap gap-2">
@@ -123,6 +130,7 @@ export function OverlaySettings({ enabled, layout, focus, onEnabled, onLayout }:
             <li>{t("obs.pasteUrl")}</li>
             <li>{t("obs.setSize")}</li>
           </ol>
+          <p className="mt-2">{t("obs.setFrameRate")}</p>
           <p className="mt-2">{t("obs.transparentAndReconnect")}</p>
         </details>
         <details className="rounded-lg border border-white/10 px-3 py-2 [overflow-wrap:anywhere]">
@@ -143,6 +151,7 @@ export function OverlayLobbyShortcut({ layout, onOpenSettings }: { layout: Overl
   const t = useText();
   const status = useOverlayStatus();
   const enabled = useSettingsStore(state => state.saved.obsOverlayEnabled === true);
+  const lite = useSettingsStore(state => state.saved.obsOverlayLite === true);
   const port = enabled ? status.port : null;
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -154,7 +163,7 @@ export function OverlayLobbyShortcut({ layout, onOpenSettings }: { layout: Overl
       onOpenSettings();
       return;
     }
-    void copy(buildOverlayUrl(port, target));
+    void copy(buildOverlayUrl(port, target, { lite }));
   }
 
   return (

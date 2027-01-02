@@ -32,6 +32,7 @@ export interface ClientSettings extends GamepadSettingsValues {
   ownedPackIds: number[];
   obsOverlayEnabled?: boolean;
   obsOverlayLayout?: OverlayLayout;
+  obsOverlayLite?: boolean;
 }
 
 export interface SettingsStoreState {
@@ -60,6 +61,7 @@ interface PartialClientSettings extends Partial<Record<keyof GamepadSettingsValu
   ownedPackIds?: number[];
   obsOverlayEnabled?: boolean;
   obsOverlayLayout?: OverlayLayout;
+  obsOverlayLite?: boolean;
 }
 
 function isFiniteNumber(value: unknown): value is number {
@@ -167,6 +169,7 @@ function normalizeSettings(rawSettings: PartialClientSettings | null): ClientSet
     ownedPackIds,
     obsOverlayEnabled: rawSettings?.obsOverlayEnabled === true,
     obsOverlayLayout: rawSettings?.obsOverlayLayout === "board" ? "board" : "panel",
+    obsOverlayLite: rawSettings?.obsOverlayLite === true,
     ...normalizeGamepadSettings(rawSettings),
   };
 }

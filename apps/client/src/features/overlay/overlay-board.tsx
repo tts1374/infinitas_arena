@@ -1,14 +1,23 @@
 import { useText } from "../../i18n";
+import { memo } from "react";
 import { BoardGrid, BoardPointsRow, BoardWideBar } from "../event/EventBoard";
-import { modeLabels, roundLabel, ruleLabels, sortOverall, sortTrack } from "./overlay-panel-model";
+import { modeLabels, roundLabel, ruleLabels, sameTrackPlayer, sortOverall, sortTrack } from "./overlay-panel-model";
 import type { OverlayPlayer, OverlayRule, OverlaySnapshot } from "./overlay-snapshot";
 import { Difference, Rank, Score } from "./overlay-track-display";
 
-function BoardHeader({ snapshot, trackPhase }: { snapshot: OverlaySnapshot; trackPhase: boolean }) {
+const BoardHeader = memo(function BoardHeader({
+  roomMode, phase, rule, round, trackTitle, chart, pickedBy, trackPhase, isLive, shutterHeld, spoilerProtected,
+}: Pick<OverlaySnapshot, "roomMode" | "phase" | "rule"> & {
+  round: string | null;
+  trackTitle: string | undefined;
+  chart: string | undefined;
+  pickedBy: string | undefined;
+  trackPhase: boolean;
+  isLive: boolean;
+  shutterHeld: boolean;
+  spoilerProtected: boolean;
+}) {
   const t = useText();
-  const { roomMode, phase, rule, track, live } = snapshot;
-  const round = roundLabel(snapshot);
-  const isLive = trackPhase && live.enabled && !live.spoilerProtected;
 
   return <header className="board-header">
     <div className="board-header-left">
@@ -17,11 +26,11 @@ function BoardHeader({ snapshot, trackPhase }: { snapshot: OverlaySnapshot; trac
     </div>
     <div className="board-heading">
       <h1 className="board-title truncate">
-        {trackPhase ? track?.title ?? t("overlay.checkingTrack") : "OVERALL STANDINGS — TOTAL POINTS"}
+        {trackPhase ? trackTitle ?? t("overlay.checkingTrack") : "OVERALL STANDINGS — TOTAL POINTS"}
       </h1>
-      {trackPhase && track && <div className="board-track-meta">
-        <span className="difficulty-pill">{track.difficulty} Lv.{track.level}</span>
-        {track.pickedByName && <span className="truncate">PICK: {track.pickedByName}</span>}
+      {trackPhase && chart && <div className="board-track-meta">
+        <span className="difficulty-pill">{chart}</span>
+        {pickedBy && <span className="truncate">PICK: {pickedBy}</span>}
       </div>}
     </div>
     <div className="board-header-right">
@@ -29,13 +38,15 @@ function BoardHeader({ snapshot, trackPhase }: { snapshot: OverlaySnapshot; trac
         : <span className="badge board-total-badge">TOTAL PT</span>}
       {isLive ? <span className="badge live-badge">
         LIVE{roomMode === "HOST_EVENT" && <span className="board-live-detail">{t("overlay.eventRefresh")}</span>}
-        {live.shutterHeld && <span className="board-live-detail">{t("overlay.scoreHeld")}</span>}
-      </span> : <span className="badge phase-badge">{trackPhase && live.spoilerProtected ? t("overlay.waitingToPlayShort") : phase}</span>}
+        {shutterHeld && <span className="board-live-detail">{t("overlay.scoreHeld")}</span>}
+      </span> : <span className="badge phase-badge">{trackPhase && spoilerProtected ? t("overlay.waitingToPlayShort") : phase}</span>}
     </div>
   </header>;
-}
+});
 
-function EventTrackCard({ player, rule, visible }: { player: OverlayPlayer; rule: OverlayRule; visible: boolean }) {
+const EventTrackCard = memo(function EventTrackCard({ player, rule, visible }: {
+  player: OverlayPlayer; rule: OverlayRule; visible: boolean;
+}) {
   const rank = visible ? player.trackRank : null;
   return <div className="board-event-card" data-rank={rank} data-self={player.isSelf}>
     <div className="board-event-card-top">
@@ -47,7 +58,8 @@ function EventTrackCard({ player, rule, visible }: { player: OverlayPlayer; rule
     </div>
     {visible && <BoardWideBar fill={player.trackMetricValue === null ? null : player.trackProgressRatio} />}
   </div>;
-}
+}, (before, after) => before.rule === after.rule && before.visible === after.visible &&
+  sameTrackPlayer(before.player, after.player));
 
 function EventBoard({ players, rule, trackPhase, trackVisible }: {
   players: OverlayPlayer[];
@@ -60,7 +72,7 @@ function EventBoard({ players, rule, trackPhase, trackVisible }: {
     : <BoardPointsRow key={player.id} rank={player.totalRank} name={player.name} points={player.totalPoints} />} />;
 }
 
-function StageCard({ player, rule, trackVisible, slot }: {
+const StageCard = memo(function StageCard({ player, rule, trackVisible, slot }: {
   player: OverlayPlayer;
   rule: OverlayRule;
   trackVisible: boolean;
@@ -71,7 +83,7 @@ function StageCard({ player, rule, trackVisible, slot }: {
   return <div className="board-stage-card" data-player-slot={slot}>
     <div className="board-stage-track">
       <div className="board-meter" data-inactive={!hasScore} aria-hidden="true">
-        <div className="board-meter-fill" style={{ height: `${hasScore ? player.trackProgressRatio * 100 : 0}%` }} />
+        <div className="board-meter-fill" style={{ transform: `scaleY(${hasScore ? player.trackProgressRatio : 0})` }} />
       </div>
       <div className="board-stage-score">
         <div className="board-stage-name truncate">{player.name}</div>
@@ -88,16 +100,20 @@ function StageCard({ player, rule, trackVisible, slot }: {
       <div className="board-stage-overall mono">OVERALL #{player.totalRank}</div>
     </div>
   </div>;
-}
+}, (before, after) => before.rule === after.rule && before.slot === after.slot &&
+  before.trackVisible === after.trackVisible && sameTrackPlayer(before.player, after.player));
 
-export function Board({ snapshot }: { snapshot: OverlaySnapshot }) {
-  const { phase, live, roomMode, rule, players } = snapshot;
+export function Board({ snapshot, lite }: { snapshot: OverlaySnapshot; lite?: boolean }) {
+  const { phase, live, roomMode, rule, track, players } = snapshot;
   const trackPhase = phase === "PLAYING" || phase === "RESULT";
   const trackVisible = trackPhase && !live.spoilerProtected;
   const sorted = trackVisible ? sortTrack(players) : sortOverall(players);
   const isEvent = roomMode === "HOST_EVENT" || players.length > 4;
-  return <main className="board-shell">
-    <BoardHeader snapshot={snapshot} trackPhase={trackPhase} />
+  return <main className="board-shell" data-lite={lite || undefined}>
+    <BoardHeader roomMode={roomMode} phase={phase} rule={rule} round={roundLabel(snapshot)}
+      trackTitle={track?.title} chart={track ? `${track.difficulty} Lv.${track.level}` : undefined}
+      pickedBy={track?.pickedByName} trackPhase={trackPhase} isLive={trackVisible && live.enabled}
+      spoilerProtected={live.spoilerProtected} shutterHeld={live.shutterHeld} />
     {isEvent ? <EventBoard players={sorted} rule={rule} trackPhase={trackPhase} trackVisible={trackVisible} />
       : <>
         <div className="board-stage-middle" aria-hidden="true" />

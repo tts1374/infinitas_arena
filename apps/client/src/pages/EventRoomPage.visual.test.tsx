@@ -289,7 +289,7 @@ test("while playing, each interpolated score drives track, rank and leader gap, 
   const markup = render(active, { liveScores: playing });
   assert.match(markup, /あなたの提出状況[\s\S]*?暫定 <strong[^>]*>5TH<\/strong>[\s\S]*?EX SCORE <strong[^>]*>100<\/strong>[\s\S]*?1位差 <strong>-55<\/strong>/);
   assert.match(markup, /直前の PLAYER_04 との差 <strong>-10<\/strong>/);
-  assert.match(markup, /PLAYER_02<\/span><\/h3>[\s\S]*?data-missing="false">120<\/span>[\s\S]*?>-35<\/span>[\s\S]*?width:60%/);
+  assert.match(markup, /PLAYER_02<\/span><\/h3>[\s\S]*?data-missing="false">120<\/span>[\s\S]*?>-35<\/span>[\s\S]*?class="board-wide-bar-fill" style="transform:scaleX\(0\.6\)"/);
   assert.match(markup, /PLAYER_04<\/span><\/h3>[^]*?✓ 確定[^]*?class="event-board-time mono" data-confirmed="false">0:20/);
   assert.match(markup, /PLAYER_07<\/span><\/h3>[\s\S]*?data-missing="true">—<\/span>/);
 });

@@ -35,6 +35,13 @@ export function sortTrack(players: OverlayPlayer[]) {
     (a.trackRank ?? Number.MAX_SAFE_INTEGER) - (b.trackRank ?? Number.MAX_SAFE_INTEGER));
 }
 
+export function sameTrackPlayer(left: OverlayPlayer, right: OverlayPlayer): boolean {
+  return left === right || (left.id === right.id && left.name === right.name && left.isSelf === right.isSelf &&
+    left.totalPoints === right.totalPoints && left.totalRank === right.totalRank &&
+    left.trackRank === right.trackRank && left.trackMetricValue === right.trackMetricValue &&
+    left.trackMetricDiff === right.trackMetricDiff && left.trackProgressRatio === right.trackProgressRatio);
+}
+
 export const HOST_PAGE_SIZE = 5;
 const HOST_FIXED_ROWS = 3;
 const SELF_FIXED_ROWS = 5;

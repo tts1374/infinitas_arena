@@ -174,26 +174,28 @@ test("SSE loss and inactive snapshots render nothing outside debug mode", () => 
   assert.match(render(null, "?debug=1"), /対戦の開始を待っています/);
 });
 
-test("subscription drops its snapshot on error and retries a terminal SSE disconnect", async () => {
-  class Feed extends EventTarget {
-    readonly CLOSED = 2;
-    readyState = 0;
-    onerror: (() => void) | null = null;
-    close() { this.readyState = this.CLOSED; }
-    snapshot(snapshot: OverlaySnapshot) {
-      this.dispatchEvent(new MessageEvent("snapshot", { data: JSON.stringify(snapshot) }));
-    }
+class Feed extends EventTarget {
+  readonly CLOSED = 2;
+  readyState = 0;
+  onerror: (() => void) | null = null;
+  close() { this.readyState = this.CLOSED; }
+  snapshot(snapshot: OverlaySnapshot) {
+    this.dispatchEvent(new MessageEvent("snapshot", { data: JSON.stringify(snapshot) }));
   }
+}
+
+test("subscription drops its snapshot on error and retries a terminal SSE disconnect", async () => {
   const feeds: Feed[] = [];
   const rendered: string[] = [];
   let onRestart: (feed: Feed) => void;
   const restarted = new Promise<Feed>(resolve => { onRestart = resolve; });
-  const stop = subscribeToOverlay(snapshot => rendered.push(render(snapshot)), () => {
+  const open = () => {
     const feed = new Feed();
     feeds.push(feed);
     if (feeds.length === 2) onRestart(feed);
     return feed as unknown as EventSource;
-  }, 0);
+  };
+  const stop = subscribeToOverlay(snapshot => rendered.push(render(snapshot)), { open, retryMs: 0 });
   try {
     const first = feeds[0];
     assert.ok(first);
@@ -211,4 +213,60 @@ test("subscription drops its snapshot on error and retries a terminal SSE discon
     stop();
   }
   assert.equal(feeds.at(-1)?.readyState, 2);
+});
+
+test("only lite=1 marks the root of either overlay layout", () => {
+  assert.match(render(arena, "?layout=panel&lite=1"), /<main class="panel-shell" data-lite="true">/);
+  assert.match(render(arena, "?layout=board&lite=1"), /<main class="board-shell" data-lite="true">/);
+  for (const query of ["", "?lite=0", "?lite=true", "?lite=01"]) {
+    assert.doesNotMatch(render(arena, query), /data-lite/);
+  }
+});
+
+test("lite confines live updates to one per second and applies the latest update", t => {
+  const feed = new Feed();
+  const updates: Array<number | undefined> = [];
+  let now = 0;
+  t.mock.method(performance, "now", () => now);
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const advance = (ms: number) => {
+    now += ms;
+    t.mock.timers.tick(ms);
+  };
+  const stop = subscribeToOverlay(snapshot => updates.push(snapshot?.updatedAt), {
+    lite: true, open: () => feed as unknown as EventSource,
+  });
+
+  feed.snapshot({ ...arena, phase: "LOBBY", updatedAt: 0 });
+  feed.snapshot({ ...arena, updatedAt: 1 });
+  feed.snapshot({ ...arena, updatedAt: 2 });
+  feed.snapshot({ ...arena, updatedAt: 3 });
+  feed.snapshot({ ...arena, updatedAt: 4 });
+  advance(999);
+  assert.deepEqual(updates, [0, 1]);
+  advance(1);
+  assert.deepEqual(updates, [0, 1, 4]);
+
+  feed.snapshot({ ...arena, updatedAt: 5 });
+  const nextTrack = { ...arena, track: { ...arena.track, title: "別の曲" } };
+  feed.snapshot({ ...nextTrack, updatedAt: 6 });
+  feed.snapshot({ ...nextTrack, updatedAt: 7 });
+  feed.snapshot({ ...nextTrack, updatedAt: 8 });
+  feed.snapshot({ ...nextTrack, live: { ...arena.live, shutterHeld: true }, updatedAt: 9 });
+  feed.snapshot({ ...nextTrack, phase: "RESULT", updatedAt: 10 });
+  advance(1_000);
+  assert.deepEqual(updates, [0, 1, 4, 6, 9, 10]);
+
+  feed.snapshot({ ...arena, updatedAt: 11 });
+  feed.snapshot({ ...arena, updatedAt: 12 });
+  feed.snapshot({ ...arena, updatedAt: 13 });
+  feed.onerror?.();
+  advance(1_000);
+  assert.deepEqual(updates.slice(-3), [10, 11, undefined]);
+  feed.snapshot({ ...arena, updatedAt: 14 });
+  feed.snapshot({ ...arena, updatedAt: 15 });
+  feed.snapshot({ ...arena, updatedAt: 16 });
+  stop();
+  advance(1_000);
+  assert.deepEqual(updates.slice(-2), [undefined, 14]);
 });

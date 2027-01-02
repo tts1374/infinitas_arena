@@ -789,6 +789,8 @@ export const ja = {
   "obs.openSettings": "OBS の設定を開く",
   "obs.panelLabel": "本人視点パネル",
   "obs.panelUse": "プレー画面の横に置く",
+  "obs.liteMode": "軽量モード",
+  "obs.setFrameRate": "負荷が気になる場合は、OBSのカスタムフレームレートを15〜30 fps（軽量モードでは10〜15 fps）に設定してください。",
   "obs.pasteUrl": "コピーした URL を貼り付けます。",
   "obs.ready": "配信準備完了",
   "obs.reloadSource": "アプリ起動前に OBS でソースを追加した場合は、配信準備完了後にソースを再読み込みしてください。",

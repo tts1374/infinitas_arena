@@ -790,6 +790,8 @@ export const ko = {
   "obs.openSettings": "OBS 설정 열기",
   "obs.panelLabel": "플레이어 시점 패널",
   "obs.panelUse": "플레이 화면 옆에 배치",
+  "obs.liteMode": "경량 모드",
+  "obs.setFrameRate": "부하가 걱정되면 OBS에서 사용자 지정 프레임 레이트를 15~30 fps(경량 모드에서는 10~15 fps)로 설정하세요.",
   "obs.pasteUrl": "복사한 URL을 붙여 넣습니다.",
   "obs.ready": "방송 준비 완료",
   "obs.reloadSource": "앱을 열기 전에 OBS 소스를 추가했다면 방송 준비가 끝난 후 소스를 새로고침해 주세요.",

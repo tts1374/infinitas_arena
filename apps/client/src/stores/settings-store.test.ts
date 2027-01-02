@@ -25,6 +25,7 @@ test("restores OBS off when the saved v1 settings predate OBS", async t => {
   assert.equal(saved.locale, "auto");
   assert.equal(saved.obsOverlayEnabled, false);
   assert.equal(saved.obsOverlayLayout, "panel");
+  assert.equal(saved.obsOverlayLite, false);
   assert.equal(saved.gamepadEnabled, false);
   assert.equal(saved.gamepadDeviceId, null);
   assert.equal(saved.gamepadDeviceName, null);
@@ -34,11 +35,12 @@ test("restores OBS off when the saved v1 settings predate OBS", async t => {
   assert.equal(restored.saveLocale("ko").status, "saved");
   assert.equal(restored.getState().draft.displayName, "DRAFT");
   assert.equal(restored.getState().saved.displayName, "OLD");
-  assert.equal(restored.save({ ...restored.getState().saved, obsOverlayEnabled: true, obsOverlayLayout: "board" }).status, "saved");
+  assert.equal(restored.save({ ...restored.getState().saved, obsOverlayEnabled: true, obsOverlayLayout: "board", obsOverlayLite: true }).status, "saved");
   const { settingsStore: reloaded }: { settingsStore: typeof settingsStore } =
     await import(new URL("./settings-store.ts?new-obs", import.meta.url).href);
   assert.equal(reloaded.getState().saved.obsOverlayEnabled, true);
   assert.equal(reloaded.getState().saved.obsOverlayLayout, "board");
+  assert.equal(reloaded.getState().saved.obsOverlayLite, true);
   assert.equal(reloaded.getState().saved.locale, "ko");
 });
 
