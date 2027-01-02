@@ -50,7 +50,7 @@ test("HOST EVENT shows ten score cards per column without headings or row status
   assert.match(left, /DJ 01.*DJ 10/);
   assert.match(right, /DJ 11.*DJ 20/);
   assert.equal(count(markup, "board-wide-bar-fill"), 20);
-  assert.match(left, /3,000.*1ST.*TOT 1pt.*width:75%/);
+  assert.match(left, /3,000.*1ST.*TOT 1pt.*transform:scaleX\(0\.75\)/);
   assert.match(left, /data-tone="behind">-100/);
   assert.doesNotMatch(left + right, /READY|PLAYING|FINISHED|<th[ >]|class="badge|>RANK<|>PLAYER</);
   assert.doesNotMatch(markup, /event-board-status|event-board-kick|event-board-time|event-board-column-heading/);
@@ -88,7 +88,7 @@ test("stage boards preserve an empty center and keep track meters out of the poi
   assert.match(markup, /class="board-stage-middle" aria-hidden="true"><\/div>/);
   assert.match(markup, /data-columns="4"/);
   assert.equal(count(markup, "board-stage-card"), 4);
-  assert.match(markup, /height:75%/);
+  assert.match(markup, /transform:scaleY\(0\.75\)/);
   for (const box of markup.split('class="board-stage-total"').slice(1)) {
     assert.match(box, /^><div class="board-stage-label">TOTAL PT<\/div><div class="board-stage-points mono">0 pt<\/div>/);
     assert.doesNotMatch(box.slice(0, box.indexOf("</div></div>")), /meter|track-score/);
@@ -106,8 +106,8 @@ test("stage boards preserve an empty center and keep track meters out of the poi
     });
     assert.match(bp, new RegExp(`STAGE 1 / ${roundTotal}.*MISS COUNT.*data-columns="2"`));
     assert.equal(count(bp, "board-stage-card"), 2);
-    assert.match(bp, /height:90\.9090909090909[\d]*%.*>3<.*>1ST</);
-    assert.match(bp, /height:36\.3636363636363[\d]*%.*>21</);
+    assert.match(bp, /transform:scaleY\(0\.9090909090909\d*\).*>3<.*>1ST</);
+    assert.match(bp, /transform:scaleY\(0\.3636363636363\d*\).*>21</);
     assert.match(bp, /DJ 02.*DJ 01/);
   }
 });
@@ -119,7 +119,7 @@ test("final stage keeps scores and ranks blank even if the last track values are
   });
   assert.match(markup, /ROUND 4 \/ 4.*OVERALL STANDINGS.*8 pt.*OVERALL #1/);
   assert.equal(count(markup, "board-meter-fill"), 4);
-  assert.equal(markup.split('style="height:0%"').length - 1, 4);
+  assert.equal(markup.split('style="transform:scaleY(0)"').length - 1, 4);
   assert.equal(markup.split('data-inactive="true"').length - 1, 4);
   assert.doesNotMatch(markup, /3,000|1ST|THIS TRACK #/);
 });
@@ -130,7 +130,7 @@ test("pre-start does not disclose track values or order, and shutter keeps the s
   assert.doesNotMatch(blocked, /board-wide-bar|3,000|1ST/);
 
   const held = render({ ...event, live: { ...event.live, shutterHeld: true } });
-  assert.match(held, /LIVE.*終了スコア保持.*3,000.*width:75%/);
+  assert.match(held, /LIVE.*終了スコア保持.*3,000.*transform:scaleX\(0\.75\)/);
   assert.equal(count(held, "board-wide-bar-fill"), 20);
 });
 
@@ -141,10 +141,10 @@ test("HOST EVENT MISS COUNT uses the published inverse ratios and rule-specific 
     trackMetricValue: score, trackMetricDiff: score - 9, trackProgressRatio: (30 - score) / 30,
   }));
   const markup = render({ ...event, rule: "MISS_COUNT", round: { current: 1, total: null }, players });
-  assert.match(markup, /MISS COUNT.*DJ 01.*width:90%/);
-  assert.match(markup, /DJ 02.*data-tone="ahead">-3.*width:80%/);
-  assert.match(markup, /data-self="true".*DJ 03.*width:70%/);
-  assert.match(markup, /DJ 04.*data-tone="behind">\+3.*width:60%/);
+  assert.match(markup, /MISS COUNT.*DJ 01.*transform:scaleX\(0\.9\)/);
+  assert.match(markup, /DJ 02.*data-tone="ahead">-3.*transform:scaleX\(0\.8\)/);
+  assert.match(markup, /data-self="true".*DJ 03.*transform:scaleX\(0\.7\)/);
+  assert.match(markup, /DJ 04.*data-tone="behind">\+3.*transform:scaleX\(0\.6\)/);
 });
 
 test("null rounds and unavailable scores do not introduce false values", () => {

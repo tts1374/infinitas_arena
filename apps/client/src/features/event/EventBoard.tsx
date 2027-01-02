@@ -23,7 +23,7 @@ export function BoardGrid<T>({ entries, renderRow, columnHeading }: {
 
 export function BoardWideBar({ fill }: { fill: number | null }) {
   return <div className="board-wide-bar" aria-hidden="true">
-    {fill !== null && <div className="board-wide-bar-fill" style={{ width: `${fill * 100}%` }} />}
+    {fill !== null && <div className="board-wide-bar-fill" style={{ transform: `scaleX(${fill})` }} />}
   </div>;
 }
 

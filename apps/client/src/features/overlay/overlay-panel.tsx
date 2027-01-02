@@ -1,6 +1,7 @@
 import { useText } from "../../i18n";
-import { useEffect, useState, type ReactNode } from "react";
+import { memo, useEffect, useState, type ReactNode } from "react";
 import { Board } from "./overlay-board";
+import { isOverlayLite } from "./overlay-layout";
 import {
   eventRows, hostPageCount, modeLabels, roundLabel, ruleLabels,
   sortOverall, sortTrack, trackProgressRatio,
@@ -17,13 +18,15 @@ function Caption({ title, tag, overall = false }: { title: string; tag: string; 
   </h2>;
 }
 
-function Standing({ player, event = false }: { player: OverlayPlayer; event?: boolean }) {
-  return <div className={event ? "event-pt-row" : "standing-row"} data-self={player.isSelf}>
-    <Rank rank={player.totalRank} />
-    <span className="player-name truncate">{player.name}</span>
-    <span className="pts-text mono">{player.totalPoints} pt</span>
+const Standing = memo(function Standing({ name, isSelf, totalRank, totalPoints, event = false }: {
+  name: string; isSelf: boolean; totalRank: number; totalPoints: number; event?: boolean;
+}) {
+  return <div className={event ? "event-pt-row" : "standing-row"} data-self={isSelf}>
+    <Rank rank={totalRank} />
+    <span className="player-name truncate">{name}</span>
+    <span className="pts-text mono">{totalPoints} pt</span>
   </div>;
-}
+});
 
 function ScoreBar({ player, max, rule, horizontal = false }: {
   player: OverlayPlayer;
@@ -32,9 +35,9 @@ function ScoreBar({ player, max, rule, horizontal = false }: {
   horizontal?: boolean;
 }) {
   const ratio = trackProgressRatio(player.trackMetricValue, max, rule);
-  const size = horizontal ? { width: `${ratio * 100}%` } : { height: `${ratio * 100}%` };
+  const transform = horizontal ? `scaleX(${ratio})` : `scaleY(${ratio})`;
   return <div className="score-bar-track" aria-hidden="true">
-    {player.trackMetricValue !== null && <div className="score-bar-fill" style={size} />}
+    {player.trackMetricValue !== null && <div className="score-bar-fill" style={{ transform }} />}
   </div>;
 }
 
@@ -62,7 +65,8 @@ function SmallRoom({ snapshot, showTrack, max }: {
     </section>}
     <section className="standings-section" data-zone="overall-standings">
       <Caption title="OVERALL STANDINGS" tag="TOTAL PT" overall />
-      <div className="rows">{sortOverall(players).map(player => <Standing player={player} key={player.id} />)}</div>
+      <div className="rows">{sortOverall(players).map(({ id, name, isSelf, totalRank, totalPoints }) =>
+        <Standing key={id} name={name} isSelf={isSelf} totalRank={totalRank} totalPoints={totalPoints} />)}</div>
     </section>
   </>;
 }
@@ -101,7 +105,8 @@ function EventRoom({ snapshot, showTrack, max }: {
   const { fixed, caption, rest } = eventRows(sorted, page % pageCount);
   const renderRow = (player: OverlayPlayer): ReactNode => showTrack
     ? <EventTrackRow key={player.id} player={player} max={max} rule={rule} />
-    : <Standing key={player.id} player={player} event />;
+    : <Standing key={player.id} name={player.name} isSelf={player.isSelf} totalRank={player.totalRank}
+        totalPoints={player.totalPoints} event />;
   const ruleText = ruleLabels[rule];
   const tag = live.shutterHeld || phase === "RESULT" ? "FINAL TRACK" : ruleText;
   return <>
@@ -121,13 +126,13 @@ function EventRoom({ snapshot, showTrack, max }: {
   </>;
 }
 
-function Panel({ snapshot }: { snapshot: OverlaySnapshot }) {
+function Panel({ snapshot, lite }: { snapshot: OverlaySnapshot; lite: boolean }) {
   const { roomMode, phase, rule, track, players } = snapshot;
   const event = roomMode === "HOST_EVENT" || players.length > 4;
   const showTrack = phase === "PLAYING" || phase === "RESULT";
   const max = Math.max(1, ...players.map(player => player.trackMetricValue ?? 0));
   const round = roundLabel(snapshot);
-  return <main className="panel-shell">
+  return <main className="panel-shell" data-lite={lite || undefined}>
     <header className="panel-header">
       <div className="header-group">
         <span className="badge mode-badge">{modeLabels[roomMode]}</span>
@@ -156,6 +161,7 @@ export function OverlayView({ snapshot, options }: { snapshot: OverlaySnapshot |
   if (!snapshot?.active || snapshot.phase === "IDLE") {
     return options.get("debug") === "1" ? <p className="overlay-note">{t("overlay.waitingToStart")}</p> : null;
   }
-  if (options.get("layout") === "board") return <Board snapshot={snapshot} />;
-  return <Panel snapshot={snapshot} />;
+  const lite = isOverlayLite(options);
+  if (options.get("layout") === "board") return <Board snapshot={snapshot} lite={lite} />;
+  return <Panel snapshot={snapshot} lite={lite} />;
 }

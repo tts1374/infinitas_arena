@@ -1,14 +1,15 @@
 import { EVENT_LIVE_SCORE_EXPIRY_MS } from "@infinitas/shared";
 import { invoke } from "@tauri-apps/api/core";
 import { currentLocale, i18n } from "../../i18n";
-import { liveScoreDeadline } from "../../services/live-score-timeline";
+import { liveScoreDeadline, LIVE_SCORE_EXPIRY_MS, type LiveScoreTimeline } from "../../services/live-score-timeline";
 import { getActiveParticipationMode } from "../../services/participation-mode";
 import { isTauriRuntime } from "../../services/tauri-bridge";
 import { createExternalStore, useExternalStore } from "../../stores/create-store";
 import { eventRoomStore } from "../../stores/event-room-store";
 import { roomStore } from "../../stores/room-store";
 import { settingsStore } from "../../stores/settings-store";
-import { selectOverlaySnapshot } from "./overlay-snapshot";
+import { selectOverlaySnapshot, type OverlayPhase, type OverlayRoom } from "./overlay-snapshot";
+import { createOverlayThrottle } from "./overlay-throttle";
 
 interface OverlayStatus {
   port: number | null;
@@ -32,6 +33,45 @@ function isEnabled(): boolean {
   return settingsStore.getState().saved.obsOverlayEnabled === true;
 }
 
+function activeRoom(): NonNullable<OverlayRoom> {
+  const mode = getActiveParticipationMode();
+  const event = eventRoomStore.getState();
+  return mode === "HOST_EVENT" || (mode === null && event.snapshot)
+    ? { kind: "event", state: event } : { kind: "normal", state: roomStore.getState() };
+}
+
+function roomInputs(room: NonNullable<OverlayRoom>) {
+  if (room.kind === "event") {
+    const { snapshot, connectionStatus, playerId, resultRounds, resultsSyncComplete } = room.state;
+    return [room.kind, snapshot, connectionStatus, playerId, resultRounds, resultsSyncComplete];
+  }
+  const { snapshot, connectionStatus, connectionPlayerId, resultReady, endedRoundIndices, roundConfirmations } = room.state;
+  return [room.kind, snapshot, connectionStatus, connectionPlayerId, resultReady, endedRoundIndices, roundConfirmations];
+}
+
+function hasImmediateScoreChange(previous: NonNullable<OverlayRoom>, next: NonNullable<OverlayRoom>): boolean {
+  if (previous.kind === "event" && next.kind === "event") {
+    const before = previous.state.liveScores;
+    const after = next.state.liveScores;
+    return [...before.keys()].some(id => !after.has(id)) || [...after].some(([id, reading]) => {
+      const last = before.get(id);
+      return reading !== last && (reading.entry.confirmed || isTerminalChange(last?.timeline, reading.timeline));
+    });
+  }
+  if (previous.kind === "normal" && next.kind === "normal") {
+    const before = previous.state.liveScoreTimelines;
+    const after = next.state.liveScoreTimelines;
+    return [...before.keys()].some(id => !after.has(id)) ||
+      [...after].some(([id, timeline]) => isTerminalChange(before.get(id), timeline));
+  }
+  return true;
+}
+
+function isTerminalChange(before: LiveScoreTimeline | undefined, after: LiveScoreTimeline | undefined) {
+  return after !== undefined && after !== before &&
+    (after.status !== "live" || (before !== undefined && before.status !== "live"));
+}
+
 export function startOverlayPublisher(): (() => void) | undefined {
   if (!isTauriRuntime()) return;
   let pending = false;
@@ -40,11 +80,47 @@ export function startOverlayPublisher(): (() => void) | undefined {
   let applied: boolean | undefined;
   let expiryTimer: ReturnType<typeof setTimeout> | undefined;
   let lastContent: string | undefined;
+  let lastPhase: OverlayPhase | undefined;
+  let enabled = isEnabled();
+  let previousRoom = activeRoom();
+  let previousInputs = roomInputs(previousRoom);
+  const liveUpdates = createOverlayThrottle(300, schedule);
 
   function schedule() {
     if (pending || stopped) return;
     pending = true;
     if (!running) queueMicrotask(() => { void sync(); });
+  }
+
+  function scheduleImmediate() {
+    liveUpdates.reset();
+    schedule();
+  }
+
+  function onSettingsChange() {
+    const next = isEnabled();
+    if (enabled === next) return;
+    enabled = next;
+    clearTimeout(expiryTimer);
+    scheduleImmediate();
+  }
+
+  function onRoomChange() {
+    const room = activeRoom();
+    const values = roomInputs(room);
+    const structureChanged = values.some((value, index) => value !== previousInputs[index]);
+    const liveChanged = room.kind === "event"
+      ? previousRoom.kind !== "event" || room.state.liveScores !== previousRoom.state.liveScores
+      : previousRoom.kind !== "normal" || room.state.liveScoreTimelines !== previousRoom.state.liveScoreTimelines;
+    const previous = previousRoom;
+    previousRoom = room;
+    previousInputs = values;
+    if (!enabled || (!structureChanged && !liveChanged)) return;
+    if (structureChanged || lastPhase !== "PLAYING" || hasImmediateScoreChange(previous, room)) {
+      scheduleImmediate();
+    } else {
+      liveUpdates.push(undefined);
+    }
   }
 
   async function sync() {
@@ -65,20 +141,19 @@ export function startOverlayPublisher(): (() => void) | undefined {
         }
         if (!enabled || overlayStatus.getState().port === null) continue;
 
-        const eventState = eventRoomStore.getState();
-        const normalState = roomStore.getState();
-        const mode = getActiveParticipationMode();
         const now = performance.now();
-        const room = mode === "HOST_EVENT" || (mode === null && eventState.snapshot)
-          ? { kind: "event" as const, state: eventState } : { kind: "normal" as const, state: normalState };
+        const room = activeRoom();
         const { updatedAt, ...content } = { ...selectOverlaySnapshot(room, Date.now(), now), locale: currentLocale() };
-        if (room.kind === "event" && content.live.enabled) {
-          const nextExpiry = Math.min(...[...eventState.liveScores.values()]
+        lastPhase = content.phase;
+        if (content.live.enabled) {
+          // Expiry also has to publish when the stores' selected references stay the same.
+          const deadlines = room.kind === "event" ? [...room.state.liveScores.values()]
             .filter(({ entry }) => !entry.confirmed)
             .map(({ timeline }) => liveScoreDeadline(timeline, EVENT_LIVE_SCORE_EXPIRY_MS))
-            .filter(deadline => deadline > now));
+            : [...room.state.liveScoreTimelines.values()].map(timeline => liveScoreDeadline(timeline, LIVE_SCORE_EXPIRY_MS));
+          const nextExpiry = Math.min(...deadlines.filter(deadline => deadline > now));
           if (Number.isFinite(nextExpiry)) {
-            expiryTimer = setTimeout(schedule, Math.max(0, Math.ceil(nextExpiry - performance.now())));
+            expiryTimer = setTimeout(scheduleImmediate, Math.max(0, Math.ceil(nextExpiry - performance.now())));
           }
         }
         const key = JSON.stringify(content);
@@ -101,16 +176,17 @@ export function startOverlayPublisher(): (() => void) | undefined {
 
   retry = () => {
     applied = undefined;
-    schedule();
+    scheduleImmediate();
   };
-  const stop = [settingsStore.subscribe(schedule), roomStore.subscribe(schedule), eventRoomStore.subscribe(schedule)];
-  i18n.on("languageChanged", schedule);
+  const stop = [settingsStore.subscribe(onSettingsChange), roomStore.subscribe(onRoomChange), eventRoomStore.subscribe(onRoomChange)];
+  i18n.on("languageChanged", scheduleImmediate);
   schedule();
   return () => {
     stopped = true;
     clearTimeout(expiryTimer);
+    liveUpdates.reset();
     retry = undefined;
     stop.forEach(unsubscribe => unsubscribe());
-    i18n.off("languageChanged", schedule);
+    i18n.off("languageChanged", scheduleImmediate);
   };
 }

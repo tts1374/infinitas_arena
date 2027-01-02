@@ -790,6 +790,8 @@ export const en = {
   "obs.openSettings": "Open OBS Settings",
   "obs.panelLabel": "Player Panel",
   "obs.panelUse": "Place beside gameplay",
+  "obs.liteMode": "Lightweight mode",
+  "obs.setFrameRate": "If performance is an issue, set a custom frame rate of 15–30 fps (10–15 fps in lightweight mode) in OBS.",
   "obs.pasteUrl": "Paste the copied URL.",
   "obs.ready": "Ready to Stream",
   "obs.reloadSource": "If you added the source before starting the app, refresh it in OBS once the overlay is ready.",

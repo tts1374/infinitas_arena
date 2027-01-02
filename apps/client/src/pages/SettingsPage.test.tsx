@@ -8,6 +8,9 @@ import { emit } from "@tauri-apps/api/event";
 import { mockIPC } from "@tauri-apps/api/mocks";
 import type { GamepadDevice, GamepadInput, GamepadSnapshot } from "../features/gamepad/gamepad-bridge";
 import { DEFAULT_GAMEPAD_BINDINGS } from "../features/gamepad/gamepad-settings-model";
+import { OverlayLobbyShortcut } from "../features/overlay/OverlayControls";
+import { buildOverlayUrl } from "../features/overlay/overlay-layout";
+import { startOverlayPublisher } from "../features/overlay/overlay-publisher";
 import { buildScopedStorageKey } from "../runtime/runtime-config";
 import { settingsStore, type ClientSettings } from "../stores/settings-store";
 import { sourceStore } from "../stores/source-store";
@@ -183,8 +186,41 @@ async function mountSettings(
   }
 
   await act(async () => showSettings());
-  return { assertSaved, browser, button, changeInput, container, fixture, input, select, showLobby, showSettings, tab, unmount };
+  const showObsShortcut = () => root.render(<OverlayLobbyShortcut layout="panel" onOpenSettings={showSettings} />);
+  return { assertSaved, browser, button, changeInput, container, fixture, input, select, showLobby, showObsShortcut,
+    showSettings, tab, unmount };
 }
+
+test("軽量モードを保存し、設定とロビーの両方から対応する OBS URL をコピーできる", async t => {
+  const page = await mountSettings(t, { obsOverlayEnabled: true, obsOverlayLayout: "board" });
+  const urls: string[] = [];
+  t.mock.getter(globalThis, "navigator", () => page.browser.navigator as unknown as Navigator);
+  t.mock.method(page.browser.navigator.clipboard, "writeText", async (url: string) => { urls.push(url); });
+  mockIPC(command => command === "overlay_set_enabled" ? { port: 18181, fallback: false, error: null } : null);
+  const stop = startOverlayPublisher();
+  assert.ok(stop);
+  t.after(stop);
+  await page.select("tools");
+  assert.equal(buildOverlayUrl(18181, "board"), "http://127.0.0.1:18181/overlay?layout=board");
+  assert.equal(page.input("overlay-url").value, "http://127.0.0.1:18181/overlay?layout=board");
+  const toggle = [...page.container.querySelectorAll<HTMLInputElement>('input[role="switch"]')]
+    .find(input => input.closest("label")?.textContent?.includes("軽量モード"));
+  assert.ok(toggle);
+  await act(async () => toggle.click());
+  page.assertSaved({ obsOverlayLite: true });
+  assert.equal(page.input("overlay-url").value, "http://127.0.0.1:18181/overlay?layout=board&lite=1");
+  assert.match(toggle.closest("section")?.textContent ?? "", /15〜30 fps.*10〜15 fps/);
+  await act(async () => page.button("URL をコピー").click());
+  await act(async () => page.showObsShortcut());
+  await act(async () => page.container.querySelector<HTMLButtonElement>('button[aria-label="OBS 用 URL をコピー"]')?.click());
+  await act(async () => page.container.querySelector<HTMLButtonElement>('button[aria-label="OBS のその他の操作"]')?.click());
+  await act(async () => page.button("大会主催者ボード (16:9) の URL をコピー").click());
+  assert.deepEqual(urls, [
+    "http://127.0.0.1:18181/overlay?layout=board&lite=1",
+    "http://127.0.0.1:18181/overlay?layout=panel&lite=1",
+    "http://127.0.0.1:18181/overlay?layout=board&lite=1",
+  ]);
+});
 
 test("5 カテゴリを規定順に表示し、方向キー・Home・End で対応するパネルを選択する", async t => {
   const page = await mountSettings(t);

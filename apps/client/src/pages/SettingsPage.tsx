@@ -778,6 +778,7 @@ export function SettingsPage({ roomJoined, focusSongUnlocks = false, focusObsOve
               <OverlaySettings
                 enabled={draft.obsOverlayEnabled === true}
                 layout={draft.obsOverlayLayout ?? "panel"}
+                lite={draft.obsOverlayLite === true}
                 focus={focusedCategory === "tools"}
                 onEnabled={enabled => {
                   settingsStore.update("obsOverlayEnabled", enabled);
@@ -785,6 +786,10 @@ export function SettingsPage({ roomJoined, focusSongUnlocks = false, focusObsOve
                 }}
                 onLayout={layout => {
                   settingsStore.update("obsOverlayLayout", layout);
+                  performAutosave();
+                }}
+                onLite={lite => {
+                  settingsStore.update("obsOverlayLite", lite);
                   performAutosave();
                 }}
               />
